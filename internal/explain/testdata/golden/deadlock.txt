@@ -1,0 +1,5 @@
+DEADLOCK between a and migration, seen after step a.3
+  a          waits  ACCESS SHARE on orders         a.3          SELECT count(*) FROM orders
+  migration  waits  ACCESS EXCLUSIVE on customers  migration.5  ALTER TABLE customers ADD COLUMN note text
+  PostgreSQL aborted one of them with 40P01; which one depends on timing, so only the cycle is compared.
+  Fix: take locks in the same order in the migration and the app, or have the migration lock every table it needs in its first statement.

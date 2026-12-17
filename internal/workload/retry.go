@@ -24,7 +24,7 @@ func isCreateIndexConcurrently(sql string) bool {
 // or "" if the statement does not name one.
 func concurrentIndexName(sql string) string {
 	// Comments removed but literals kept: a "quoted" name must survive.
-	m := concurrentNameRE.FindStringSubmatch(strings.TrimSpace(withoutComments(sql)))
+	m := concurrentNameRE.FindStringSubmatch(strings.TrimSpace(WithoutComments(sql)))
 	if m == nil {
 		return ""
 	}

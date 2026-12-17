@@ -1,0 +1,10 @@
+BOUNDED STALL on table orders, seen after step writer.1 (recorded, not a finding)
+  migration  waits  ACCESS EXCLUSIVE  migration.1  ALTER TABLE orders ADD COLUMN status text
+  writer     waits  ROW EXCLUSIVE     writer.1     INSERT INTO orders (id) VALUES (1)         <- queued behind the migration
+  The migration has lock_timeout 2s, so it gives up after at most that long and writer goes ahead.
+
+TIMEOUT migration.1 gave up waiting for its lock (lock_timeout), queued again (retry)
+TIMEOUT migration.1 gave up waiting for its lock (lock_timeout), not retried
+Counted, not findings: 1 bounded stall(s), 0 brief held lock(s), 2 timeout(s)
+RESULT: FAIL
+  migration did not complete: migration.1

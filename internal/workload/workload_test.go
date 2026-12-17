@@ -27,7 +27,7 @@ sessions:
     statements:
       - INSERT INTO orders (user_id, total) VALUES (1, 10)
 expect: stall
-expect_finding: queue
+expect_finding: queue-stall
 `
 
 func TestParseExample(t *testing.T) {

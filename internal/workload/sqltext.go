@@ -19,9 +19,9 @@ func scanSQL(sql string) (code string, statements int) {
 	return scan(sql, false)
 }
 
-// withoutComments returns sql with comments replaced by a space and every
+// WithoutComments returns sql with comments replaced by a space and every
 // literal kept as written.
-func withoutComments(sql string) string {
+func WithoutComments(sql string) string {
 	code, _ := scan(sql, true)
 	return code
 }

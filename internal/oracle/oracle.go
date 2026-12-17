@@ -76,7 +76,8 @@ type Event struct {
 	// the cycle was first seen.
 	Cycle []string `json:"cycle,omitempty"`
 	Waits []Party  `json:"waits,omitempty"`
-	// Reason says why an event is Unclassified.
+	// Reason says why an event is Unclassified, as a clause that follows the
+	// victim's session name: "waits on a transactionid lock, ...".
 	Reason string `json:"reason,omitempty"`
 	// Step is the index in the schedule of the step after which the event was
 	// first seen, and StepID that step's ID.
@@ -187,7 +188,7 @@ func Edges(snap exec.Snapshot, bounded bool, acquired AcquiredBy) []Event {
 			if other != "" {
 				e.Reason = "waits on a " + other + " lock, not a relation lock"
 			} else {
-				e.Reason = "no waiting lock in the snapshot"
+				e.Reason = "has no waiting lock in the snapshot"
 			}
 			out = append(out, e)
 			continue
@@ -226,7 +227,7 @@ func Edges(snap exec.Snapshot, bounded bool, acquired AcquiredBy) []Event {
 			}
 		default:
 			e.Kind = Unclassified
-			e.Reason = "blocked by the migration, which has no conflicting lock on " + wait.Relation
+			e.Reason = "is blocked by the migration, which has no conflicting lock on " + wait.Relation
 			out = append(out, e)
 			continue
 		}
@@ -305,7 +306,7 @@ type Report struct {
 	// Incomplete lists migration steps whose transaction failed for good.
 	Incomplete []string `json:"incomplete,omitempty"`
 	// Waiting lists sessions still waiting when the trace ends.
-	Waiting []string           `json:"waiting,omitempty"`
+	Waiting []string            `json:"waiting,omitempty"`
 	Asserts []exec.AssertResult `json:"asserts,omitempty"`
 	// Error is the trace's engine error, if the run stopped on one.
 	Error string `json:"error,omitempty"`

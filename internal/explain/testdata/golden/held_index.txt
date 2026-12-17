@@ -1,0 +1,9 @@
+HELD LOCK on table orders, seen after step writer.1
+  migration  holds  SHARE          migration.1  CREATE INDEX orders_user_idx ON orders (user_id)
+  writer     waits  ROW EXCLUSIVE  writer.1     INSERT INTO orders (user_id, total) VALUES (1, 10)  <- blocked by the migration's lock
+  The migration keeps SHARE on orders until its transaction commits (hold: long).
+  Fix: use CREATE INDEX CONCURRENTLY, which takes SHARE UPDATE EXCLUSIVE and lets writes through; assert the index is valid afterwards.
+
+Counted, not findings: 0 bounded stall(s), 0 brief held lock(s), 0 timeout(s)
+RESULT: FAIL
+  held-lock after step writer.1

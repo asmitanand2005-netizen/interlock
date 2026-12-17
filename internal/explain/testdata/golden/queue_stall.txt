@@ -1,0 +1,7 @@
+STALL on table orders, seen after step writer.1
+  report     holds  ACCESS SHARE      report.2     SELECT count(*) FROM orders
+  migration  waits  ACCESS EXCLUSIVE  migration.1  ALTER TABLE orders ADD COLUMN status text
+  writer     waits  ROW EXCLUSIVE     writer.1     INSERT INTO orders (id) VALUES (1)         <- queued behind the migration
+  writer needs only ROW EXCLUSIVE, but PostgreSQL grants locks in queue order and the migration's ACCESS EXCLUSIVE request is ahead of it.
+  The migration has no lock_timeout, so the queue lasts until report ends its transaction.
+  Fix: set lock_timeout on the migration and allow retries (lock_timeout and retry in the workload), or end report's transaction before migrating.

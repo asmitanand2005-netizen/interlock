@@ -1,0 +1,17 @@
+# The migration's group locks t1 then t2; the app reads t2 then t1.
+name: migration-deadlock
+setup: |
+  CREATE TABLE t1 (id int);
+  CREATE TABLE t2 (id int);
+migration:
+  group: [1, 2]
+  statements:
+    - sql: ALTER TABLE t1 ADD COLUMN x int
+    - sql: ALTER TABLE t2 ADD COLUMN y int
+sessions:
+  a:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM t2
+      - SELECT count(*) FROM t1
+      - COMMIT

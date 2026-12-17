@@ -1,0 +1,5 @@
+BOUNDED STALL on table orders, seen after step writer.1 (recorded, not a finding)
+  report     holds  ACCESS SHARE      report.2     SELECT count(*) FROM orders
+  migration  waits  ACCESS EXCLUSIVE  migration.1  ALTER TABLE orders ADD COLUMN status text
+  writer     waits  ROW EXCLUSIVE     writer.1     INSERT INTO orders (id) VALUES (1)         <- queued behind the migration
+  The migration has lock_timeout 2s, so it gives up after at most that long and writer goes ahead.

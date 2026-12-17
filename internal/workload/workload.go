@@ -35,7 +35,7 @@ type Workload struct {
 	Migration     Migration          `yaml:"migration"`
 	Sessions      map[string]Session `yaml:"sessions"`
 	Expect        string             `yaml:"expect"`         // ground truth, never read by the engine
-	ExpectFinding string             `yaml:"expect_finding"` // ground truth, never read by the engine
+	ExpectFinding string             `yaml:"expect_finding"` // ground truth for evaluation, never read by the engine; uses the oracle's finding kinds
 	Assert        []string           `yaml:"assert"`
 }
 
@@ -120,9 +120,9 @@ func (w *Workload) Validate() error {
 		return fmt.Errorf("expect %q: want stall or safe", w.Expect)
 	}
 	switch w.ExpectFinding {
-	case "", "queue", "held-lock", "deadlock":
+	case "", "queue-stall", "held-lock", "deadlock":
 	default:
-		return fmt.Errorf("expect_finding %q: want queue, held-lock or deadlock", w.ExpectFinding)
+		return fmt.Errorf("expect_finding %q: want queue-stall, held-lock or deadlock", w.ExpectFinding)
 	}
 	return nil
 }
