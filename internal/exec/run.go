@@ -31,6 +31,11 @@ type Trace struct {
 	// Asserts are the workload's assert queries, run once the schedule has
 	// finished and the migration completed.
 	Asserts []AssertResult `json:"asserts,omitempty"`
+	// Stuck is set when the schedule ended with statements that can never
+	// return: nothing was enabled, yet the workload had not finished.
+	Stuck bool `json:"stuck,omitempty"`
+	// EnabledAtEnd is what was enabled when the schedule ended.
+	EnabledAtEnd []string `json:"enabled_at_end,omitempty"`
 }
 
 // AssertResult is one assert query and what it returned.
@@ -61,8 +66,42 @@ func (t *Trace) WriteJSON(path string) error {
 // Run executes a whole schedule on a fresh database and closes it. The
 // schedule must finish the workload: every session sends every step and
 // nothing is left waiting.
-func Run(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.Plan, schedule []string, opts Options) (trace *Trace, err error) {
-	trace = &Trace{Workload: plan.Workload.Name, Schedule: schedule, Steps: []StepResult{}}
+func Run(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.Plan, schedule []string, opts Options) (*Trace, error) {
+	next := 0
+	trace, err := RunWith(ctx, srv, tpl, plan, func(_ *StepResult, _ []string) (string, error) {
+		if next == len(schedule) {
+			return "", nil
+		}
+		next++
+		return schedule[next-1], nil
+	}, opts)
+	trace.Schedule = schedule
+	if err != nil {
+		return trace, err
+	}
+	if next < len(schedule) {
+		// Nothing was enabled any more, yet the schedule went on.
+		return trace, fmt.Errorf("%w: %s (enabled: [])", ErrNotEnabled, schedule[next])
+	}
+	if trace.Stuck {
+		return trace, fmt.Errorf("schedule ended before the workload finished (enabled: %v)", trace.EnabledAtEnd)
+	}
+	return trace, nil
+}
+
+// Chooser picks the next step of a schedule as it runs. last is what the
+// previous step observed (nil before the first step) and enabled what may
+// run now. It returns "" to end the schedule; when nothing is enabled it is
+// still called, so it sees the last step, and must return "".
+type Chooser func(last *StepResult, enabled []string) (string, error)
+
+// RunWith executes a schedule chosen step by step on a fresh database and
+// closes it. The schedule ends when choose returns "" or nothing is enabled.
+// A workload that has not finished by then is stuck (Trace.Stuck): some
+// statement waits forever, which the oracle reports. Asserts run only when
+// the workload finished and the migration completed.
+func RunWith(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.Plan, choose Chooser, opts Options) (trace *Trace, err error) {
+	trace = &Trace{Workload: plan.Workload.Name, Schedule: []string{}, Steps: []StepResult{}}
 	if opts.TracePath != "" {
 		// Written on every exit path, errors included: that is when a trace
 		// is most useful.
@@ -88,23 +127,33 @@ func Run(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.P
 		}
 	}()
 
-	for _, id := range schedule {
+	var last *StepResult
+	for {
+		enabled := e.Enabled()
+		id, err := choose(last, enabled)
+		if err != nil {
+			return trace, err
+		}
+		if id == "" || len(enabled) == 0 {
+			break
+		}
+		trace.Schedule = append(trace.Schedule, id)
 		r, err := e.Step(ctx, id)
 		if r.Step != "" {
 			// Kept even when the step failed: whatever it saw before the
 			// failure is what a person debugging the run needs.
 			trace.Steps = append(trace.Steps, r)
+			last = &trace.Steps[len(trace.Steps)-1]
 		}
 		if err != nil {
 			return trace, err
 		}
 	}
-	if !e.Finished() {
-		return trace, fmt.Errorf("schedule ended before the workload finished (enabled: %v)", e.Enabled())
-	}
+	trace.Stuck = !e.Finished()
+	trace.EnabledAtEnd = e.Enabled()
 	trace.MigrationIncomplete = e.MigrationIncomplete()
 	trace.MigrationNotRun = e.MigrationNotRun()
-	if len(trace.MigrationIncomplete) == 0 {
+	if !trace.Stuck && len(trace.MigrationIncomplete) == 0 {
 		if trace.Asserts, err = e.CheckAsserts(ctx); err != nil {
 			return trace, err
 		}
