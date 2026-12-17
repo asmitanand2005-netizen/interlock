@@ -1,0 +1,25 @@
+# golangci-lint v2. The "standard" set (errcheck, govet, ineffassign,
+# staticcheck, unused) plus a few that catch real mistakes in this kind of
+# code: unclosed rows, misused contexts, error wrapping, misspellings.
+version: "2"
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - contextcheck
+    - errorlint
+    - gocritic
+    - misspell
+    - rowserrcheck
+    - sqlclosecheck
+    - unconvert
+  settings:
+    errcheck:
+      # Closing a pgx connection can only fail on an already broken
+      # connection, and nothing useful can be done about it. Non-test code
+      # still writes `_ =` with a reason, so the choice is visible there.
+      exclude-functions:
+        - (*github.com/jackc/pgx/v5.Conn).Close
+formatters:
+  enable:
+    - gofmt

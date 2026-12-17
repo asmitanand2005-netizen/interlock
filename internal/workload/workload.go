@@ -1,0 +1,231 @@
+package workload
+
+import (
+	"fmt"
+	"os"
+	"regexp"
+	"sort"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// MaxAppSessions is the cap from the plan: one migration session plus at
+// most three application sessions.
+const MaxAppSessions = 3
+
+// MigrationSession is the reserved name of the migration's session. Step IDs
+// for the migration start with it ("migration.1").
+const MigrationSession = "migration"
+
+// Hold values for a migration statement.
+const (
+	HoldBrief = "brief" // BEGIN, DDL and COMMIT run as one step
+	HoldLong  = "long"  // BEGIN, DDL and COMMIT are three separate steps
+)
+
+// Workload is one test case, exactly as written in the YAML file.
+type Workload struct {
+	Name          string             `yaml:"name"`
+	Pattern       string             `yaml:"pattern"`
+	Setup         string             `yaml:"setup"`
+	Migration     Migration          `yaml:"migration"`
+	Sessions      map[string]Session `yaml:"sessions"`
+	Expect        string             `yaml:"expect"`         // ground truth, never read by the engine
+	ExpectFinding string             `yaml:"expect_finding"` // ground truth, never read by the engine
+	Assert        []string           `yaml:"assert"`
+}
+
+// Migration is the migration session: DDL statements the engine wraps in
+// transactions itself.
+type Migration struct {
+	Settings   map[string]string `yaml:"settings"`
+	Retry      int               `yaml:"retry"`
+	Statements []MigrationStmt   `yaml:"statements"`
+	Group      []int             `yaml:"group"` // 1-based statement numbers run in one transaction
+}
+
+// MigrationStmt is one migration statement and how long it holds its lock.
+type MigrationStmt struct {
+	SQL  string `yaml:"sql"`
+	Hold string `yaml:"hold"` // brief, long, or empty (the engine guesses)
+}
+
+// Session is one application session: a straight list of SQL statements.
+type Session struct {
+	Statements []string `yaml:"statements"`
+}
+
+// Load reads and validates a workload file.
+func Load(path string) (*Workload, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	w, err := Parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return w, nil
+}
+
+// Parse decodes YAML and validates it. Unknown keys are an error, so a typo
+// such as "statments" fails loudly instead of being ignored.
+func Parse(data []byte) (*Workload, error) {
+	var w Workload
+	dec := yaml.NewDecoder(strings.NewReader(string(data)))
+	dec.KnownFields(true)
+	if err := dec.Decode(&w); err != nil {
+		return nil, fmt.Errorf("parse: %w", err)
+	}
+	if err := w.Validate(); err != nil {
+		return nil, err
+	}
+	return &w, nil
+}
+
+var sessionNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// Validate enforces the loader rules from the plan's workload format section.
+func (w *Workload) Validate() error {
+	if strings.TrimSpace(w.Name) == "" {
+		return fmt.Errorf("name is required")
+	}
+	if len(w.Sessions) == 0 {
+		return fmt.Errorf("at least one app session is required")
+	}
+	if len(w.Sessions) > MaxAppSessions {
+		return fmt.Errorf("%d app sessions; the limit is %d", len(w.Sessions), MaxAppSessions)
+	}
+	for _, name := range w.SessionNames() {
+		if name == MigrationSession {
+			return fmt.Errorf("session name %q is reserved", name)
+		}
+		if !sessionNameRE.MatchString(name) {
+			return fmt.Errorf("session name %q: use lower-case letters, digits and _", name)
+		}
+		if err := checkTransactions(name, w.Sessions[name].Statements); err != nil {
+			return err
+		}
+	}
+	if err := w.Migration.validate(); err != nil {
+		return err
+	}
+	switch w.Expect {
+	case "", "stall", "safe":
+	default:
+		return fmt.Errorf("expect %q: want stall or safe", w.Expect)
+	}
+	switch w.ExpectFinding {
+	case "", "queue", "held-lock", "deadlock":
+	default:
+		return fmt.Errorf("expect_finding %q: want queue, held-lock or deadlock", w.ExpectFinding)
+	}
+	return nil
+}
+
+// SessionNames returns the app session names in sorted order. YAML maps have
+// no order, so sorting is what makes every run see the sessions the same way.
+func (w *Workload) SessionNames() []string {
+	names := make([]string, 0, len(w.Sessions))
+	for n := range w.Sessions {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+var settingNameRE = regexp.MustCompile(`^[a-z_][a-z0-9_.]*$`)
+
+// lockTimeoutRE accepts a positive PostgreSQL duration: a number with an
+// optional unit (milliseconds when none). Zero would mean "no timeout", so a
+// fixture that sets it is rejected rather than read as the safe form.
+var lockTimeoutRE = regexp.MustCompile(`^0*[1-9][0-9]*(\.[0-9]+)?\s*(us|ms|s|min|h|d)?$|^0*\.[0-9]*[1-9][0-9]*\s*(us|ms|s|min|h|d)$`)
+
+func (m *Migration) validate() error {
+	if m.Retry < 0 {
+		return fmt.Errorf("migration.retry must be 0 or more")
+	}
+	for k, v := range m.Settings {
+		if !settingNameRE.MatchString(k) {
+			return fmt.Errorf("migration setting %q is not a valid name", k)
+		}
+		if k == "deadlock_timeout" {
+			return fmt.Errorf("migration setting deadlock_timeout is set by the engine (50ms on every session)")
+		}
+		if k == "lock_timeout" && !lockTimeoutRE.MatchString(strings.TrimSpace(v)) {
+			return fmt.Errorf("migration lock_timeout %q: want a positive duration such as 2s or 500ms", v)
+		}
+	}
+	for i, s := range m.Statements {
+		n := i + 1
+		if err := checkSingle(fmt.Sprintf("migration statement %d", n), s.SQL); err != nil {
+			return err
+		}
+		switch s.Hold {
+		case "", HoldBrief, HoldLong:
+		default:
+			return fmt.Errorf("migration statement %d: hold %q, want brief or long", n, s.Hold)
+		}
+		if IsConcurrently(s.SQL) && s.Hold == HoldLong {
+			return fmt.Errorf("migration statement %d: CONCURRENTLY cannot run inside a transaction, so hold: long is impossible", n)
+		}
+		if k := keyword(s.SQL); isTxnControl(k) {
+			return fmt.Errorf("migration statement %d: the engine writes BEGIN and COMMIT itself; use hold or group instead", n)
+		}
+	}
+	if len(m.Group) == 0 {
+		return nil
+	}
+	for i, g := range m.Group {
+		if g < 1 || g > len(m.Statements) {
+			return fmt.Errorf("migration.group: statement %d does not exist", g)
+		}
+		if i > 0 && g != m.Group[i-1]+1 {
+			return fmt.Errorf("migration.group must list consecutive statements in order, got %v", m.Group)
+		}
+		if IsConcurrently(m.Statements[g-1].SQL) {
+			return fmt.Errorf("migration.group: statement %d uses CONCURRENTLY, which cannot run in a transaction", g)
+		}
+	}
+	return nil
+}
+
+// checkTransactions enforces that every BEGIN is closed by COMMIT or
+// ROLLBACK, with no nesting. A session left inside a transaction would hold
+// its locks forever and no schedule could finish.
+func checkTransactions(session string, stmts []string) error {
+	if len(stmts) == 0 {
+		return fmt.Errorf("session %s has no statements", session)
+	}
+	open := false
+	for i, s := range stmts {
+		if err := checkSingle(fmt.Sprintf("session %s statement %d", session, i+1), s); err != nil {
+			return err
+		}
+		switch keyword(s) {
+		case "BEGIN", "START":
+			if open {
+				return fmt.Errorf("session %s statement %d: BEGIN inside an open transaction", session, i+1)
+			}
+			open = true
+		case "COMMIT", "END", "ROLLBACK", "ABORT":
+			if !open {
+				return fmt.Errorf("session %s statement %d: COMMIT or ROLLBACK without BEGIN", session, i+1)
+			}
+			open = false
+		}
+	}
+	if open {
+		return fmt.Errorf("session %s ends inside an open transaction; add COMMIT", session)
+	}
+	return nil
+}
+
+func isTxnControl(k string) bool {
+	switch k {
+	case "BEGIN", "START", "COMMIT", "END", "ROLLBACK", "ABORT":
+		return true
+	}
+	return false
+}

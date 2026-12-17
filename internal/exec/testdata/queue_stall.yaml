@@ -1,0 +1,24 @@
+# The plan's example: an open read, an ALTER queued behind it, and an insert
+# queued behind the ALTER.
+name: add-column-behind-open-read
+pattern: add-column-access-exclusive
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 10000) g;
+migration:
+  settings: {}
+  retry: 0
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+      hold: brief
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+expect: stall
+expect_finding: queue

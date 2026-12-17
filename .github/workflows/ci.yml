@@ -6,13 +6,25 @@ on:
   pull_request:
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16.0
+
   test:
     runs-on: ubuntu-latest
     services:
-      # Same image and credentials as docker-compose.yml, so the tests'
-      # default connection string works unchanged.
+      # Same image (pinned by digest), credentials and health check as
+      # docker-compose.yml, so the tests' default connection string works
+      # unchanged.
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
         env:
           POSTGRES_USER: interlock
           POSTGRES_PASSWORD: interlock
@@ -29,5 +41,35 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # Service containers cannot take server flags, so apply the same
+      # settings as docker-compose.yml's command line with ALTER SYSTEM.
+      # All three can change with a reload; no restart needed.
+      - name: Server settings (fsync, synchronous_commit, autovacuum off)
+        env:
+          PGPASSWORD: interlock
+        run: |
+          psql -h localhost -U interlock -d interlock -v ON_ERROR_STOP=1 \
+            -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET synchronous_commit = off" \
+            -c "ALTER SYSTEM SET autovacuum = off" \
+            -c "SELECT pg_reload_conf()"
       - run: go vet ./...
-      - run: go test ./...
+      # -race finds data races between the executor and its session
+      # goroutines (it needs cgo, which the Linux runner has). -count=3 runs
+      # every test three times, because determinism is the core claim. The
+      # load test runs once, on its own: it fills the server with CPU-burning
+      # queries, which would slow the other packages' tests.
+      - run: go test -race -count=3 -skip TestTimeoutStepUnderLoad ./...
+      - run: go test -race -count=1 -run TestTimeoutStepUnderLoad ./internal/exec
+      # A short fuzzing pass over the YAML loader and the SQL scanner on
+      # every run; longer runs are local (make fuzz).
+      - run: go test -run '^$' -fuzz=FuzzParse -fuzztime=20s ./internal/workload
+      - run: go test -run '^$' -fuzz=FuzzScanSQL -fuzztime=20s ./internal/workload
+      # A failing fuzz input is saved under testdata/fuzz; keep it so it can
+      # be turned into a regression test.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-failures
+          path: internal/workload/testdata/fuzz
+          if-no-files-found: ignore
