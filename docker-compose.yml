@@ -3,6 +3,11 @@
 services:
   postgres:
     image: postgres:16
+    # The data is thrown away after every run, so durability is wasted time:
+    # fsync=off and synchronous_commit=off make CREATE DATABASE and commits
+    # cheap. autovacuum=off stops a background worker from taking table
+    # locks on its own schedule, which would make lock waits timing-dependent.
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "autovacuum=off"]
     environment:
       POSTGRES_USER: interlock
       POSTGRES_PASSWORD: interlock
