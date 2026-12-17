@@ -7,4 +7,4 @@ TIMEOUT migration.1 gave up waiting for its lock (lock_timeout), queued again (r
 TIMEOUT migration.1 gave up waiting for its lock (lock_timeout), not retried
 Counted, not findings: 1 bounded stall(s), 0 brief held lock(s), 2 timeout(s)
 RESULT: FAIL
-  migration did not complete: migration.1
+  migration did not complete: migration.1 failed; not run: migration.2, migration.3

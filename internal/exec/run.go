@@ -25,6 +25,9 @@ type Trace struct {
 	// MigrationIncomplete lists migration steps whose transaction failed for
 	// good (empty: the migration completed).
 	MigrationIncomplete []string `json:"migration_incomplete,omitempty"`
+	// MigrationNotRun lists the migration steps never sent because the
+	// migration stopped at that failure.
+	MigrationNotRun []string `json:"migration_not_run,omitempty"`
 	// Asserts are the workload's assert queries, run once the schedule has
 	// finished and the migration completed.
 	Asserts []AssertResult `json:"asserts,omitempty"`
@@ -100,6 +103,7 @@ func Run(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.P
 		return trace, fmt.Errorf("schedule ended before the workload finished (enabled: %v)", e.Enabled())
 	}
 	trace.MigrationIncomplete = e.MigrationIncomplete()
+	trace.MigrationNotRun = e.MigrationNotRun()
 	if len(trace.MigrationIncomplete) == 0 {
 		if trace.Asserts, err = e.CheckAsserts(ctx); err != nil {
 			return trace, err

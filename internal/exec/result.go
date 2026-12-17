@@ -25,6 +25,15 @@ type Statement struct {
 	Deadlock bool     `json:"deadlock,omitempty"` // SQLSTATE 40P01
 	Skipped  []string `json:"skipped,omitempty"`  // migration steps dropped because their transaction was rolled back
 	Retry    bool     `json:"retry,omitempty"`    // the migration's transaction was queued again (retry)
+	// NotRun lists the later migration steps that will never be sent: the
+	// migration stops at its first failure that is not retried.
+	NotRun []string `json:"not_run,omitempty"`
+	// Cycle and Waits come from a deadlock error's DETAIL, which names every
+	// process in the cycle PostgreSQL broke: the sessions, sorted, and each
+	// one's waiting lock (only relation locks carry a relation name). They
+	// are known even when no poll saw the cycle.
+	Cycle []string `json:"cycle,omitempty"`
+	Waits []Lock   `json:"waits,omitempty"`
 }
 
 // SessionState is one session after the executor settled.
@@ -63,7 +72,10 @@ type StepResult struct {
 	// PostgreSQL then broke it (deadlock error or queue rearrangement) before
 	// the step ended.
 	Cycle []string `json:"cycle,omitempty"`
-	// CycleLocks are the cycle's sessions' locks when the cycle was first
+	// Cycles lists every cycle seen while settling (Cycle is the first).
+	// Two can form at once, through one session waiting on two others.
+	Cycles [][]string `json:"cycles,omitempty"`
+	// CycleLocks are the cycles' sessions' locks when each cycle was first
 	// seen: who waited for what, before PostgreSQL broke it.
 	CycleLocks []Lock   `json:"cycle_locks,omitempty"`
 	Snapshot   Snapshot `json:"snapshot"`
@@ -94,6 +106,9 @@ func (r StepResult) String() string {
 		}
 		if f.Retry {
 			fmt.Fprintf(&b, " retry")
+		}
+		if len(f.NotRun) > 0 {
+			fmt.Fprintf(&b, " not run %v", f.NotRun)
 		}
 		b.WriteString("\n")
 	}

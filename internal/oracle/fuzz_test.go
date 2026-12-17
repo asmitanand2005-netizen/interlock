@@ -125,6 +125,21 @@ func FuzzEdges(f *testing.F) {
 				if e.Kind == BriefHeldLock && e.Hold != workload.HoldBrief {
 					t.Fatalf("brief held lock with hold %s", e.Hold)
 				}
+			case AppBlocked:
+				// The migration's request is queued, yet an app session's
+				// granted lock already conflicts with the victim, so the
+				// victim would wait anyway: never a finding.
+				if b.Granted || e.Kind.Finding() || len(e.Holders) == 0 {
+					t.Fatalf("app-blocked event %+v", e)
+				}
+				for _, h := range e.Holders {
+					if h.Session == workload.MigrationSession || h.Session == e.Victim.Session || !h.Granted ||
+						h.Relation != e.Victim.Relation || !Conflicts(h.Mode, e.Victim.Mode) ||
+						!slices.Contains(snap.Locks, lock(h.Session, h.Relation, h.Mode, true)) {
+						t.Fatalf("app-blocked holder %+v does not block victim %+v", h, e.Victim)
+					}
+				}
+				continue
 			default:
 				t.Fatalf("unexpected kind %s", e.Kind)
 			}
@@ -154,9 +169,15 @@ func FuzzAnalyze(f *testing.F) {
 			bounded = b
 			r := exec.StepResult{Step: snap.Sessions[0].Name + ".1", Snapshot: snap}
 			if k%2 == 1 && len(snap.Sessions) > 1 {
-				r.Cycle = []string{snap.Sessions[0].Name, snap.Sessions[1].Name}
-				r.CycleLocks = snap.Locks
-				r.Finished = []exec.Statement{{Step: snap.Sessions[1].Name + ".1", Outcome: exec.Failed, Deadlock: true}}
+				cycle := []string{snap.Sessions[0].Name, snap.Sessions[1].Name}
+				victim := exec.Statement{Step: snap.Sessions[1].Name + ".1", Outcome: exec.Failed, Deadlock: true}
+				if k%4 == 3 {
+					// No poll saw it; the error's DETAIL names it.
+					victim.Cycle, victim.Waits = cycle, snap.Locks
+				} else {
+					r.Cycle, r.CycleLocks = cycle, snap.Locks
+				}
+				r.Finished = []exec.Statement{victim}
 			}
 			tr.Steps = append(tr.Steps, r)
 		}
@@ -173,6 +194,10 @@ func FuzzAnalyze(f *testing.F) {
 			keys[e.Key()] = true
 			if e.Step < 0 || e.Step >= len(tr.Steps) || tr.Steps[e.Step].Step != e.StepID {
 				t.Fatalf("bad step for %+v", e)
+			}
+			if (e.Kind == Deadlock || e.Kind == AppDeadlock) &&
+				(e.Kind == Deadlock) != slices.Contains(e.Cycle, workload.MigrationSession) {
+				t.Fatalf("deadlock kind %s does not match cycle %v", e.Kind, e.Cycle)
 			}
 		}
 		if !reflect.DeepEqual(Analyze(plan, tr), rep) {

@@ -1,6 +1,9 @@
 package workload
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestCleanupStep(t *testing.T) {
 	cases := []struct {
@@ -18,7 +21,7 @@ func TestCleanupStep(t *testing.T) {
 		{"DROP INDEX CONCURRENTLY i", ""},
 	}
 	for _, c := range cases {
-		got, ok := CleanupStep(Step{ID: "migration.1", SQL: c.sql, Unit: 3})
+		got, ok := CleanupStep(Step{ID: "migration.1", SQL: c.sql, Unit: 3}, "")
 		if c.want == "" {
 			if ok {
 				t.Errorf("%q: unexpected cleanup %q", c.sql, got.SQL)
@@ -31,14 +34,50 @@ func TestCleanupStep(t *testing.T) {
 	}
 }
 
+// With the schema the executor resolved, the cleanup names the index there,
+// quoted, whatever the statement wrote.
+func TestCleanupStepInResolvedSchema(t *testing.T) {
+	got, ok := CleanupStep(Step{ID: "migration.1", SQL: `CREATE INDEX CONCURRENTLY Orders_Idx ON orders (id)`}, "app")
+	if want := `DROP INDEX CONCURRENTLY IF EXISTS "app"."orders_idx"`; !ok || got.SQL != want {
+		t.Fatalf("got %q, want %q", got.SQL, want)
+	}
+}
+
+func TestConcurrentIndexTarget(t *testing.T) {
+	long := strings.Repeat("x", 70)
+	cases := []struct {
+		sql   string
+		table string
+		index string
+	}{
+		{"CREATE INDEX CONCURRENTLY Orders_Idx ON Orders (id)", "Orders", "orders_idx"},
+		{`CREATE INDEX CONCURRENTLY "Odd ""Q""" ON app."T" (id)`, `app."T"`, `Odd "Q"`},
+		{"CREATE INDEX CONCURRENTLY ÍNDICE ON orders (id)", "orders", "Índice"},
+		{"CREATE INDEX CONCURRENTLY " + long + " ON orders (id)", "orders", long[:63]},
+		{"CREATE INDEX CONCURRENTLY a" + strings.Repeat("é", 40) + " ON orders (id)", "orders", "a" + strings.Repeat("é", 31)},
+		{"CREATE INDEX CONCURRENTLY " + strings.Repeat("a", 62) + "€x ON orders (id)", "orders", strings.Repeat("a", 62)},
+		{"CREATE INDEX CONCURRENTLY " + strings.Repeat("a", 60) + "€x ON orders (id)", "orders", strings.Repeat("a", 60) + "€"},
+	}
+	for _, c := range cases {
+		got, ok := ConcurrentIndex(c.sql)
+		if !ok || got.Table != c.table || got.Index != c.index {
+			t.Errorf("%q: got %+v, want table %q index %q", c.sql, got, c.table, c.index)
+		}
+	}
+}
+
 func TestUnnamedConcurrentIndexRejected(t *testing.T) {
 	w := &Workload{
 		Name:      "x",
 		Migration: Migration{Statements: []MigrationStmt{{SQL: "CREATE INDEX CONCURRENTLY ON t (a)"}}},
 		Sessions:  map[string]Session{"a": {Statements: []string{"SELECT 1"}}},
 	}
+	if err := w.Validate(); err != nil {
+		t.Fatalf("without retry the name is not needed: %v", err)
+	}
+	w.Migration.Retry, w.Migration.Settings = 1, map[string]string{"lock_timeout": "1s"}
 	if err := w.Validate(); err == nil {
-		t.Fatal("an unnamed CREATE INDEX CONCURRENTLY must be rejected")
+		t.Fatal("an unnamed CREATE INDEX CONCURRENTLY with retry must be rejected")
 	}
 }
 

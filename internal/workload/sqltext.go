@@ -39,7 +39,8 @@ func scan(sql string, keepLiterals bool) (code string, statements int) {
 		c := sql[i]
 		switch {
 		case c == '-' && strings.HasPrefix(sql[i:], "--"):
-			j := strings.IndexByte(sql[i:], '\n')
+			// A line comment ends at \n or a bare \r, as in PostgreSQL.
+			j := strings.IndexAny(sql[i:], "\n\r")
 			if j < 0 {
 				j = len(sql) - i
 			}
@@ -90,7 +91,9 @@ func scan(sql string, keepLiterals bool) (code string, statements int) {
 			nonEmpty = true
 			i = j + 1
 		case c == '$':
-			if tag := dollarTagRE.FindString(sql[i:]); tag != "" {
+			// A $ that continues an identifier (col$a$) is part of the
+			// name, not the start of a dollar quote.
+			if tag := dollarTagRE.FindString(sql[i:]); tag != "" && (i == 0 || !identByte(sql[i-1])) {
 				rest := sql[i+len(tag):]
 				j := strings.Index(rest, tag)
 				if j < 0 {
@@ -125,6 +128,12 @@ func scan(sql string, keepLiterals bool) (code string, statements int) {
 	return b.String(), statements
 }
 
+// identByte reports whether b can be part of an unquoted identifier
+// (letters, digits, _, $, and any byte of a non-ASCII character).
+func identByte(b byte) bool {
+	return b == '_' || b == '$' || b >= 0x80 || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+
 var dollarTagRE = regexp.MustCompile(`^\$([A-Za-z_][A-Za-z0-9_]*)?\$`)
 
 // checkSingle rejects a workload statement that is empty or that holds more
@@ -144,24 +153,111 @@ func checkSingle(where, sql string) error {
 // keyword returns the first word of a statement in upper case, ignoring
 // comments.
 func keyword(sql string) string {
-	code, _ := scanSQL(sql)
-	f := strings.FieldsFunc(code, func(r rune) bool {
-		return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == ';' || r == '('
-	})
-	if len(f) == 0 {
-		return ""
+	if w := words(sql); len(w) > 0 {
+		return w[0]
 	}
-	return strings.ToUpper(f[0])
+	return ""
 }
 
-var concurrentlyRE = regexp.MustCompile(`(?i)\bCONCURRENTLY\b`)
-
-// IsConcurrently reports whether a statement uses CONCURRENTLY, which
-// PostgreSQL refuses to run inside a transaction block. Comments and string
-// literals are ignored.
-func IsConcurrently(sql string) bool {
+// words returns a statement's words in upper case, comments removed and
+// literal contents replaced, split at spaces, semicolons and parentheses.
+func words(sql string) []string {
 	code, _ := scanSQL(sql)
-	return concurrentlyRE.MatchString(code)
+	return strings.FieldsFunc(strings.ToUpper(code), func(r rune) bool {
+		return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == ';' || r == '('
+	})
+}
+
+// What a statement does to a session's transaction.
+type txnEffect int
+
+const (
+	txnNone      txnEffect = iota // not transaction control
+	txnBegin                      // BEGIN or START TRANSACTION
+	txnEnd                        // COMMIT or ROLLBACK: the transaction is over
+	txnChain                      // COMMIT or ROLLBACK AND CHAIN: ends it and opens the next at once
+	txnSavepoint                  // SAVEPOINT, RELEASE, ROLLBACK TO: stays inside the transaction
+)
+
+// transactionEffect reads the transaction control statements PostgreSQL
+// accepts: BEGIN / START TRANSACTION; COMMIT, END, ROLLBACK and ABORT, each
+// with optional WORK or TRANSACTION and AND [NO] CHAIN; SAVEPOINT; RELEASE
+// [SAVEPOINT]; and ROLLBACK [WORK | TRANSACTION] TO [SAVEPOINT], which undoes
+// work back to a savepoint but leaves the transaction open.
+func transactionEffect(sql string) txnEffect {
+	w := words(sql)
+	if len(w) == 0 {
+		return txnNone
+	}
+	switch w[0] {
+	case "BEGIN", "START":
+		return txnBegin
+	case "SAVEPOINT", "RELEASE":
+		return txnSavepoint
+	case "COMMIT", "END", "ROLLBACK", "ABORT":
+		rest := w[1:]
+		if len(rest) > 0 && (rest[0] == "WORK" || rest[0] == "TRANSACTION") {
+			rest = rest[1:]
+		}
+		if len(rest) > 0 && rest[0] == "TO" && w[0] == "ROLLBACK" {
+			return txnSavepoint
+		}
+		if len(rest) >= 2 && rest[0] == "AND" && rest[1] == "CHAIN" {
+			return txnChain
+		}
+		return txnEnd
+	}
+	return txnNone
+}
+
+// noTransactionRE matches the statements PostgreSQL refuses to run inside a
+// transaction block: the CONCURRENTLY forms of CREATE and DROP INDEX,
+// REINDEX and DETACH PARTITION; every VACUUM; REINDEX of a whole schema,
+// database or system; CLUSTER with no table; CREATE and DROP DATABASE and
+// TABLESPACE; ALTER SYSTEM. Not every CONCURRENTLY is one: REFRESH
+// MATERIALIZED VIEW CONCURRENTLY runs inside a transaction and keeps its
+// EXCLUSIVE lock until COMMIT.
+var noTransactionRE = regexp.MustCompile(`^(CREATE (UNIQUE )?INDEX CONCURRENTLY\b|DROP INDEX CONCURRENTLY\b|` +
+	`REINDEX\b.*\bCONCURRENTLY\b|REINDEX (\([^)]*\) )?(SCHEMA|DATABASE|SYSTEM)\b|` +
+	`ALTER TABLE\b.*\bDETACH PARTITION\b.*\bCONCURRENTLY\b|VACUUM\b|CLUSTER( VERBOSE| \([^)]*\))?$|` +
+	`(CREATE|DROP) (DATABASE|TABLESPACE)\b|ALTER SYSTEM\b|DISCARD ALL$|ALTER DATABASE\b.*\bSET TABLESPACE\b)`)
+
+// reindexNotConcurrentlyRE is REINDEX with CONCURRENTLY switched off in its
+// options, which runs in a transaction like a plain REINDEX.
+var reindexNotConcurrentlyRE = regexp.MustCompile(`^REINDEX \([^)]*\bCONCURRENTLY (FALSE|OFF|0)\b[^)]*\) (TABLE|INDEX)\b`)
+
+// NoTransaction reports whether PostgreSQL refuses to run a statement
+// inside a transaction block (see noTransactionRE). Such a statement always
+// runs as one plain step. Comments and string literals are ignored.
+func NoTransaction(sql string) bool {
+	s := strings.TrimSpace(strings.TrimRight(Normalize(sql), "; "))
+	return noTransactionRE.MatchString(s) && !reindexNotConcurrentlyRE.MatchString(s)
+}
+
+var (
+	setRE = regexp.MustCompile(`^(SET( SESSION| LOCAL)? ([A-Z_][A-Z0-9_.$]*)|RESET ([A-Z_][A-Z0-9_.$]*))`)
+	// set_config('..._timeout', ...) inside any statement; literals kept.
+	setConfigRE = regexp.MustCompile(`SET_CONFIG\s*\(\s*'([A-Z0-9_.$]*_TIMEOUT)'`)
+)
+
+// setsTimer reports whether a statement sets or resets a timer setting
+// (any name ending in _timeout) with SET, SET LOCAL, RESET, RESET ALL or
+// set_config, or resets every setting with DISCARD ALL. It returns the
+// setting's name in lower case.
+func setsTimer(sql string) (string, bool) {
+	if strings.HasPrefix(Normalize(sql), "DISCARD ALL") {
+		return "all", true
+	}
+	if m := setRE.FindStringSubmatch(Normalize(sql)); m != nil {
+		name := m[3] + m[4]
+		if name == "ALL" || strings.HasSuffix(name, "_TIMEOUT") {
+			return strings.ToLower(name), true
+		}
+	}
+	if m := setConfigRE.FindStringSubmatch(strings.ToUpper(WithoutComments(sql))); m != nil {
+		return strings.ToLower(m[1]), true
+	}
+	return "", false
 }
 
 // checkAssert accepts one query whose parentheses balance. The executor

@@ -2,4 +2,4 @@ BRIEF HELD LOCK on table orders, seen after step writer.1 (recorded, not a findi
   a          holds  ACCESS EXCLUSIVE on customers  a.2          LOCK TABLE customers IN ACCESS EXCLUSIVE MODE
   migration  holds  ACCESS EXCLUSIVE               migration.1  ALTER TABLE orders ADD COLUMN status text
   writer     waits  ROW EXCLUSIVE                  writer.1     INSERT INTO orders (id) VALUES (1)             <- blocked by the migration's lock
-  A brief statement's own lock; lock_timeout 2s bounds how long it can be held while the statement waits.
+  A brief statement's own lock, kept while the statement waits for its next lock; lock_timeout 2s bounds that wait, so the lock is released within it.

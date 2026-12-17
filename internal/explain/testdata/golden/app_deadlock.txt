@@ -1,4 +1,5 @@
 APP DEADLOCK between a and report, seen after step a.2 (recorded, not a finding)
   a       waits  ACCESS EXCLUSIVE on customers  a.2       LOCK TABLE customers IN ACCESS EXCLUSIVE MODE
   report  waits  ACCESS SHARE on orders         report.2  SELECT count(*) FROM orders
-  PostgreSQL aborted one of them with 40P01; which one depends on timing, so only the cycle is compared.
+  PostgreSQL breaks a deadlock with 40P01; which statements it aborts depends on timing, so only the cycle is compared.
+  Aborted this run: report.2.

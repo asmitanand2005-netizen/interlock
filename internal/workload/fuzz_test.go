@@ -95,7 +95,7 @@ func FuzzScanSQL(f *testing.F) {
 		if n < 0 || n > strings.Count(code, ";")+1 {
 			t.Fatalf("%q: %d statements but %d top-level semicolons", sql, n, strings.Count(code, ";"))
 		}
-		_ = IsConcurrently(sql)
+		_ = NoTransaction(sql)
 		_ = GuessHold(sql)
 
 		hidden := []string{
@@ -108,9 +108,9 @@ func FuzzScanSQL(f *testing.F) {
 			hidden = append(hidden, "SELECT $q$"+sql+"$q$")
 		}
 		for _, h := range hidden {
-			if _, n := scanSQL(h); n != 1 || keyword(h) != "SELECT" || IsConcurrently(h) {
+			if _, n := scanSQL(h); n != 1 || keyword(h) != "SELECT" || NoTransaction(h) {
 				t.Fatalf("hidden text changed the answer for %q: %d statements, keyword %q, concurrently %v",
-					h, n, keyword(h), IsConcurrently(h))
+					h, n, keyword(h), NoTransaction(h))
 			}
 		}
 	})

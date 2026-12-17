@@ -1,0 +1,25 @@
+# b holds ACCESS EXCLUSIVE on customers. a and the migration's group both
+# hold a lock on orders and wait for customers. Then b asks for orders:
+# two cycles at once, (a, b) and (b, migration).
+name: two-deadlocks
+setup: |
+  CREATE TABLE orders (id int);
+  CREATE TABLE customers (id int);
+migration:
+  group: [1, 2]
+  statements:
+    - sql: CREATE INDEX orders_id_idx ON orders (id)
+    - sql: ALTER TABLE customers ADD COLUMN note text
+sessions:
+  a:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - SELECT count(*) FROM customers
+      - COMMIT
+  b:
+    statements:
+      - BEGIN
+      - LOCK TABLE customers IN ACCESS EXCLUSIVE MODE
+      - LOCK TABLE orders IN ACCESS EXCLUSIVE MODE
+      - COMMIT

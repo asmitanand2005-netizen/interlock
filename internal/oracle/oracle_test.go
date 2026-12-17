@@ -244,6 +244,57 @@ func TestAnalyzeDeadlocks(t *testing.T) {
 	}
 }
 
+// No poll saw the cycle (PostgreSQL broke it within deadlock_timeout,
+// before the next poll), so the step has no Cycle or CycleLocks. The
+// victim's error still names the cycle and the waits, so the migration's
+// part is known whichever session was aborted.
+func TestDeadlockFromErrorDetail(t *testing.T) {
+	plan := &workload.Plan{}
+	prev := step("x.2", exec.Snapshot{Sessions: []exec.SessionState{{Name: "a", Pending: "a.3"}, {Name: "migration", Pending: "migration.3"}}})
+	closing := step("a.3", exec.Snapshot{},
+		exec.Statement{Step: "a.3", Outcome: exec.Failed, Code: "40P01", Deadlock: true,
+			Cycle: []string{"a", "migration"},
+			Waits: []exec.Lock{
+				lock("a", "b_t", AccessExclusive, false),
+				lock("migration", "a_t", AccessExclusive, false),
+				{Session: "a", LockType: "transaction", Mode: "ShareLock"},
+			}},
+		exec.Statement{Step: "migration.3", Outcome: exec.Done})
+	if closing.Cycle != nil || closing.CycleLocks != nil {
+		t.Fatal("the test needs a step with no polled cycle")
+	}
+	rep := Analyze(plan, &exec.Trace{Steps: []exec.StepResult{prev, closing}})
+	if len(rep.Events) != 1 || rep.Events[0].Kind != Deadlock || rep.Pass() {
+		t.Fatalf("events = %+v, want a Deadlock finding", rep.Events)
+	}
+	e := rep.Events[0]
+	want := []Party{
+		{Session: "a", Step: "a.3", Relation: "b_t", Mode: AccessExclusive},
+		{Session: "migration", Step: "migration.3", Relation: "a_t", Mode: AccessExclusive},
+	}
+	if !reflect.DeepEqual(e.Cycle, []string{"a", "migration"}) || !reflect.DeepEqual(e.Waits, want) {
+		t.Fatalf("cycle %v, waits %+v", e.Cycle, e.Waits)
+	}
+
+	// The same deadlock seen by a poll has the same signature.
+	seen := closing
+	seen.Finished = []exec.Statement{{Step: "a.3", Outcome: exec.Failed, Code: "40P01", Deadlock: true}, closing.Finished[1]}
+	seen.Cycle = []string{"a", "migration"}
+	seen.CycleLocks = []exec.Lock{lock("a", "b_t", AccessExclusive, false), lock("migration", "a_t", AccessExclusive, false)}
+	polled := Analyze(plan, &exec.Trace{Steps: []exec.StepResult{prev, seen}})
+	if polled.Events[0].Key() != e.Key() {
+		t.Fatalf("polled and DETAIL signatures differ:\n%s\n%s", polled.Events[0].Key(), e.Key())
+	}
+
+	// Without the DETAIL and without a poll nothing names the cycle, and an
+	// app victim is all that is known: recorded, not a finding.
+	bare := closing
+	bare.Finished = []exec.Statement{{Step: "a.3", Outcome: exec.Failed, Code: "40P01", Deadlock: true}}
+	if got := Analyze(plan, &exec.Trace{Steps: []exec.StepResult{prev, bare}}); got.Events[0].Kind != AppDeadlock {
+		t.Fatalf("bare deadlock = %+v", got.Events[0])
+	}
+}
+
 func TestFailures(t *testing.T) {
 	plan := &workload.Plan{LockTimeout: "2s"}
 	tr := &exec.Trace{
@@ -252,6 +303,7 @@ func TestFailures(t *testing.T) {
 				exec.Statement{Step: "migration.1", Outcome: exec.Failed, Code: "57014", Timeout: true, Retry: true}),
 		},
 		MigrationIncomplete: []string{"migration.1"},
+		MigrationNotRun:     []string{"migration.2"},
 		Asserts:             []exec.AssertResult{{SQL: "SELECT false"}, {SQL: "SELECT x", Error: "column \"x\" does not exist"}, {SQL: "SELECT true", Passed: true}},
 	}
 	rep := Analyze(plan, tr)
@@ -260,7 +312,7 @@ func TestFailures(t *testing.T) {
 	}
 	want := []string{
 		"sessions still waiting: migration, writer",
-		"migration did not complete: migration.1",
+		"migration did not complete: migration.1 failed; not run: migration.2",
 		"assert failed: SELECT false",
 		`assert failed: SELECT x (column "x" does not exist)`,
 	}

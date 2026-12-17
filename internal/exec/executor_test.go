@@ -244,25 +244,28 @@ func TestTimeoutStepIsOfferedOnlyWhenItApplies(t *testing.T) {
 }
 
 // A timeout inside a hold: long transaction rolls the transaction back and
-// skips its COMMIT step; the migration then goes on with its next statement.
+// skips its COMMIT step. With no retry left the migration stops there, as a
+// migration tool stops at its first error: its next statement never runs.
 func TestTimeoutInLongHoldRollsBack(t *testing.T) {
 	ctx, srv, tpl, plan := fixture(t, "long_timeout")
 	trace, err := Run(ctx, srv, tpl, plan, []string{
-		"report.1", "report.2", "migration.1.begin", "migration.1", workload.TimeoutStep,
-		"report.3", "migration.2",
+		"report.1", "report.2", "migration.1.begin", "migration.1", workload.TimeoutStep, "report.3",
 	}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f, _ := trace.Steps[4].Finish("migration.1")
-	if !f.Timeout || !reflect.DeepEqual(f.Skipped, []string{"migration.1.commit"}) {
-		t.Fatalf("migration.1 = %+v, want a timeout that skips migration.1.commit", f)
+	if !f.Timeout || !reflect.DeepEqual(f.Skipped, []string{"migration.1.commit"}) || !reflect.DeepEqual(f.NotRun, []string{"migration.2"}) {
+		t.Fatalf("migration.1 = %+v, want a timeout that skips migration.1.commit and stops before migration.2", f)
 	}
 	if st := trace.Steps[4].Snapshot.Session("migration"); st.Tx != "idle" {
 		t.Fatalf("migration after timeout = %+v, want idle (rolled back)", st)
 	}
-	if !strings.Contains(trace.Fingerprint, "column total numeric") || !strings.Contains(trace.Fingerprint, "column note text") {
-		t.Fatalf("want total unchanged and note added:\n%s", trace.Fingerprint)
+	if !reflect.DeepEqual(trace.MigrationIncomplete, []string{"migration.1"}) || !reflect.DeepEqual(trace.MigrationNotRun, []string{"migration.2"}) {
+		t.Fatalf("incomplete %v, not run %v", trace.MigrationIncomplete, trace.MigrationNotRun)
+	}
+	if !strings.Contains(trace.Fingerprint, "column total numeric") || strings.Contains(trace.Fingerprint, "column note text") {
+		t.Fatalf("want total unchanged and no note column:\n%s", trace.Fingerprint)
 	}
 }
 
@@ -311,6 +314,14 @@ func TestDeadlockIsResolvedWithinTheStep(t *testing.T) {
 				t.Fatalf("run %d: %s did not return in the closing step", i, id)
 			}
 			if f.Deadlock {
+				// The error's DETAIL names the same cycle the poll saw.
+				waits := []Lock{
+					{Session: "a", LockType: "relation", Relation: "t2", Mode: "AccessExclusiveLock"},
+					{Session: "b", LockType: "relation", Relation: "t1", Mode: "AccessExclusiveLock"},
+				}
+				if !reflect.DeepEqual(f.Cycle, closing.Cycle) || !reflect.DeepEqual(f.Waits, waits) {
+					t.Fatalf("run %d: DETAIL cycle %v waits %+v, polled cycle %v", i, f.Cycle, f.Waits, closing.Cycle)
+				}
 				victims++
 			} else if f.Outcome == Done {
 				done++
@@ -458,5 +469,73 @@ func mustClose(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Errorf("cleanup: %v", err)
+	}
+}
+
+// Server, database or role defaults cannot add a real timer: every session
+// runs with statement_timeout and the idle timers at 0. The DSN below sets
+// them as connection defaults.
+func TestTimersAreSwitchedOff(t *testing.T) {
+	ctx, _, tpl, plan := fixture(t, "queue_stall")
+	sep := "?"
+	if strings.Contains(pg.DSN(), "?") {
+		sep = "&"
+	}
+	srv, err := pg.Open(ctx, pg.DSN()+sep+"statement_timeout=1ms&idle_in_transaction_session_timeout=1ms&idle_session_timeout=1ms")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { mustClose(t, srv.Close(context.Background())) }()
+	e, err := Start(ctx, srv, tpl, plan, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { mustClose(t, e.Close(context.Background())) }()
+	for _, s := range e.order {
+		for _, name := range []string{"statement_timeout", "idle_in_transaction_session_timeout", "idle_session_timeout"} {
+			var v string
+			if err := s.conn.QueryRow(ctx, "SELECT current_setting($1)", name).Scan(&v); err != nil {
+				t.Fatal(err)
+			}
+			if v != "0" {
+				t.Errorf("%s: %s = %s, want 0", s.name, name, v)
+			}
+		}
+	}
+}
+
+// Close twice is safe, and Wait after an engine error returns that error.
+func TestCloseTwiceAndWaitAfterError(t *testing.T) {
+	ctx, srv, tpl, plan := fixture(t, "queue_stall")
+	e, err := Start(ctx, srv, tpl, plan, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := e.fail(errors.New("test"))
+	if _, err := e.Wait(ctx, "migration"); !errors.Is(err, broken) {
+		t.Fatalf("Wait = %v, want the engine error", err)
+	}
+	mustClose(t, e.Close(context.Background()))
+	mustClose(t, e.Close(context.Background()))
+}
+
+// A granted lock on an uncommitted relation that nobody waits for (the new
+// table's own toast table or index) takes no label; one that someone waits
+// for keeps one.
+func TestNamedLocksDropsUnwaitedUncommitted(t *testing.T) {
+	e := &Executor{byPID: map[uint32]*session{1: {name: "ddl"}, 2: {name: "app"}}}
+	got := e.namedLocks([]pg.Lock{
+		{PID: 1, LockType: "relation", Relation: "oid:900", Mode: "AccessExclusiveLock", Granted: true},
+		{PID: 1, LockType: "relation", Relation: "oid:901", Mode: "AccessExclusiveLock", Granted: true},
+		{PID: 1, LockType: "relation", Relation: "orders", Mode: "RowExclusiveLock", Granted: true},
+		{PID: 2, LockType: "relation", Relation: "oid:901", Mode: "AccessShareLock"},
+	})
+	want := []Lock{
+		{Session: "app", LockType: "relation", Relation: "uncommitted#1", Mode: "AccessShareLock"},
+		{Session: "ddl", LockType: "relation", Relation: "orders", Mode: "RowExclusiveLock", Granted: true},
+		{Session: "ddl", LockType: "relation", Relation: "uncommitted#1", Mode: "AccessExclusiveLock", Granted: true},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("namedLocks = %+v\nwant %+v", got, want)
 	}
 }

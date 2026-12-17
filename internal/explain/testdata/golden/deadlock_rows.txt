@@ -1,4 +1,5 @@
 DEADLOCK between migration and writer, seen after step writer.1
-  PostgreSQL aborted one of them with 40P01; which one depends on timing, so only the cycle is compared.
+  PostgreSQL breaks a deadlock with 40P01; which statements it aborts depends on timing, so only the cycle is compared.
+  Aborted this run: migration.1, writer.1.
   The cycle's waits are not relation locks (row locks, say), so they are not shown.
   Fix: take locks in the same order in the migration and the app, or have the migration lock every table it needs in its first statement.

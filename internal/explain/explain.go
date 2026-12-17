@@ -87,7 +87,10 @@ func Event(plan *workload.Plan, e oracle.Event) string {
 		}
 		row(*e.Blocker, "")
 		tail := "<- blocked by the migration's lock"
-		if !e.Blocker.Granted {
+		switch {
+		case e.Kind == oracle.AppBlocked:
+			tail = "<- blocked by " + sessions(e.Holders) + "'s lock"
+		case !e.Blocker.Granted:
 			tail = "<- queued behind the migration"
 		}
 		row(*e.Victim, tail)
@@ -104,7 +107,7 @@ func Event(plan *workload.Plan, e oracle.Event) string {
 	for _, line := range why(plan, e) {
 		fmt.Fprintf(&b, "  %s\n", line)
 	}
-	if fix := fix(plan, e, sql); fix != "" {
+	if fix := fix(plan, e, func(id string) string { return fullSQL(steps, id) }); fix != "" {
 		fmt.Fprintf(&b, "  Fix: %s\n", fix)
 	}
 	return b.String()
@@ -124,6 +127,8 @@ func headline(k oracle.Kind) string {
 		return "DEADLOCK"
 	case oracle.AppDeadlock:
 		return "APP DEADLOCK"
+	case oracle.AppBlocked:
+		return "APP BLOCK"
 	default:
 		return "UNCLASSIFIED WAIT"
 	}
@@ -156,14 +161,25 @@ func why(plan *workload.Plan, e oracle.Event) []string {
 		case e.Kind == oracle.HeldLock:
 			return []string{fmt.Sprintf("The migration took %s on %s and now waits for another lock with no lock_timeout, so it keeps %s locked until then.",
 				mode, e.Blocker.Relation, e.Blocker.Relation)}
+		case e.MigrationWaiting:
+			return []string{fmt.Sprintf("A brief statement's own lock, kept while the statement waits for its next lock; lock_timeout %s bounds that wait, so the lock is released within it.", plan.LockTimeout)}
 		default:
-			return []string{fmt.Sprintf("A brief statement's own lock; lock_timeout %s bounds how long it can be held while the statement waits.", plan.LockTimeout)}
+			return []string{"A brief statement's own lock, kept only while the statement runs; it waits for no other lock, so nothing holds the lock longer."}
+		}
+	case oracle.AppBlocked:
+		h := e.Holders[0]
+		return []string{
+			fmt.Sprintf("%s's %s conflicts with %s's granted %s, so it would wait even without the migration; the migration's queued request is not what blocks it.",
+				e.Victim.Session, oracle.ModeName(e.Victim.Mode), h.Session, oracle.ModeName(h.Mode)),
 		}
 	case oracle.Deadlock, oracle.AppDeadlock:
-		out := []string{"PostgreSQL aborted one of them with 40P01; which one depends on timing, so only the cycle is compared."}
+		out := []string{"PostgreSQL breaks a deadlock with 40P01; which statements it aborts depends on timing, so only the cycle is compared."}
+		if len(e.Victims) > 0 {
+			out = append(out, victimsPrefix+strings.Join(e.Victims, ", ")+".")
+		}
 		switch {
 		case len(e.Cycle) == 0:
-			out = append(out, "The cycle formed and was broken between two polls, so who waited for what was not observed.")
+			out = append(out, "The cycle was broken before a poll saw it and the error did not name its processes, so who waited for what is unknown.")
 		case len(e.Waits) == 0:
 			out = append(out, "The cycle's waits are not relation locks (row locks, say), so they are not shown.")
 		}
@@ -173,7 +189,14 @@ func why(plan *workload.Plan, e oracle.Event) []string {
 	}
 }
 
-// fix suggests the standard safe form for a finding.
+// victimsPrefix starts the line naming a deadlock's aborted statements.
+// Which statements PostgreSQL aborts depends on timing, so tests that
+// compare real runs leave this line out.
+const victimsPrefix = "Aborted this run: "
+
+// fix suggests the standard safe form for a finding. sql returns a step's
+// full SQL: the advice reads the whole statement, never the shortened text
+// shown in the chain.
 func fix(plan *workload.Plan, e oracle.Event, sql func(string) string) string {
 	switch e.Kind {
 	case oracle.QueueStall:
@@ -196,10 +219,7 @@ func fix(plan *workload.Plan, e oracle.Event, sql func(string) string) string {
 	return ""
 }
 
-var (
-	typeChangeRE    = regexp.MustCompile(`ALTER (COLUMN )?\S+ (SET DATA )?TYPE `)
-	addConstraintRE = regexp.MustCompile(`ADD (CONSTRAINT \S+ )?(CHECK|FOREIGN KEY)`)
-)
+var addConstraintRE = regexp.MustCompile(`ADD (CONSTRAINT \S+ )?(CHECK|FOREIGN KEY)`)
 
 // heldFix picks the safe form for a long-held migration statement.
 func heldFix(sql string) string {
@@ -209,15 +229,17 @@ func heldFix(sql string) string {
 		return "use CREATE INDEX CONCURRENTLY, which takes SHARE UPDATE EXCLUSIVE and lets writes through; assert the index is valid afterwards."
 	case strings.HasPrefix(s, "REINDEX"):
 		return "use REINDEX CONCURRENTLY."
+	case strings.HasPrefix(s, "REFRESH MATERIALIZED VIEW CONCURRENTLY"):
+		return "commit right after the refresh (hold: brief): CONCURRENTLY keeps EXCLUSIVE on the view until COMMIT, which blocks other refreshes and DDL on it."
 	case strings.HasPrefix(s, "REFRESH MATERIALIZED VIEW"):
-		return "use REFRESH MATERIALIZED VIEW CONCURRENTLY (it needs a unique index on the view)."
-	case strings.HasPrefix(s, "VACUUM FULL"), strings.HasPrefix(s, "CLUSTER"):
+		return "use REFRESH MATERIALIZED VIEW CONCURRENTLY (it needs a unique index on the view), and commit right after it."
+	case strings.HasPrefix(s, "CLUSTER"):
 		return "rebuild the table online instead (for example with pg_repack)."
 	case strings.Contains(s, "SET NOT NULL"):
 		return "add CHECK (col IS NOT NULL) NOT VALID, then VALIDATE CONSTRAINT, then SET NOT NULL, which then skips its scan; each DDL with lock_timeout."
 	case addConstraintRE.MatchString(s) && !strings.Contains(s, " NOT VALID"):
 		return "add the constraint NOT VALID with lock_timeout, then VALIDATE CONSTRAINT as its own step."
-	case typeChangeRE.MatchString(s):
+	case workload.IsTypeChange(sql):
 		return "add a new column, backfill it in batches, then swap the names; each DDL with lock_timeout. (A binary-coercible change, such as varchar(n) to text, skips the rewrite and needs none of this.)"
 	case workload.IsVolatileDefault(sql):
 		return "add the column with no default (with lock_timeout), then SET DEFAULT so new rows get it, then backfill the existing rows in batches."
@@ -238,21 +260,26 @@ func sessions(ps []oracle.Party) string {
 
 var spaceRE = regexp.MustCompile(`\s+`)
 
-// stepSQL is a step's SQL on one line: comments dropped, whitespace
-// collapsed, cut at 72 characters. A retry's cleanup step is not in the plan
-// and is rebuilt from its statement.
-func stepSQL(steps map[string]workload.Step, id string) string {
+// fullSQL is a step's whole SQL. A retry's cleanup step is not in the
+// plan and is rebuilt from its statement.
+func fullSQL(steps map[string]workload.Step, id string) string {
 	st, ok := steps[id]
 	if !ok {
 		base, found := strings.CutSuffix(id, ".cleanup")
 		if !found {
 			return ""
 		}
-		if st, ok = workload.CleanupStep(steps[base]); !ok {
+		if st, ok = workload.CleanupStep(steps[base], ""); !ok {
 			return ""
 		}
 	}
-	s := strings.TrimSpace(spaceRE.ReplaceAllString(workload.WithoutComments(st.SQL), " "))
+	return st.SQL
+}
+
+// stepSQL is a step's SQL for display, on one line: comments dropped,
+// whitespace collapsed, cut at 72 characters.
+func stepSQL(steps map[string]workload.Step, id string) string {
+	s := strings.TrimSpace(spaceRE.ReplaceAllString(workload.WithoutComments(fullSQL(steps, id)), " "))
 	s = strings.TrimSuffix(s, ";")
 	if r := []rune(s); len(r) > 72 {
 		s = string(r[:69]) + "..."

@@ -164,6 +164,9 @@ func (m *Migration) validate() error {
 		if k == "deadlock_timeout" {
 			return fmt.Errorf("migration setting deadlock_timeout is set by the engine (50ms on every session)")
 		}
+		if strings.HasSuffix(k, "_timeout") && k != "lock_timeout" {
+			return fmt.Errorf("migration setting %s is a real timer, and the engine pauses between steps for as long as a schedule needs, so it would fire at random; only lock_timeout is supported (the engine plays it as the migration.timeout step)", k)
+		}
 		if k == "lock_timeout" && !lockTimeoutRE.MatchString(strings.TrimSpace(v)) {
 			return fmt.Errorf("migration lock_timeout %q: want a positive duration such as 2s or 500ms", v)
 		}
@@ -178,16 +181,19 @@ func (m *Migration) validate() error {
 		default:
 			return fmt.Errorf("migration statement %d: hold %q, want brief or long", n, s.Hold)
 		}
-		if IsConcurrently(s.SQL) && s.Hold == HoldLong {
-			return fmt.Errorf("migration statement %d: CONCURRENTLY cannot run inside a transaction, so hold: long is impossible", n)
+		if NoTransaction(s.SQL) && s.Hold == HoldLong {
+			return fmt.Errorf("migration statement %d: PostgreSQL runs this statement only outside a transaction block, so hold: long is impossible", n)
 		}
-		if isCreateIndexConcurrently(s.SQL) && concurrentIndexName(s.SQL) == "" {
+		if name, ok := setsTimer(s.SQL); ok {
+			return fmt.Errorf("migration statement %d: SET or RESET of %s is a real timer, which would fire during the engine's pauses between steps; put lock_timeout in migration.settings instead (the engine plays it as the migration.timeout step)", n, name)
+		}
+		if _, named := ConcurrentIndex(s.SQL); m.Retry > 0 && isCreateIndexConcurrently(s.SQL) && !named {
 			return fmt.Errorf("migration statement %d: name the index, so a failed CREATE INDEX CONCURRENTLY can be dropped before a retry", n)
 		}
 		if m.Retry > 0 && noRetryConcurrentlyRE.MatchString(Normalize(s.SQL)) {
 			return fmt.Errorf("migration statement %d: a cancelled REINDEX CONCURRENTLY or DETACH PARTITION CONCURRENTLY leaves state behind that the engine does not clean up, so it cannot be retried; set retry: 0", n)
 		}
-		if k := keyword(s.SQL); isTxnControl(k) {
+		if transactionEffect(s.SQL) != txnNone {
 			return fmt.Errorf("migration statement %d: the engine writes BEGIN and COMMIT itself; use hold or group instead", n)
 		}
 	}
@@ -201,8 +207,8 @@ func (m *Migration) validate() error {
 		if i > 0 && g != m.Group[i-1]+1 {
 			return fmt.Errorf("migration.group must list consecutive statements in order, got %v", m.Group)
 		}
-		if IsConcurrently(m.Statements[g-1].SQL) {
-			return fmt.Errorf("migration.group: statement %d uses CONCURRENTLY, which cannot run in a transaction", g)
+		if NoTransaction(m.Statements[g-1].SQL) {
+			return fmt.Errorf("migration.group: statement %d runs only outside a transaction block, so it cannot be in a group", g)
 		}
 	}
 	return nil
@@ -210,7 +216,10 @@ func (m *Migration) validate() error {
 
 // checkTransactions enforces that every BEGIN is closed by COMMIT or
 // ROLLBACK, with no nesting. A session left inside a transaction would hold
-// its locks forever and no schedule could finish.
+// its locks forever and no schedule could finish. Savepoints stay inside the
+// transaction: SAVEPOINT, RELEASE and ROLLBACK TO need an open one and do not
+// close it. COMMIT AND CHAIN opens the next transaction at once, so it too
+// leaves the session in one.
 func checkTransactions(session string, stmts []string) error {
 	if len(stmts) == 0 {
 		return fmt.Errorf("session %s has no statements", session)
@@ -220,29 +229,28 @@ func checkTransactions(session string, stmts []string) error {
 		if err := checkSingle(fmt.Sprintf("session %s statement %d", session, i+1), s); err != nil {
 			return err
 		}
-		switch keyword(s) {
-		case "BEGIN", "START":
+		if name, ok := setsTimer(s); ok {
+			return fmt.Errorf("session %s statement %d: SET or RESET of %s is a real timer, which would fire during the engine's pauses between steps; app sessions run without timers", session, i+1, name)
+		}
+		switch transactionEffect(s) {
+		case txnBegin:
 			if open {
 				return fmt.Errorf("session %s statement %d: BEGIN inside an open transaction", session, i+1)
 			}
 			open = true
-		case "COMMIT", "END", "ROLLBACK", "ABORT":
+		case txnEnd, txnChain:
 			if !open {
 				return fmt.Errorf("session %s statement %d: COMMIT or ROLLBACK without BEGIN", session, i+1)
 			}
-			open = false
+			open = transactionEffect(s) == txnChain
+		case txnSavepoint:
+			if !open {
+				return fmt.Errorf("session %s statement %d: SAVEPOINT, RELEASE and ROLLBACK TO need an open transaction", session, i+1)
+			}
 		}
 	}
 	if open {
 		return fmt.Errorf("session %s ends inside an open transaction; add COMMIT", session)
 	}
 	return nil
-}
-
-func isTxnControl(k string) bool {
-	switch k {
-	case "BEGIN", "START", "COMMIT", "END", "ROLLBACK", "ABORT":
-		return true
-	}
-	return false
 }

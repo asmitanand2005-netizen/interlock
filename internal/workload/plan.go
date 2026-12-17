@@ -10,7 +10,7 @@ type StepKind string
 
 const (
 	KindApp    StepKind = "app"    // an app statement, sent exactly as written
-	KindSingle StepKind = "single" // a brief or CONCURRENTLY migration statement, alone in its own implicit transaction
+	KindSingle StepKind = "single" // a brief migration statement (CREATE INDEX CONCURRENTLY, say), alone in its own implicit transaction
 	KindBegin  StepKind = "begin"  // BEGIN written by the engine
 	KindDDL    StepKind = "ddl"    // a migration statement inside an engine-managed transaction
 	KindCommit StepKind = "commit" // COMMIT written by the engine
@@ -56,7 +56,8 @@ type Plan struct {
 // Compile turns a validated workload into steps.
 //
 // Migration step IDs:
-//   - hold brief, or CONCURRENTLY: one step "migration.N"
+//   - hold brief, or a CONCURRENTLY statement that cannot run in a
+//     transaction: one step "migration.N"
 //   - hold long: "migration.N.begin", "migration.N", "migration.N.commit"
 //   - group [a..b]: "migration.group.begin", "migration.a" ... "migration.b",
 //     "migration.group.commit" (hold is ignored inside a group: the group's
