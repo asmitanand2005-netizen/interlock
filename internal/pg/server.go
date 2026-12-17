@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -28,6 +29,11 @@ func DSN() string {
 type Server struct {
 	cfg   *pgx.ConnConfig
 	admin *pgx.Conn
+	// inUse holds the shared in-use lock for the Server's whole life. It
+	// is its own connection and never runs anything else, so no deadline
+	// can close it: the admin connection may be closed and reopened, and
+	// the lock must not lapse while that happens.
+	inUse *pgx.Conn
 }
 
 // inUseLock is the advisory lock key that marks an open Server. Every
@@ -42,8 +48,32 @@ func Open(ctx context.Context, dsn string) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Real timers are switched off on every connection as startup
+	// parameters, which win over server, database and role defaults and
+	// apply before the first query, so a default of 1ms cannot even cancel
+	// the setup. (transaction_timeout, new in PostgreSQL 17, is switched off
+	// by the executor after connecting, since PostgreSQL 16 refuses it as an
+	// unknown parameter at startup.)
+	if cfg.RuntimeParams == nil {
+		cfg.RuntimeParams = map[string]string{}
+	}
+	for _, k := range []string{"statement_timeout", "idle_in_transaction_session_timeout", "idle_session_timeout"} {
+		cfg.RuntimeParams[k] = "0"
+	}
 	s := &Server{cfg: cfg}
+	if s.inUse, err = s.connectAdmin(ctx); err != nil {
+		return nil, err
+	}
+	// A cleanup that is dropping leftovers holds the lock exclusively, and
+	// dropping many databases takes a while, so wait up to SetupTimeout.
+	lctx, cancel := context.WithTimeout(ctx, SetupTimeout)
+	defer cancel()
+	if _, err := s.inUse.Exec(lctx, "SELECT pg_advisory_lock_shared($1)", inUseLock); err != nil {
+		_ = s.inUse.Close(context.WithoutCancel(ctx))
+		return nil, fmt.Errorf("mark the server in use: %w", err)
+	}
 	if s.admin, err = s.connectAdmin(ctx); err != nil {
+		_ = s.inUse.Close(context.WithoutCancel(ctx))
 		return nil, err
 	}
 	return s, nil
@@ -55,10 +85,6 @@ func (s *Server) connectAdmin(ctx context.Context) (*pgx.Conn, error) {
 	admin, err := pgx.ConnectConfig(ctx, s.cfg)
 	if err != nil {
 		return nil, fmt.Errorf("connect %s: %w (is the database up? run `make up`)", s.cfg.Database, err)
-	}
-	if _, err := admin.Exec(ctx, "SELECT pg_advisory_lock_shared($1)", inUseLock); err != nil {
-		_ = admin.Close(ctx)
-		return nil, fmt.Errorf("mark the server in use: %w", err)
 	}
 	return admin, nil
 }
@@ -79,11 +105,12 @@ func (s *Server) conn(ctx context.Context) (*pgx.Conn, error) {
 	return admin, nil
 }
 
-// Close closes the admin connection.
+// Close closes the admin connection, then the one that holds the in-use
+// lock.
 func (s *Server) Close(ctx context.Context) error {
 	ctx, cancel := Bounded(ctx)
 	defer cancel()
-	return s.admin.Close(ctx)
+	return errors.Join(s.admin.Close(ctx), s.inUse.Close(ctx))
 }
 
 // Connect opens a new connection to database db with the given

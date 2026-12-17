@@ -471,3 +471,46 @@ func mustClose(t *testing.T, err error) {
 		t.Errorf("cleanup: %v", err)
 	}
 }
+
+// Server, database or role defaults cannot add a real timer: every session
+// runs with statement_timeout and the idle timers at 0. The DSN below sets
+// them as connection defaults.
+func TestTimersAreSwitchedOff(t *testing.T) {
+	ctx, _, tpl, plan := fixture(t, "queue_stall")
+	srv, err := pg.Open(ctx, pg.DSN()+"&statement_timeout=1ms&idle_in_transaction_session_timeout=1ms&idle_session_timeout=1ms")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { mustClose(t, srv.Close(context.Background())) }()
+	e, err := Start(ctx, srv, tpl, plan, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { mustClose(t, e.Close(context.Background())) }()
+	for _, s := range e.order {
+		for _, name := range []string{"statement_timeout", "idle_in_transaction_session_timeout", "idle_session_timeout"} {
+			var v string
+			if err := s.conn.QueryRow(ctx, "SELECT current_setting($1)", name).Scan(&v); err != nil {
+				t.Fatal(err)
+			}
+			if v != "0" {
+				t.Errorf("%s: %s = %s, want 0", s.name, name, v)
+			}
+		}
+	}
+}
+
+// Close twice is safe, and Wait after an engine error returns that error.
+func TestCloseTwiceAndWaitAfterError(t *testing.T) {
+	ctx, srv, tpl, plan := fixture(t, "queue_stall")
+	e, err := Start(ctx, srv, tpl, plan, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := e.fail(errors.New("test"))
+	if _, err := e.Wait(ctx, "migration"); !errors.Is(err, broken) {
+		t.Fatalf("Wait = %v, want the engine error", err)
+	}
+	mustClose(t, e.Close(context.Background()))
+	mustClose(t, e.Close(context.Background()))
+}

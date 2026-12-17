@@ -182,9 +182,12 @@ func (m *Migration) validate() error {
 			return fmt.Errorf("migration statement %d: hold %q, want brief or long", n, s.Hold)
 		}
 		if NoTransaction(s.SQL) && s.Hold == HoldLong {
-			return fmt.Errorf("migration statement %d: CREATE or DROP INDEX, REINDEX and DETACH PARTITION with CONCURRENTLY cannot run inside a transaction, so hold: long is impossible", n)
+			return fmt.Errorf("migration statement %d: PostgreSQL runs this statement only outside a transaction block, so hold: long is impossible", n)
 		}
-		if _, named := ConcurrentIndex(s.SQL); isCreateIndexConcurrently(s.SQL) && !named {
+		if name, ok := setsTimer(s.SQL); ok {
+			return fmt.Errorf("migration statement %d: SET or RESET of %s is a real timer, which would fire during the engine's pauses between steps; put lock_timeout in migration.settings instead (the engine plays it as the migration.timeout step)", n, name)
+		}
+		if _, named := ConcurrentIndex(s.SQL); m.Retry > 0 && isCreateIndexConcurrently(s.SQL) && !named {
 			return fmt.Errorf("migration statement %d: name the index, so a failed CREATE INDEX CONCURRENTLY can be dropped before a retry", n)
 		}
 		if m.Retry > 0 && noRetryConcurrentlyRE.MatchString(Normalize(s.SQL)) {
@@ -205,7 +208,7 @@ func (m *Migration) validate() error {
 			return fmt.Errorf("migration.group must list consecutive statements in order, got %v", m.Group)
 		}
 		if NoTransaction(m.Statements[g-1].SQL) {
-			return fmt.Errorf("migration.group: statement %d uses CONCURRENTLY in a form that cannot run in a transaction", g)
+			return fmt.Errorf("migration.group: statement %d runs only outside a transaction block, so it cannot be in a group", g)
 		}
 	}
 	return nil
@@ -225,6 +228,9 @@ func checkTransactions(session string, stmts []string) error {
 	for i, s := range stmts {
 		if err := checkSingle(fmt.Sprintf("session %s statement %d", session, i+1), s); err != nil {
 			return err
+		}
+		if name, ok := setsTimer(s); ok {
+			return fmt.Errorf("session %s statement %d: SET or RESET of %s is a real timer, which would fire during the engine's pauses between steps; app sessions run without timers", session, i+1, name)
 		}
 		switch transactionEffect(s) {
 		case txnBegin:

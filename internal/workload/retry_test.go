@@ -55,6 +55,8 @@ func TestConcurrentIndexTarget(t *testing.T) {
 		{"CREATE INDEX CONCURRENTLY ÍNDICE ON orders (id)", "orders", "Índice"},
 		{"CREATE INDEX CONCURRENTLY " + long + " ON orders (id)", "orders", long[:63]},
 		{"CREATE INDEX CONCURRENTLY a" + strings.Repeat("é", 40) + " ON orders (id)", "orders", "a" + strings.Repeat("é", 31)},
+		{"CREATE INDEX CONCURRENTLY " + strings.Repeat("a", 62) + "€x ON orders (id)", "orders", strings.Repeat("a", 62)},
+		{"CREATE INDEX CONCURRENTLY " + strings.Repeat("a", 60) + "€x ON orders (id)", "orders", strings.Repeat("a", 60) + "€"},
 	}
 	for _, c := range cases {
 		got, ok := ConcurrentIndex(c.sql)
@@ -70,8 +72,12 @@ func TestUnnamedConcurrentIndexRejected(t *testing.T) {
 		Migration: Migration{Statements: []MigrationStmt{{SQL: "CREATE INDEX CONCURRENTLY ON t (a)"}}},
 		Sessions:  map[string]Session{"a": {Statements: []string{"SELECT 1"}}},
 	}
+	if err := w.Validate(); err != nil {
+		t.Fatalf("without retry the name is not needed: %v", err)
+	}
+	w.Migration.Retry, w.Migration.Settings = 1, map[string]string{"lock_timeout": "1s"}
 	if err := w.Validate(); err == nil {
-		t.Fatal("an unnamed CREATE INDEX CONCURRENTLY must be rejected")
+		t.Fatal("an unnamed CREATE INDEX CONCURRENTLY with retry must be rejected")
 	}
 }
 

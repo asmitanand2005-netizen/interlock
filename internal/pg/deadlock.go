@@ -56,11 +56,29 @@ func ParseDeadlock(detail string) []DeadlockWait {
 			}
 			w.LockType, w.RelOID = "relation", uint32(oid)
 		} else {
-			w.LockType, _, _ = strings.Cut(m[3], " ")
+			w.LockType = lockTypeOf(m[3])
 		}
 		out = append(out, w)
 	}
 	return out
+}
+
+// lockTypeOf maps PostgreSQL's description of a lock target to the
+// locktype pg_locks would show for it, so waits read from an error and from
+// a poll use the same words.
+func lockTypeOf(target string) string {
+	word, _, _ := strings.Cut(target, " ")
+	switch {
+	case strings.HasPrefix(target, "virtual transaction"):
+		return "virtualxid"
+	case strings.HasPrefix(target, "extension of relation"):
+		return "extend"
+	case strings.HasPrefix(target, "speculative token"):
+		return "spectoken"
+	case word == "transaction":
+		return "transactionid"
+	}
+	return word // tuple, page, object, advisory, ...
 }
 
 // relationNameSQL names relation c the way every report does: bare in public

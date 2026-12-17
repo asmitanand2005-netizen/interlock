@@ -69,7 +69,9 @@ type Lock struct {
 }
 
 // Locks returns the relation locks held or requested by pids on user tables
-// and indexes, plus every ungranted lock of any type. conn must be connected
+// and indexes, plus every ungranted lock of any type. A relation created in
+// a transaction that has not committed is not in the monitor's pg_class
+// yet; its locks are kept, named "oid:<oid>", rather than dropped. conn must be connected
 // to the run database, since relation names are looked up in its pg_class.
 // System catalog locks are left out: DDL touches many of them and they are
 // not part of any story Interlock tells.
@@ -78,13 +80,17 @@ func Locks(ctx context.Context, conn *pgx.Conn, pids []uint32) ([]Lock, error) {
 	defer cancel()
 	rows, err := conn.Query(ctx, `
 		SELECT l.pid, l.locktype,
-		       coalesce(`+relationNameSQL+`, ''),
+		       CASE WHEN l.locktype <> 'relation' THEN ''
+		            WHEN c.oid IS NULL THEN 'oid:' || l.relation
+		            ELSE `+relationNameSQL+` END,
 		       l.mode, l.granted
 		FROM pg_locks l
 		LEFT JOIN pg_class c ON c.oid = l.relation AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
 		LEFT JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE l.pid = ANY($1)
-		  AND (NOT l.granted OR (l.locktype = 'relation' AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')))`,
+		  AND (NOT l.granted OR (l.locktype = 'relation'
+		       AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+		       AND (n.nspname IS NULL OR n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast'))))`,
 		pids)
 	if err != nil {
 		return nil, err

@@ -61,6 +61,8 @@ migration:
       hold: long
     - sql: ALTER TABLE customers ADD COLUMN note text
       hold: brief
+    - sql: ALTER TABLE orders ALTER COLUMN id SET DEFAULT 0, ALTER COLUMN a_rather_long_column_name SET NOT NULL
+      hold: long
 sessions:
   report:
     statements: [BEGIN, SELECT count(*) FROM orders, COMMIT]
@@ -120,16 +122,29 @@ func TestEventGoldens(t *testing.T) {
 			Holders: []oracle.Party{*party("a", "a.2", "customers", oracle.AccessExclusive, true)},
 		}},
 		{"brief_held", bounded, oracle.Event{
-			Kind: oracle.BriefHeldLock, Victim: writer, Hold: workload.HoldBrief, StepID: "writer.1",
+			Kind: oracle.BriefHeldLock, Victim: writer, Hold: workload.HoldBrief, StepID: "writer.1", MigrationWaiting: true,
 			Blocker: party("migration", "migration.1", "orders", oracle.AccessExclusive, true),
 			Holders: []oracle.Party{*party("a", "a.2", "customers", oracle.AccessExclusive, true)},
+		}},
+		{"brief_held_bounded_running", bounded, oracle.Event{
+			Kind: oracle.BriefHeldLock, Victim: writer, Hold: workload.HoldBrief, StepID: "writer.1",
+			Blocker: party("migration", "migration.1", "orders", oracle.AccessExclusive, true),
+		}},
+		{"held_long_not_null_long_sql", unbounded, oracle.Event{
+			Kind: oracle.HeldLock, Victim: writer, Hold: workload.HoldLong, StepID: "writer.1",
+			Blocker: party("migration", "migration.6", "orders", oracle.AccessExclusive, true),
+		}},
+		{"app_blocked", unbounded, oracle.Event{
+			Kind: oracle.AppBlocked, Victim: writer, Hold: workload.HoldBrief, StepID: "writer.1",
+			Blocker: party("migration", "migration.1", "orders", oracle.AccessExclusive, false),
+			Holders: []oracle.Party{*party("a", "a.2", "orders", oracle.Share, true)},
 		}},
 		{"brief_held_running", unbounded, oracle.Event{
 			Kind: oracle.BriefHeldLock, Victim: writer, Hold: workload.HoldBrief, StepID: "writer.1",
 			Blocker: party("migration", "migration.1", "orders", oracle.AccessExclusive, true),
 		}},
 		{"deadlock", unbounded, oracle.Event{
-			Kind: oracle.Deadlock, Cycle: []string{"a", "migration"}, StepID: "a.3",
+			Kind: oracle.Deadlock, Cycle: []string{"a", "migration"}, StepID: "a.3", Victims: []string{"a.3"},
 			Waits: []oracle.Party{
 				*party("a", "a.3", "orders", oracle.AccessShare, false),
 				*party("migration", "migration.5", "customers", oracle.AccessExclusive, false),
@@ -137,12 +152,13 @@ func TestEventGoldens(t *testing.T) {
 		}},
 		{"deadlock_rows", unbounded, oracle.Event{
 			Kind: oracle.Deadlock, Cycle: []string{"migration", "writer"}, StepID: "writer.1",
+			Victims: []string{"migration.1", "writer.1"},
 		}},
 		{"deadlock_unseen", unbounded, oracle.Event{
-			Kind: oracle.Deadlock, StepID: "migration.1",
+			Kind: oracle.Deadlock, StepID: "migration.1", Victims: []string{"migration.1"},
 		}},
 		{"app_deadlock", unbounded, oracle.Event{
-			Kind: oracle.AppDeadlock, Cycle: []string{"a", "report"}, StepID: "a.2",
+			Kind: oracle.AppDeadlock, Cycle: []string{"a", "report"}, StepID: "a.2", Victims: []string{"report.2"},
 			Waits: []oracle.Party{
 				*party("a", "a.2", "customers", oracle.AccessExclusive, false),
 				*party("report", "report.2", "orders", oracle.AccessShare, false),

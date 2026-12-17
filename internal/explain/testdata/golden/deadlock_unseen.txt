@@ -1,4 +1,5 @@
 DEADLOCK, seen after step migration.1
-  PostgreSQL aborted one of them with 40P01; which one depends on timing, so only the cycle is compared.
+  PostgreSQL breaks a deadlock with 40P01; which statements it aborts depends on timing, so only the cycle is compared.
+  Aborted this run: migration.1.
   The cycle was broken before a poll saw it and the error did not name its processes, so who waited for what is unknown.
   Fix: take locks in the same order in the migration and the app, or have the migration lock every table it needs in its first statement.

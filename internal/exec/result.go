@@ -72,7 +72,10 @@ type StepResult struct {
 	// PostgreSQL then broke it (deadlock error or queue rearrangement) before
 	// the step ended.
 	Cycle []string `json:"cycle,omitempty"`
-	// CycleLocks are the cycle's sessions' locks when the cycle was first
+	// Cycles lists every cycle seen while settling (Cycle is the first).
+	// Two can form at once, through one session waiting on two others.
+	Cycles [][]string `json:"cycles,omitempty"`
+	// CycleLocks are the cycles' sessions' locks when each cycle was first
 	// seen: who waited for what, before PostgreSQL broke it.
 	CycleLocks []Lock   `json:"cycle_locks,omitempty"`
 	Snapshot   Snapshot `json:"snapshot"`

@@ -21,8 +21,10 @@ var (
 	noRetryConcurrentlyRE = regexp.MustCompile(`^REINDEX .*CONCURRENTLY|DETACH PARTITION .*CONCURRENTLY`)
 )
 
-// identRE is one SQL identifier: quoted (with "" for a quote) or plain.
-const identRE = `"(?:[^"]|"")+"|[\p{L}_][\p{L}\p{N}_$]*`
+// identRE is one SQL identifier: quoted (with "" for a quote) or plain. A
+// plain one starts with a letter, _ or any non-ASCII character and goes on
+// with those, digits and $, as PostgreSQL's lexer reads it.
+const identRE = `"(?:[^"]|"")+"|[A-Za-z_\x{80}-\x{10FFFF}][A-Za-z0-9_$\x{80}-\x{10FFFF}]*`
 
 // IndexTarget is what a CREATE INDEX CONCURRENTLY builds.
 type IndexTarget struct {
@@ -76,9 +78,14 @@ func identName(ident string) string {
 		}, ident)
 	}
 	const maxIdent = 63 // NAMEDATALEN - 1
-	for len(ident) > maxIdent {
-		_, size := utf8.DecodeLastRuneInString(ident[:maxIdent+1])
-		ident = ident[:maxIdent+1-size]
+	if len(ident) > maxIdent {
+		// Cut at a character boundary: back up while the first byte cut off
+		// continues the character before it.
+		n := maxIdent
+		for n > 0 && !utf8.RuneStart(ident[n]) {
+			n--
+		}
+		ident = ident[:n]
 	}
 	return ident
 }

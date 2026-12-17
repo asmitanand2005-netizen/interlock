@@ -39,7 +39,8 @@ func scan(sql string, keepLiterals bool) (code string, statements int) {
 		c := sql[i]
 		switch {
 		case c == '-' && strings.HasPrefix(sql[i:], "--"):
-			j := strings.IndexByte(sql[i:], '\n')
+			// A line comment ends at \n or a bare \r, as in PostgreSQL.
+			j := strings.IndexAny(sql[i:], "\n\r")
 			if j < 0 {
 				j = len(sql) - i
 			}
@@ -90,7 +91,9 @@ func scan(sql string, keepLiterals bool) (code string, statements int) {
 			nonEmpty = true
 			i = j + 1
 		case c == '$':
-			if tag := dollarTagRE.FindString(sql[i:]); tag != "" {
+			// A $ that continues an identifier (col$a$) is part of the
+			// name, not the start of a dollar quote.
+			if tag := dollarTagRE.FindString(sql[i:]); tag != "" && (i == 0 || !identByte(sql[i-1])) {
 				rest := sql[i+len(tag):]
 				j := strings.Index(rest, tag)
 				if j < 0 {
@@ -123,6 +126,12 @@ func scan(sql string, keepLiterals bool) (code string, statements int) {
 	}
 	end()
 	return b.String(), statements
+}
+
+// identByte reports whether b can be part of an unquoted identifier
+// (letters, digits, _, $, and any byte of a non-ASCII character).
+func identByte(b byte) bool {
+	return b == '_' || b == '$' || b >= 0x80 || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
 }
 
 var dollarTagRE = regexp.MustCompile(`^\$([A-Za-z_][A-Za-z0-9_]*)?\$`)
@@ -202,17 +211,45 @@ func transactionEffect(sql string) txnEffect {
 }
 
 // noTransactionRE matches the statements PostgreSQL refuses to run inside a
-// transaction block because of CONCURRENTLY. Not every CONCURRENTLY is one:
-// REFRESH MATERIALIZED VIEW CONCURRENTLY runs inside a transaction and keeps
-// its EXCLUSIVE lock until COMMIT.
-var noTransactionRE = regexp.MustCompile(`^(CREATE (UNIQUE )?INDEX CONCURRENTLY\b|DROP INDEX CONCURRENTLY\b|REINDEX\b.*\bCONCURRENTLY\b|ALTER TABLE\b.*\bDETACH PARTITION\b.*\bCONCURRENTLY\b)`)
+// transaction block: the CONCURRENTLY forms of CREATE and DROP INDEX,
+// REINDEX and DETACH PARTITION; every VACUUM; REINDEX of a whole schema,
+// database or system; CLUSTER with no table; CREATE and DROP DATABASE and
+// TABLESPACE; ALTER SYSTEM. Not every CONCURRENTLY is one: REFRESH
+// MATERIALIZED VIEW CONCURRENTLY runs inside a transaction and keeps its
+// EXCLUSIVE lock until COMMIT.
+var noTransactionRE = regexp.MustCompile(`^(CREATE (UNIQUE )?INDEX CONCURRENTLY\b|DROP INDEX CONCURRENTLY\b|` +
+	`REINDEX\b.*\bCONCURRENTLY\b|REINDEX (\([^)]*\) )?(SCHEMA|DATABASE|SYSTEM)\b|` +
+	`ALTER TABLE\b.*\bDETACH PARTITION\b.*\bCONCURRENTLY\b|VACUUM\b|CLUSTER( VERBOSE| \([^)]*\))?$|` +
+	`(CREATE|DROP) (DATABASE|TABLESPACE)\b|ALTER SYSTEM\b)`)
 
-// NoTransaction reports whether a statement cannot run inside a transaction
-// block: CREATE or DROP INDEX CONCURRENTLY, REINDEX ... CONCURRENTLY and
-// ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY. Comments and string
-// literals are ignored.
+// NoTransaction reports whether PostgreSQL refuses to run a statement
+// inside a transaction block (see noTransactionRE). Such a statement always
+// runs as one plain step. Comments and string literals are ignored.
 func NoTransaction(sql string) bool {
-	return noTransactionRE.MatchString(Normalize(sql))
+	s := strings.TrimSpace(strings.TrimRight(Normalize(sql), "; "))
+	return noTransactionRE.MatchString(s)
+}
+
+var (
+	setRE = regexp.MustCompile(`^(SET( SESSION| LOCAL)? ([A-Z_][A-Z0-9_.$]*)|RESET ([A-Z_][A-Z0-9_.$]*))`)
+	// set_config('..._timeout', ...) inside any statement; literals kept.
+	setConfigRE = regexp.MustCompile(`SET_CONFIG\s*\(\s*'([A-Z0-9_.$]*_TIMEOUT)'`)
+)
+
+// setsTimer reports whether a statement sets or resets a timer setting
+// (any name ending in _timeout) with SET, SET LOCAL, RESET, RESET ALL or
+// set_config. It returns the setting's name in lower case.
+func setsTimer(sql string) (string, bool) {
+	if m := setRE.FindStringSubmatch(Normalize(sql)); m != nil {
+		name := m[3] + m[4]
+		if name == "ALL" || strings.HasSuffix(name, "_TIMEOUT") {
+			return strings.ToLower(name), true
+		}
+	}
+	if m := setConfigRE.FindStringSubmatch(strings.ToUpper(WithoutComments(sql))); m != nil {
+		return strings.ToLower(m[1]), true
+	}
+	return "", false
 }
 
 // checkAssert accepts one query whose parentheses balance. The executor

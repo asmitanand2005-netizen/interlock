@@ -1,0 +1,18 @@
+# The holder's SHARE lock conflicts with the writer's ROW EXCLUSIVE, so the
+# writer waits for the holder whether or not the migration is queued too:
+# an app block, not a queue stall.
+name: app-blocked
+setup: CREATE TABLE orders (id int, total numeric)
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+      hold: brief
+sessions:
+  holder:
+    statements:
+      - BEGIN
+      - LOCK TABLE orders IN SHARE MODE
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders (id, total) VALUES (1, 10)

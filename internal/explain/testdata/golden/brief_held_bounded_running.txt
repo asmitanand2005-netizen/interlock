@@ -1,0 +1,4 @@
+BRIEF HELD LOCK on table orders, seen after step writer.1 (recorded, not a finding)
+  migration  holds  ACCESS EXCLUSIVE  migration.1  ALTER TABLE orders ADD COLUMN status text
+  writer     waits  ROW EXCLUSIVE     writer.1     INSERT INTO orders (id) VALUES (1)         <- blocked by the migration's lock
+  A brief statement's own lock, kept only while the statement runs; it waits for no other lock, so nothing holds the lock longer.

@@ -39,6 +39,11 @@ const (
 	// AppDeadlock: a deadlock among app sessions only. The migration did not
 	// cause it, so it is recorded but not a finding.
 	AppDeadlock Kind = "app-deadlock"
+	// AppBlocked: the migration's request is queued ahead of the app
+	// statement, but another app session's granted lock conflicts with the
+	// statement too, so it would wait even without the migration. Recorded,
+	// not a finding: the app's own transaction is what blocks it.
+	AppBlocked Kind = "app-blocked"
 	// Unclassified: an app statement waits for the migration but not on a
 	// relation lock the oracle can match (a row lock, say). Recorded, never a
 	// finding: v1 covers relation locks only.
@@ -71,14 +76,20 @@ type Event struct {
 	Blocker *Party `json:"blocker,omitempty"`
 	// Hold is the migration's hold for Blocker: brief, long or group.
 	Hold string `json:"hold,omitempty"`
+	// MigrationWaiting says the migration was itself waiting for a lock
+	// while it held Blocker's lock (for a brief hold, what keeps it held).
+	MigrationWaiting bool `json:"migration_waiting,omitempty"`
 	// Holders are what the migration itself waits behind, when it waits:
 	// sessions in its pg_blocking_pids with a conflicting lock on the
 	// relation it is waiting for.
 	Holders []Party `json:"holders,omitempty"`
 	// Cycle lists a deadlock's sessions, sorted; Waits are their locks when
-	// the cycle was first seen.
-	Cycle []string `json:"cycle,omitempty"`
-	Waits []Party  `json:"waits,omitempty"`
+	// the cycle was first seen. Victims are the statements PostgreSQL
+	// aborted to break it; which ones depends on timing, so they are not
+	// part of the signature.
+	Cycle   []string `json:"cycle,omitempty"`
+	Waits   []Party  `json:"waits,omitempty"`
+	Victims []string `json:"victims,omitempty"`
 	// Reason says why an event is Unclassified, as a clause that follows the
 	// victim's session name: "waits on a transactionid lock, ...".
 	Reason string `json:"reason,omitempty"`
@@ -90,8 +101,8 @@ type Event struct {
 
 // Key is the event's signature as text: kind, statement roles, relations and
 // modes. Two observations with the same key are the same event. Where in the
-// schedule it was seen is not part of it, and neither is a deadlock's victim
-// (PostgreSQL's choice of victim depends on timing).
+// schedule it was seen is not part of it, and neither are a deadlock's
+// victims (PostgreSQL's choice of victim depends on timing).
 func (e Event) Key() string {
 	var b strings.Builder
 	b.WriteString(string(e.Kind))
@@ -212,16 +223,15 @@ func Edges(snap exec.Snapshot, bounded bool, acquired AcquiredBy) []Event {
 				held = &l
 			}
 		}
+		// A granted lock blocks the victim whatever else is queued, so a
+		// held lock is checked first: a group that holds SHARE from its
+		// CREATE INDEX while its next statement queues for ACCESS EXCLUSIVE
+		// blocks a writer by the lock it holds.
 		switch {
-		case queued != nil && mig.Pending != "":
-			e.Kind = QueueStall
-			if bounded {
-				e.Kind = BoundedStall
-			}
-			e.Blocker = &Party{Session: mig.Name, Step: mig.Pending, Relation: queued.Relation, Mode: queued.Mode}
 		case held != nil:
 			e.Blocker = &Party{Session: mig.Name, Relation: held.Relation, Mode: held.Mode, Granted: true,
 				Step: stepOf(mig.Name, held.Relation, held.Mode, true)}
+			e.MigrationWaiting = mig.Pending != ""
 			switch {
 			case mig.Hold == workload.HoldLong || mig.Hold == workload.HoldGroup:
 				e.Kind = HeldLock
@@ -229,6 +239,22 @@ func Edges(snap exec.Snapshot, bounded bool, acquired AcquiredBy) []Event {
 				e.Kind = HeldLock
 			default:
 				e.Kind = BriefHeldLock
+			}
+		case queued != nil && mig.Pending != "":
+			e.Blocker = &Party{Session: mig.Name, Step: mig.Pending, Relation: queued.Relation, Mode: queued.Mode}
+			// Queued behind the migration only if nothing else blocks it:
+			// another app session's granted conflicting lock would make it
+			// wait anyway.
+			if apps := appHolders(snap, v.Name, *wait, stepOf); len(apps) > 0 {
+				e.Kind = AppBlocked
+				e.Hold = mig.Hold
+				e.Holders = apps
+				out = append(out, e)
+				continue
+			}
+			e.Kind = QueueStall
+			if bounded {
+				e.Kind = BoundedStall
 			}
 		default:
 			e.Kind = Unclassified
@@ -241,6 +267,28 @@ func Edges(snap exec.Snapshot, bounded bool, acquired AcquiredBy) []Event {
 		out = append(out, e)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key() < out[j].Key() })
+	return out
+}
+
+// appHolders lists the granted locks of app sessions other than victim
+// that conflict with the victim's waiting lock on the same relation.
+func appHolders(snap exec.Snapshot, victim string, wait exec.Lock,
+	stepOf func(session, relation, mode string, granted bool) string) []Party {
+	var out []Party
+	for _, l := range snap.Locks {
+		if !l.Granted || l.LockType != "relation" || l.Relation != wait.Relation ||
+			l.Session == victim || l.Session == workload.MigrationSession || !Conflicts(l.Mode, wait.Mode) {
+			continue
+		}
+		out = append(out, Party{Session: l.Session, Relation: l.Relation, Mode: l.Mode, Granted: true,
+			Step: stepOf(l.Session, l.Relation, l.Mode, true)})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Session != out[j].Session {
+			return out[i].Session < out[j].Session
+		}
+		return out[i].Mode < out[j].Mode
+	})
 	return out
 }
 
@@ -370,7 +418,7 @@ func Analyze(plan *workload.Plan, tr *exec.Trace) Report {
 				rep.Timeouts = append(rep.Timeouts, f)
 			}
 		}
-		if e, ok := deadlock(r, prev); ok {
+		for _, e := range deadlocks(r, prev) {
 			add(e, i, r.Step)
 		}
 		for _, e := range Edges(r.Snapshot, bounded, acquired) {
@@ -410,49 +458,100 @@ func sessionOf(step string) string {
 	return name
 }
 
-// deadlock turns a step in which PostgreSQL raised 40P01 into an event. Its
-// signature is the cycle. The victim's error names the cycle (its DETAIL
-// lists every process in it, see exec.Statement), so the cycle is known
-// even when no settle poll saw it; the polled cycle is the fallback when
-// the DETAIL could not be read (messages not in English, say). Who waited
-// for what comes from the locks the poll captured, else from the DETAIL,
-// with each waiting statement taken from the step that closed the cycle or
-// from the snapshot before it.
-func deadlock(r exec.StepResult, prev exec.Snapshot) (Event, bool) {
-	var victim *exec.Statement
-	for i := range r.Finished {
-		if r.Finished[i].Deadlock {
-			victim = &r.Finished[i]
-			break
+// deadlocks turns a step in which PostgreSQL raised 40P01 into one event
+// per cycle. Its signature is the cycle. Several cycles can break in one
+// step (two sessions each deadlocked with a third), and PostgreSQL may abort
+// one statement per cycle, so every cycle and every victim is kept.
+//
+// The cycles come from two places. Each victim's error names its cycle (its
+// DETAIL lists every process in it, see exec.Statement), so the cycle is
+// known even when no settle poll saw it. The polls add every cycle they saw,
+// which also covers a cycle that ended because another cycle's victim was
+// aborted, and a victim whose DETAIL could not be read (messages not in
+// English, say). Who waited for what comes from the locks the poll captured,
+// else from the DETAIL, with each waiting statement taken from the step that
+// closed the cycle or from the snapshot before it.
+func deadlocks(r exec.StepResult, prev exec.Snapshot) []Event {
+	var victims []exec.Statement
+	for _, f := range r.Finished {
+		if f.Deadlock {
+			victims = append(victims, f)
 		}
 	}
-	if victim == nil {
-		return Event{}, false
+	if len(victims) == 0 {
+		return nil
 	}
-	e := Event{Kind: AppDeadlock, Cycle: slices.Clone(victim.Cycle)}
-	if len(e.Cycle) == 0 {
-		e.Cycle = slices.Clone(r.Cycle)
+	type found struct {
+		cycle   []string
+		waits   []exec.Lock
+		victims []string
 	}
-	if slices.Contains(e.Cycle, workload.MigrationSession) ||
-		(len(e.Cycle) == 0 && sessionOf(victim.Step) == workload.MigrationSession) {
-		e.Kind = Deadlock
-	}
-	locks := r.CycleLocks
-	if len(locks) == 0 {
-		locks = victim.Waits
-	}
-	for _, l := range locks {
-		if l.Granted || l.LockType != "relation" || l.Relation == "" {
-			continue
+	var all []*found
+	byCycle := func(c []string) *found {
+		for _, d := range all {
+			if slices.Equal(d.cycle, c) {
+				return d
+			}
 		}
-		step := prev.Session(l.Session).Pending
-		if sessionOf(r.Step) == l.Session {
-			step = r.Step
-		}
-		e.Waits = append(e.Waits, Party{Session: l.Session, Step: step, Relation: l.Relation, Mode: l.Mode})
+		return nil
 	}
-	sort.Slice(e.Waits, func(i, j int) bool { return e.Waits[i].Session < e.Waits[j].Session })
-	return e, true
+	polled := r.Cycles
+	if len(polled) == 0 && len(r.Cycle) > 0 {
+		polled = [][]string{r.Cycle}
+	}
+	for _, c := range polled {
+		d := &found{cycle: c}
+		for _, l := range r.CycleLocks {
+			if slices.Contains(c, l.Session) {
+				d.waits = append(d.waits, l)
+			}
+		}
+		all = append(all, d)
+	}
+	for _, v := range victims {
+		c := v.Cycle
+		if len(c) == 0 {
+			// No DETAIL: the polled cycle the victim's session is in.
+			for _, d := range polled {
+				if slices.Contains(d, sessionOf(v.Step)) {
+					c = d
+					break
+				}
+			}
+		}
+		d := byCycle(c)
+		if d == nil || len(c) == 0 {
+			d = &found{cycle: c}
+			all = append(all, d)
+		}
+		if len(d.waits) == 0 {
+			d.waits = v.Waits
+		}
+		d.victims = append(d.victims, v.Step)
+	}
+
+	var out []Event
+	for _, d := range all {
+		e := Event{Kind: AppDeadlock, Cycle: slices.Clone(d.cycle), Victims: d.victims}
+		sort.Strings(e.Victims)
+		migVictim := slices.ContainsFunc(d.victims, func(s string) bool { return sessionOf(s) == workload.MigrationSession })
+		if slices.Contains(e.Cycle, workload.MigrationSession) || (len(e.Cycle) == 0 && migVictim) {
+			e.Kind = Deadlock
+		}
+		for _, l := range d.waits {
+			if l.Granted || l.LockType != "relation" || l.Relation == "" {
+				continue
+			}
+			step := prev.Session(l.Session).Pending
+			if sessionOf(r.Step) == l.Session {
+				step = r.Step
+			}
+			e.Waits = append(e.Waits, Party{Session: l.Session, Step: step, Relation: l.Relation, Mode: l.Mode})
+		}
+		sort.Slice(e.Waits, func(i, j int) bool { return e.Waits[i].Session < e.Waits[j].Session })
+		out = append(out, e)
+	}
+	return out
 }
 
 // Findings returns the events that count against the migration.

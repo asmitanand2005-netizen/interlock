@@ -27,6 +27,9 @@ const (
 	deadlockTimeout = "50ms"
 )
 
+// offTimers are set to 0 on every session.
+var offTimers = []string{"statement_timeout", "idle_in_transaction_session_timeout", "idle_session_timeout", "transaction_timeout"}
+
 // SQLSTATE codes the executor reacts to.
 const (
 	codeLockNotAvailable = "55P03" // lock_timeout expired
@@ -110,12 +113,13 @@ type Executor struct {
 	incomplete []string
 	notRun     []string
 
-	// cycleLocks holds the locks of the sessions in a wait-for cycle, taken
-	// when the cycle was first seen in the current step (before PostgreSQL
-	// broke it).
+	// cycleLocks holds the locks of the sessions in the wait-for cycles of
+	// the current step, taken when each cycle was first seen (before
+	// PostgreSQL broke it).
 	cycleLocks []Lock
 
 	broken error // set after an engine error; every later call fails
+	closed bool  // Close ran; a second Close does nothing
 }
 
 // Start creates a fresh run database from tpl and connects every session.
@@ -194,6 +198,14 @@ func (e *Executor) connect(ctx context.Context, sp workload.SessionPlan) (*sessi
 			conn.Close(ctx)
 			return nil, fmt.Errorf("set %s: %w", k, err)
 		}
+	}
+	// Every other timer is switched off, so a server, database or role
+	// default cannot fire one during the pauses between steps. A timer the
+	// server does not know (transaction_timeout arrived in PostgreSQL 17)
+	// is simply not in pg_settings.
+	if _, err := conn.Exec(ctx, `SELECT set_config(name, '0', false) FROM pg_settings WHERE name = ANY($1)`, offTimers); err != nil {
+		conn.Close(ctx)
+		return nil, fmt.Errorf("switch off timers: %w", err)
 	}
 	s := &session{
 		// A copy: retries insert steps, and the plan is shared by every run.
@@ -293,13 +305,16 @@ func (e *Executor) Step(ctx context.Context, id string) (StepResult, error) {
 
 	res := StepResult{Step: id, Outcome: Blocked}
 	e.cycleLocks = nil
-	finished, cycle, err := e.settle(ctx)
+	finished, cycles, err := e.settle(ctx)
 	if err != nil {
 		return res, e.fail(fmt.Errorf("step %s: %w", id, err))
 	}
 	finished = append(early, finished...)
 	sort.Slice(finished, func(i, j int) bool { return finished[i].Step < finished[j].Step })
-	res.Finished, res.Cycle, res.CycleLocks = finished, cycle, e.cycleLocks
+	res.Finished, res.Cycles, res.CycleLocks = finished, cycles, e.cycleLocks
+	if len(cycles) > 0 {
+		res.Cycle = cycles[0]
+	}
 	if f, ok := res.Finish(sent); ok {
 		res.Outcome = f.Outcome
 	}
@@ -313,6 +328,9 @@ func (e *Executor) Step(ctx context.Context, id string) (StepResult, error) {
 // settles. Only the RealLockTimeout comparison needs it: there a real timer,
 // not a step, ends the migration's wait.
 func (e *Executor) Wait(ctx context.Context, name string) ([]Statement, error) {
+	if e.broken != nil {
+		return nil, e.broken
+	}
 	s := e.byName[name]
 	if s == nil || s.inflight == nil {
 		return nil, nil
@@ -346,10 +364,10 @@ func (e *Executor) Wait(ctx context.Context, name string) ([]Statement, error) {
 // PostgreSQL's deadlock check runs deadlock_timeout (50ms) after the wait
 // starts and either aborts one session (40P01) or reorders a wait queue, so
 // the executor keeps polling until the cycle is gone.
-func (e *Executor) settle(ctx context.Context) ([]Statement, []string, error) {
+func (e *Executor) settle(ctx context.Context) ([]Statement, [][]string, error) {
 	deadline := time.Now().Add(e.opts.StepTimeout)
 	var finished []Statement
-	var cycle []string
+	var cycles [][]string
 	for {
 		// 1. Collect every statement that has returned.
 		for _, s := range e.order {
@@ -423,11 +441,15 @@ func (e *Executor) settle(ctx context.Context) ([]Statement, []string, error) {
 					graph[s.name] = append(graph[s.name], other.name)
 				}
 			}
-			if c := findCycle(graph); c != nil {
-				if cycle == nil {
-					cycle = c
-					if err := e.captureCycleLocks(ctx, c); err != nil {
-						return nil, nil, err
+			if cs := findCycles(graph); cs != nil {
+				// Every cycle seen while settling is kept, with the locks of
+				// its sessions as first seen.
+				for _, c := range cs {
+					if !slices.ContainsFunc(cycles, func(o []string) bool { return slices.Equal(o, c) }) {
+						cycles = append(cycles, c)
+						if err := e.captureCycleLocks(ctx, c); err != nil {
+							return nil, nil, err
+						}
 					}
 				}
 			} else if allWaiting && complete {
@@ -444,7 +466,8 @@ func (e *Executor) settle(ctx context.Context) ([]Statement, []string, error) {
 		time.Sleep(e.opts.Poll)
 	}
 	sort.Slice(finished, func(i, j int) bool { return finished[i].Step < finished[j].Step })
-	return finished, cycle, nil
+	slices.SortFunc(cycles, slices.Compare[[]string])
+	return finished, cycles, nil
 }
 
 // handle records a returned statement. When a migration statement fails,
@@ -547,7 +570,15 @@ func (e *Executor) readDeadlock(ctx context.Context, r *Statement, detail string
 				r.Cycle = append(r.Cycle, n)
 			}
 		}
-		r.Waits = append(r.Waits, Lock{Session: name(w.PID), LockType: w.LockType, Relation: rels[w.RelOID], Mode: w.Mode})
+		rel := ""
+		if w.LockType == "relation" {
+			// Named as pg.Locks names it, by oid when the monitor cannot see
+			// the relation (created in a transaction not yet committed).
+			if rel = rels[w.RelOID]; rel == "" {
+				rel = fmt.Sprintf("oid:%d", w.RelOID)
+			}
+		}
+		r.Waits = append(r.Waits, Lock{Session: name(w.PID), LockType: w.LockType, Relation: rel, Mode: w.Mode})
 	}
 	sort.Strings(r.Cycle)
 	sortLocks(r.Waits)
@@ -606,7 +637,12 @@ func (e *Executor) captureCycleLocks(ctx context.Context, cycle []string) error 
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrEngine, err)
 	}
-	e.cycleLocks = e.namedLocks(locks)
+	for _, l := range e.namedLocks(locks) {
+		if !slices.Contains(e.cycleLocks, l) {
+			e.cycleLocks = append(e.cycleLocks, l)
+		}
+	}
+	sortLocks(e.cycleLocks)
 	return nil
 }
 
@@ -742,6 +778,10 @@ func (e *Executor) Fingerprint(ctx context.Context) (string, error) {
 // WITH (FORCE) terminates any backend still waiting, so Close works even
 // after an engine error left statements in flight.
 func (e *Executor) Close(ctx context.Context) error {
+	if e.closed {
+		return nil
+	}
+	e.closed = true
 	err := e.tpl.DropRun(ctx, e.db)
 	for _, s := range e.order {
 		close(s.reqs)

@@ -2,6 +2,7 @@ package pg
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,8 @@ CREATE SCHEMA app;
 CREATE TABLE app.items (id int PRIMARY KEY, name text);
 CREATE SEQUENCE app.tickets;
 CREATE MATERIALIZED VIEW app.totals AS SELECT count(*) AS n FROM app.items WITH NO DATA;
+CREATE VIEW app.names AS SELECT name FROM app.items;
+CREATE FUNCTION app.touch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
 `
 
 func openTemplate(t testing.TB, setup string) (context.Context, *Server, *Template) {
@@ -92,6 +95,12 @@ func TestFingerprintSeesChanges(t *testing.T) {
 		"CREATE SCHEMA empty",
 		"REFRESH MATERIALIZED VIEW app.totals",
 		"CREATE TABLE app.t2 (x int)",
+		"CREATE OR REPLACE VIEW app.names AS SELECT name, id FROM app.items",
+		"CREATE VIEW app.ids AS SELECT id FROM app.items",
+		"CREATE TRIGGER items_touch BEFORE UPDATE ON app.items FOR EACH ROW EXECUTE FUNCTION app.touch()",
+		"CREATE OR REPLACE FUNCTION app.touch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.name := 'x'; RETURN NEW; END $$",
+		"CREATE FUNCTION public.f() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+		"ALTER SEQUENCE app.tickets RESTART WITH 50",
 	}
 	for _, change := range changes {
 		name, err := tpl.NewRun(ctx, WALLog)
@@ -160,11 +169,63 @@ func TestAdminReconnects(t *testing.T) {
 	if !s.admin.IsClosed() {
 		t.Fatal("the test needs pgx to have closed the admin connection")
 	}
+	// The in-use lock lives on its own connection, so it held throughout:
+	// a cleanup could not have dropped this server's databases.
+	if _, ran, err := DropLeftovers(ctx, DSN()); err != nil || ran {
+		t.Fatalf("DropLeftovers ran while this server was open: ran %v, err %v", ran, err)
+	}
 	tpl, err := s.NewTemplate(ctx, "CREATE TABLE t (id int)")
 	if err != nil {
 		t.Fatalf("after the deadline: %v", err)
 	}
 	mustClose(t, tpl.Drop(ctx))
+}
+
+// A relation created in an open transaction is not in the monitor's
+// pg_class yet. Its locks are kept, named by oid, not dropped.
+func TestLocksOnUncommittedTable(t *testing.T) {
+	ctx, s, tpl := openTemplate(t, testSetup)
+	name, err := tpl.NewRun(ctx, WALLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { mustClose(t, tpl.DropRun(ctx, name)) }()
+	ddl, err := s.Connect(ctx, name, "ddl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ddl.Close(ctx)
+	mon, err := s.Connect(ctx, name, "monitor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mon.Close(ctx)
+	var pid uint32
+	if err := ddl.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	var oid uint32
+	for _, q := range []string{"BEGIN", "CREATE TABLE fresh (x int)"} {
+		if _, err := ddl.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ddl.QueryRow(ctx, "SELECT 'fresh'::regclass::oid").Scan(&oid); err != nil {
+		t.Fatal(err)
+	}
+	locks, err := Locks(ctx, mon, []uint32{pid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Lock{PID: pid, LockType: "relation", Relation: fmt.Sprintf("oid:%d", oid), Mode: "AccessExclusiveLock", Granted: true}
+	if !slices.Contains(locks, want) {
+		t.Fatalf("locks = %+v, want %+v", locks, want)
+	}
+	for _, l := range locks {
+		if l.LockType == "relation" && l.Relation == "" {
+			t.Fatalf("a relation lock with no name: %+v", l)
+		}
+	}
 }
 
 // A run database still there when its template is dropped is a leak: Drop

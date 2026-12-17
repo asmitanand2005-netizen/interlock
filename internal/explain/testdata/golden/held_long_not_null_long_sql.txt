@@ -1,0 +1,5 @@
+HELD LOCK on table orders, seen after step writer.1
+  migration  holds  ACCESS EXCLUSIVE  migration.6  ALTER TABLE orders ALTER COLUMN id SET DEFAULT 0, ALTER COLUMN a_rath...
+  writer     waits  ROW EXCLUSIVE     writer.1     INSERT INTO orders (id) VALUES (1)                                        <- blocked by the migration's lock
+  The migration keeps ACCESS EXCLUSIVE on orders until its transaction commits (hold: long).
+  Fix: add CHECK (col IS NOT NULL) NOT VALID, then VALIDATE CONSTRAINT, then SET NOT NULL, which then skips its scan; each DDL with lock_timeout.
