@@ -56,9 +56,20 @@ jobs:
       - run: go vet ./...
       # -race finds data races between the executor and its session
       # goroutines (it needs cgo, which the Linux runner has). -count=3 runs
-      # every test three times, because determinism is the core claim.
-      - run: go test -race -count=3 ./...
+      # every test three times, because determinism is the core claim. The
+      # load test runs once, on its own: it fills the server with CPU-burning
+      # queries, which would slow the other packages' tests.
+      - run: go test -race -count=3 -skip TestTimeoutStepUnderLoad ./...
+      - run: go test -race -count=1 -run TestTimeoutStepUnderLoad ./internal/exec
       # A short fuzzing pass over the YAML loader and the SQL scanner on
       # every run; longer runs are local (make fuzz).
       - run: go test -run '^$' -fuzz=FuzzParse -fuzztime=20s ./internal/workload
       - run: go test -run '^$' -fuzz=FuzzScanSQL -fuzztime=20s ./internal/workload
+      # A failing fuzz input is saved under testdata/fuzz; keep it so it can
+      # be turned into a regression test.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-failures
+          path: internal/workload/testdata/fuzz
+          if-no-files-found: ignore

@@ -13,8 +13,14 @@ import (
 // limits instead.
 const CallTimeout = 10 * time.Second
 
+// DatabaseTimeout bounds CREATE DATABASE and DROP DATABASE, which copy or
+// delete files and can be slow on a loaded machine. It is generous on
+// purpose: when a deadline expires, pgx closes the connection, and the admin
+// connection is shared by every later run.
+const DatabaseTimeout = time.Minute
+
 // SetupTimeout bounds running a workload's setup SQL into its template,
-// which may insert many rows.
+// which may insert many rows, and reading every row back for a fingerprint.
 const SetupTimeout = 2 * time.Minute
 
 // Bounded returns ctx limited to CallTimeout. A caller's own, shorter

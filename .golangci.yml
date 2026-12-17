@@ -16,8 +16,8 @@ linters:
   settings:
     errcheck:
       # Closing a pgx connection can only fail on an already broken
-      # connection, and nothing useful can be done about it. Every other
-      # ignored error is written out as `_ =` with a reason.
+      # connection, and nothing useful can be done about it. Non-test code
+      # still writes `_ =` with a reason, so the choice is visible there.
       exclude-functions:
         - (*github.com/jackc/pgx/v5.Conn).Close
 formatters:

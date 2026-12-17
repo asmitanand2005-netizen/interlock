@@ -138,10 +138,10 @@ func (t *Template) DropRun(ctx context.Context, name string) error {
 	return t.s.adminExec(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)")
 }
 
-// adminExec runs one statement on the admin connection, bounded by
-// CallTimeout.
+// adminExec runs one CREATE or DROP DATABASE on the admin connection,
+// bounded by DatabaseTimeout.
 func (s *Server) adminExec(ctx context.Context, sql string) error {
-	ctx, cancel := Bounded(ctx)
+	ctx, cancel := context.WithTimeout(ctx, DatabaseTimeout)
 	defer cancel()
 	_, err := s.admin.Exec(ctx, sql)
 	return err

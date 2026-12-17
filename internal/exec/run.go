@@ -3,6 +3,7 @@ package exec
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -53,8 +54,8 @@ func Run(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.P
 			if err != nil {
 				trace.Error = err.Error()
 			}
-			if werr := trace.WriteJSON(opts.TracePath); werr != nil && err == nil {
-				err = fmt.Errorf("write trace: %w", werr)
+			if werr := trace.WriteJSON(opts.TracePath); werr != nil {
+				err = errors.Join(err, fmt.Errorf("write trace: %w", werr))
 			}
 		}()
 	}
@@ -73,10 +74,14 @@ func Run(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.P
 
 	for _, id := range schedule {
 		r, err := e.Step(ctx, id)
+		if r.Step != "" {
+			// Kept even when the step failed: whatever it saw before the
+			// failure is what a person debugging the run needs.
+			trace.Steps = append(trace.Steps, r)
+		}
 		if err != nil {
 			return trace, err
 		}
-		trace.Steps = append(trace.Steps, r)
 	}
 	if !e.Finished() {
 		return trace, fmt.Errorf("schedule ended before the workload finished (enabled: %v)", e.Enabled())

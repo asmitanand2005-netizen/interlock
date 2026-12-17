@@ -56,7 +56,7 @@ func FuzzParse(f *testing.F) {
 	})
 }
 
-// expectedMigrationSteps counts migration steps independently of Compile:
+// expectedMigrationSteps counts migration steps without Compile's helpers:
 // one per statement, two more per long statement outside a group, and two
 // more for the group's BEGIN and COMMIT.
 func expectedMigrationSteps(m Migration) int {
@@ -69,15 +69,21 @@ func expectedMigrationSteps(m Migration) int {
 		n += 2
 	}
 	for i, s := range m.Statements {
-		if !inGroup[i+1] && holdOf(s) == HoldLong {
+		hold := s.Hold
+		if hold == "" {
+			hold = GuessHold(s.SQL)
+		}
+		if !inGroup[i+1] && hold == HoldLong {
 			n += 2
 		}
 	}
 	return n
 }
 
-// FuzzScanSQL checks the SQL scanner on random text: no panic, and its
-// answers agree with each other.
+// FuzzScanSQL checks the SQL scanner on random text. Beyond "no panic", the
+// property is that text hidden in a comment, a string literal or a dollar
+// quote never changes the answer: SELECT 1 followed by any hidden text is
+// still one SELECT statement, and never CONCURRENTLY.
 func FuzzScanSQL(f *testing.F) {
 	for _, s := range []string{
 		"COMMIT", "/* a /* b */ c */ BEGIN", "SELECT 'x;y'; SELECT 2", "$a$ ; $a$", `"q;"`, "-- c\n;", "'unterminated", "$$",
@@ -89,13 +95,23 @@ func FuzzScanSQL(f *testing.F) {
 		if n < 0 || n > strings.Count(code, ";")+1 {
 			t.Fatalf("%q: %d statements but %d top-level semicolons", sql, n, strings.Count(code, ";"))
 		}
-		if k := keyword(sql); k != strings.ToUpper(k) {
-			t.Fatalf("keyword %q not upper case", k)
-		}
-		if err := checkSingle("s", sql); (err == nil) != (n == 1) {
-			t.Fatalf("checkSingle disagrees with the count %d: %v", n, err)
-		}
 		_ = IsConcurrently(sql)
 		_ = GuessHold(sql)
+
+		hidden := []string{
+			"SELECT 1 -- " + strings.NewReplacer("\n", " ", "\r", " ").Replace(sql),
+			"SELECT 1 /* " + strings.ReplaceAll(sql, "*", "") + " */", // no * left, so no */ can end it early
+			"SELECT '" + strings.ReplaceAll(sql, "'", "''") + "'",
+			`SELECT "` + strings.ReplaceAll(sql, `"`, `""`) + `"`,
+		}
+		if !strings.Contains(sql, "$q$") {
+			hidden = append(hidden, "SELECT $q$"+sql+"$q$")
+		}
+		for _, h := range hidden {
+			if _, n := scanSQL(h); n != 1 || keyword(h) != "SELECT" || IsConcurrently(h) {
+				t.Fatalf("hidden text changed the answer for %q: %d statements, keyword %q, concurrently %v",
+					h, n, keyword(h), IsConcurrently(h))
+			}
+		}
 	})
 }

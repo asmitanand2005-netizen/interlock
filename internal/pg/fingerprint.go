@@ -14,9 +14,10 @@ import (
 // an md5 of its rows. Two databases with the same fingerprint have the same
 // schema and data. It lets a test say "these two ways of running leave the
 // same database behind" without listing what to compare by hand.
+//
+// Each catalog query is bounded by CallTimeout; reading a table's rows is
+// bounded by SetupTimeout, since a fixture may hold many rows.
 func Fingerprint(ctx context.Context, conn *pgx.Conn) (string, error) {
-	ctx, cancel := Bounded(ctx)
-	defer cancel()
 	var b strings.Builder
 	tables, err := queryStrings(ctx, conn, `
 		SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -60,7 +61,10 @@ func Fingerprint(ctx context.Context, conn *pgx.Conn) (string, error) {
 		var count int64
 		var hash string
 		q := fmt.Sprintf(`SELECT count(*), coalesce(md5(string_agg(r::text, ',' ORDER BY r::text)), '') FROM %s r`, quoteIdent(t))
-		if err := conn.QueryRow(ctx, q).Scan(&count, &hash); err != nil {
+		rctx, cancel := context.WithTimeout(ctx, SetupTimeout)
+		err = conn.QueryRow(rctx, q).Scan(&count, &hash)
+		cancel()
+		if err != nil {
 			return "", err
 		}
 		fmt.Fprintf(&b, "  rows %d md5 %s\n", count, hash)
@@ -71,6 +75,8 @@ func Fingerprint(ctx context.Context, conn *pgx.Conn) (string, error) {
 func quoteIdent(s string) string { return pgx.Identifier{s}.Sanitize() }
 
 func queryStrings(ctx context.Context, conn *pgx.Conn, sql string, args ...any) ([]string, error) {
+	ctx, cancel := Bounded(ctx)
+	defer cancel()
 	rows, err := conn.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
