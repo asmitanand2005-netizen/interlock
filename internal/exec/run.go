@@ -22,6 +22,19 @@ type Trace struct {
 	Steps       []StepResult `json:"steps"`
 	Error       string       `json:"error,omitempty"`       // why the run stopped early, if it did
 	Fingerprint string       `json:"fingerprint,omitempty"` // database state after the last step
+	// MigrationIncomplete lists migration steps whose transaction failed for
+	// good (empty: the migration completed).
+	MigrationIncomplete []string `json:"migration_incomplete,omitempty"`
+	// Asserts are the workload's assert queries, run once the schedule has
+	// finished and the migration completed.
+	Asserts []AssertResult `json:"asserts,omitempty"`
+}
+
+// AssertResult is one assert query and what it returned.
+type AssertResult struct {
+	SQL    string `json:"sql"`
+	Passed bool   `json:"passed"`
+	Error  string `json:"error,omitempty"` // the query failed (wrong SQL, missing column...)
 }
 
 // String renders every step, for comparing runs.
@@ -85,6 +98,12 @@ func Run(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.P
 	}
 	if !e.Finished() {
 		return trace, fmt.Errorf("schedule ended before the workload finished (enabled: %v)", e.Enabled())
+	}
+	trace.MigrationIncomplete = e.MigrationIncomplete()
+	if len(trace.MigrationIncomplete) == 0 {
+		if trace.Asserts, err = e.CheckAsserts(ctx); err != nil {
+			return trace, err
+		}
 	}
 	if trace.Fingerprint, err = e.Fingerprint(ctx); err != nil {
 		return trace, err

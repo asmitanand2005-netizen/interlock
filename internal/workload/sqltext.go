@@ -16,6 +16,17 @@ import (
 // become a space and literal contents become a placeholder, so a word such as
 // CONCURRENTLY inside a comment or string is never mistaken for SQL.
 func scanSQL(sql string) (code string, statements int) {
+	return scan(sql, false)
+}
+
+// withoutComments returns sql with comments replaced by a space and every
+// literal kept as written.
+func withoutComments(sql string) string {
+	code, _ := scan(sql, true)
+	return code
+}
+
+func scan(sql string, keepLiterals bool) (code string, statements int) {
 	var b strings.Builder
 	nonEmpty := false // current statement has code
 	end := func() {
@@ -65,9 +76,17 @@ func scanSQL(sql string) (code string, statements int) {
 				}
 				j++
 			}
-			b.WriteByte(c)
-			b.WriteString("x")
-			b.WriteByte(c)
+			end := j + 1
+			if end > len(sql) {
+				end = len(sql) // unterminated
+			}
+			if keepLiterals {
+				b.WriteString(sql[i:end])
+			} else {
+				b.WriteByte(c)
+				b.WriteString("x")
+				b.WriteByte(c)
+			}
 			nonEmpty = true
 			i = j + 1
 		case c == '$':
@@ -77,9 +96,14 @@ func scanSQL(sql string) (code string, statements int) {
 				if j < 0 {
 					j = len(rest) - len(tag) // unterminated: swallow the rest
 				}
-				b.WriteString("$x$")
+				stop := i + len(tag) + j + len(tag)
+				if keepLiterals {
+					b.WriteString(sql[i:min(stop, len(sql))])
+				} else {
+					b.WriteString("$x$")
+				}
 				nonEmpty = true
-				i += len(tag) + j + len(tag)
+				i = stop
 				continue
 			}
 			b.WriteByte(c)

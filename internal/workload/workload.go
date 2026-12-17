@@ -22,6 +22,9 @@ const MigrationSession = "migration"
 const (
 	HoldBrief = "brief" // BEGIN, DDL and COMMIT run as one step
 	HoldLong  = "long"  // BEGIN, DDL and COMMIT are three separate steps
+	// HoldGroup is not written in YAML: it marks steps inside a group, whose
+	// one transaction holds every lock until the group's COMMIT.
+	HoldGroup = "group"
 )
 
 // Workload is one test case, exactly as written in the YAML file.
@@ -169,6 +172,9 @@ func (m *Migration) validate() error {
 		}
 		if IsConcurrently(s.SQL) && s.Hold == HoldLong {
 			return fmt.Errorf("migration statement %d: CONCURRENTLY cannot run inside a transaction, so hold: long is impossible", n)
+		}
+		if isCreateIndexConcurrently(s.SQL) && concurrentIndexName(s.SQL) == "" {
+			return fmt.Errorf("migration statement %d: name the index, so a failed CREATE INDEX CONCURRENTLY can be dropped before a retry", n)
 		}
 		if k := keyword(s.SQL); isTxnControl(k) {
 			return fmt.Errorf("migration statement %d: the engine writes BEGIN and COMMIT itself; use hold or group instead", n)

@@ -28,6 +28,11 @@ type Step struct {
 	SQL     string   // what is sent
 	Kind    StepKind //
 	Unit    int      // migration only: steps that share a transaction share a unit, so an abort skips the rest of it
+	// Hold is how the migration holds this step's locks: brief (a lone
+	// statement in its own implicit transaction), long (BEGIN, DDL, COMMIT
+	// as separate steps) or group (several statements in one transaction).
+	// Empty for app steps.
+	Hold string
 }
 
 // SessionPlan is one session's steps in order.
@@ -92,8 +97,8 @@ func Compile(w *Workload) (*Plan, error) {
 func migrationSteps(m Migration) []Step {
 	var steps []Step
 	unit := 0
-	add := func(id, sql string, kind StepKind) {
-		steps = append(steps, Step{ID: id, Session: MigrationSession, SQL: sql, Kind: kind, Unit: unit})
+	add := func(id, sql string, kind StepKind, hold string) {
+		steps = append(steps, Step{ID: id, Session: MigrationSession, SQL: sql, Kind: kind, Unit: unit, Hold: hold})
 	}
 	inGroup := func(n int) bool {
 		return len(m.Group) > 0 && n >= m.Group[0] && n <= m.Group[len(m.Group)-1]
@@ -107,20 +112,20 @@ func migrationSteps(m Migration) []Step {
 		case inGroup(n):
 			if n == m.Group[0] {
 				unit++
-				add(MigrationSession+".group.begin", "BEGIN", KindBegin)
+				add(MigrationSession+".group.begin", "BEGIN", KindBegin, HoldGroup)
 			}
-			add(id, sql, KindDDL)
+			add(id, sql, KindDDL, HoldGroup)
 			if n == m.Group[len(m.Group)-1] {
-				add(MigrationSession+".group.commit", "COMMIT", KindCommit)
+				add(MigrationSession+".group.commit", "COMMIT", KindCommit, HoldGroup)
 			}
 		case holdOf(s) == HoldLong:
 			unit++
-			add(id+".begin", "BEGIN", KindBegin)
-			add(id, sql, KindDDL)
-			add(id+".commit", "COMMIT", KindCommit)
+			add(id+".begin", "BEGIN", KindBegin, HoldLong)
+			add(id, sql, KindDDL, HoldLong)
+			add(id+".commit", "COMMIT", KindCommit, HoldLong)
 		default:
 			unit++
-			add(id, sql, KindSingle)
+			add(id, sql, KindSingle, HoldBrief)
 		}
 	}
 	return steps
