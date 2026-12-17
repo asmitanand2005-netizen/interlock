@@ -163,3 +163,37 @@ func IsConcurrently(sql string) bool {
 	code, _ := scanSQL(sql)
 	return concurrentlyRE.MatchString(code)
 }
+
+// checkAssert accepts one query whose parentheses balance. The executor
+// wraps an assert as SELECT (<assert>)::bool, so unbalanced text could
+// otherwise change what is asked: "SELECT false) OR (true" would pass.
+func checkAssert(sql string) error {
+	if err := checkSingle("the assert", sql); err != nil {
+		return err
+	}
+	code, _ := scanSQL(sql)
+	depth := 0
+	for _, r := range code {
+		switch r {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		}
+		if depth < 0 {
+			break
+		}
+	}
+	if depth != 0 {
+		return fmt.Errorf("the assert's parentheses do not balance")
+	}
+	return nil
+}
+
+// AssertQuery is an assert ready to wrap in SELECT (...)::bool: comments
+// removed (a trailing line comment would swallow the closing parenthesis)
+// and a final semicolon dropped.
+func AssertQuery(sql string) string {
+	s := strings.TrimSpace(WithoutComments(sql))
+	return strings.TrimSpace(strings.TrimSuffix(s, ";"))
+}

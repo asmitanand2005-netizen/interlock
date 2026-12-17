@@ -268,3 +268,23 @@ func TestFailures(t *testing.T) {
 		t.Fatalf("failures:\n%q\nwant\n%q", got, want)
 	}
 }
+
+// With several conflicting modes held on the relation, the blocker is the
+// strongest one.
+func TestBlockerIsStrongestMode(t *testing.T) {
+	snap := exec.Snapshot{
+		Sessions: []exec.SessionState{
+			{Name: "migration", Tx: "in-transaction", Last: "migration.2", Hold: workload.HoldGroup},
+			{Name: "writer", Pending: "writer.1", BlockedBy: []string{"migration"}},
+		},
+		Locks: []exec.Lock{
+			lock("migration", "orders", Share, true),
+			lock("migration", "orders", ShareRowExclusive, true),
+			lock("writer", "orders", RowExclusive, false),
+		},
+	}
+	got := Edges(snap, false, nil)
+	if len(got) != 1 || got[0].Blocker.Mode != ShareRowExclusive {
+		t.Fatalf("got %+v, want SHARE ROW EXCLUSIVE as the blocker", got)
+	}
+}

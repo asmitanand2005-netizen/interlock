@@ -114,6 +114,11 @@ func (w *Workload) Validate() error {
 	if err := w.Migration.validate(); err != nil {
 		return err
 	}
+	for i, a := range w.Assert {
+		if err := checkAssert(a); err != nil {
+			return fmt.Errorf("assert %d: %w", i+1, err)
+		}
+	}
 	switch w.Expect {
 	case "", "stall", "safe":
 	default:
@@ -149,6 +154,9 @@ func (m *Migration) validate() error {
 	if m.Retry < 0 {
 		return fmt.Errorf("migration.retry must be 0 or more")
 	}
+	if m.Retry > 0 && strings.TrimSpace(m.Settings["lock_timeout"]) == "" {
+		return fmt.Errorf("migration.retry retries after a lock_timeout, so it needs settings.lock_timeout")
+	}
 	for k, v := range m.Settings {
 		if !settingNameRE.MatchString(k) {
 			return fmt.Errorf("migration setting %q is not a valid name", k)
@@ -175,6 +183,9 @@ func (m *Migration) validate() error {
 		}
 		if isCreateIndexConcurrently(s.SQL) && concurrentIndexName(s.SQL) == "" {
 			return fmt.Errorf("migration statement %d: name the index, so a failed CREATE INDEX CONCURRENTLY can be dropped before a retry", n)
+		}
+		if m.Retry > 0 && noRetryConcurrentlyRE.MatchString(Normalize(s.SQL)) {
+			return fmt.Errorf("migration statement %d: a cancelled REINDEX CONCURRENTLY or DETACH PARTITION CONCURRENTLY leaves state behind that the engine does not clean up, so it cannot be retried; set retry: 0", n)
 		}
 		if k := keyword(s.SQL); isTxnControl(k) {
 			return fmt.Errorf("migration statement %d: the engine writes BEGIN and COMMIT itself; use hold or group instead", n)

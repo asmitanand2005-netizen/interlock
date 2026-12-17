@@ -134,6 +134,9 @@ func TestEventGoldens(t *testing.T) {
 		{"deadlock_rows", unbounded, oracle.Event{
 			Kind: oracle.Deadlock, Cycle: []string{"migration", "writer"}, StepID: "writer.1",
 		}},
+		{"deadlock_unseen", unbounded, oracle.Event{
+			Kind: oracle.Deadlock, StepID: "migration.1",
+		}},
 		{"app_deadlock", unbounded, oracle.Event{
 			Kind: oracle.AppDeadlock, Cycle: []string{"a", "report"}, StepID: "a.2",
 			Waits: []oracle.Party{
@@ -184,5 +187,19 @@ func TestStepSQL(t *testing.T) {
 	long := map[string]workload.Step{"x.1": {SQL: "SELECT " + strings.Repeat("a, ", 40) + "b"}}
 	if got := stepSQL(long, "x.1"); len([]rune(got)) != 72 || !strings.HasSuffix(got, "...") {
 		t.Errorf("long SQL = %q", got)
+	}
+}
+
+func TestHeldFix(t *testing.T) {
+	for sql, want := range map[string]string{
+		"ALTER TABLE t ADD COLUMN ts timestamptz DEFAULT clock_timestamp()": "SET DEFAULT so new rows get it, then backfill",
+		"ALTER TABLE t ADD COLUMN n int DEFAULT 0":                          "keep the migration's transaction short",
+		"ALTER TABLE t ALTER COLUMN c TYPE bigint":                          "binary-coercible",
+		"CREATE UNIQUE INDEX i ON t (c)":                                    "CREATE INDEX CONCURRENTLY",
+		"ALTER TABLE t ADD CONSTRAINT c CHECK (x > 0)":                      "NOT VALID",
+	} {
+		if got := heldFix(sql); !strings.Contains(got, want) {
+			t.Errorf("heldFix(%q) = %q, want it to mention %q", sql, got, want)
+		}
 	}
 }

@@ -190,3 +190,80 @@ func TestAssertFailuresAreResults(t *testing.T) {
 		t.Fatalf("asserts = %+v", got)
 	}
 }
+
+// The cleanup for a table outside public names the index with the table's
+// schema; the retry then builds a valid index. The assert ends in a
+// semicolon and a comment, which must not break it.
+func TestConcurrentIndexRetryInSchema(t *testing.T) {
+	ctx, srv, tpl, plan := fixture(t, "retry_cic_schema")
+	trace, err := Run(ctx, srv, tpl, plan, []string{
+		"writer.1", "writer.2", "migration.1", workload.TimeoutStep, "writer.3",
+		"migration.1.cleanup", "migration.1",
+	}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(trace.MigrationIncomplete) != 0 || len(trace.Asserts) != 1 || !trace.Asserts[0].Passed {
+		t.Fatalf("incomplete = %v, asserts = %+v\n%s", trace.MigrationIncomplete, trace.Asserts, trace)
+	}
+	if strings.Contains(trace.Fingerprint, "INVALID") {
+		t.Fatalf("an invalid index was left behind:\n%s", trace.Fingerprint)
+	}
+}
+
+// An index that existed before the attempt is not dropped: no cleanup step,
+// and IF NOT EXISTS keeps the original definition.
+func TestConcurrentIndexRetryKeepsExistingIndex(t *testing.T) {
+	ctx, srv, tpl, plan := fixture(t, "retry_cic_existing")
+	e, err := Start(ctx, srv, tpl, plan, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { mustClose(t, e.Close(context.Background())) }()
+	for _, id := range []string{"vacuum.1", "vacuum.2", "migration.1", workload.TimeoutStep, "vacuum.3"} {
+		if _, err := e.Step(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := e.Enabled(), []string{"migration.1"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Enabled = %v, want %v (no cleanup)", got, want)
+	}
+	if r, err := e.Step(ctx, "migration.1"); err != nil || r.Outcome != Done {
+		t.Fatalf("retry: %v\n%s", err, r)
+	}
+	fp, err := e.Fingerprint(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(fp, "orders_user_idx ON public.orders USING btree (total)") {
+		t.Fatalf("the original index was replaced:\n%s", fp)
+	}
+}
+
+// A cycle that forms while another released statement is still running
+// (longer than deadlock_timeout) is still recorded.
+func TestCycleSeenBesideSlowStatement(t *testing.T) {
+	ctx, srv, tpl, plan := fixture(t, "deadlock_beside_slow")
+	e, err := Start(ctx, srv, tpl, plan, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { mustClose(t, e.Close(context.Background())) }()
+	for _, id := range []string{
+		"migration.1.begin", "migration.1", "a.1", "a.2", "b.1", "b.2", "a.3", "b.3", "c.1",
+	} {
+		if _, err := e.Step(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := e.Step(ctx, "migration.1.commit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(r.Cycle, []string{"a", "b"}) {
+		t.Fatalf("cycle = %v, want [a b]\n%s", r.Cycle, r)
+	}
+	if f, ok := r.Finish("c.1"); !ok || f.Outcome != Done {
+		t.Fatalf("c.1 = %+v, want done in the same step\n%s", f, r)
+	}
+}

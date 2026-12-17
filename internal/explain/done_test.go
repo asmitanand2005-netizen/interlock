@@ -69,8 +69,8 @@ func TestPattern1SafeIsBoundedAndCompletesAfterRetry(t *testing.T) {
 	if len(rep.Timeouts) != 1 || !rep.Timeouts[0].Retry || len(rep.Incomplete) != 0 {
 		t.Fatalf("timeouts = %+v, incomplete = %v", rep.Timeouts, rep.Incomplete)
 	}
-	if !rep.Pass() {
-		t.Fatalf("failures = %v", rep.Failures())
+	if len(rep.Asserts) != 1 || !rep.Asserts[0].Passed || !rep.Pass() {
+		t.Fatalf("asserts = %+v, failures = %v", rep.Asserts, rep.Failures())
 	}
 	golden(t, "pattern1_safe_retry", Text(plan, rep))
 }
@@ -80,7 +80,7 @@ func TestPattern1SafeIsBoundedAndCompletesAfterRetry(t *testing.T) {
 func TestPattern1SafeWithoutTimeout(t *testing.T) {
 	plan, rep := run(t, "pattern1_safe",
 		[]string{"report.1", "report.2", "migration.1", "writer.1", "report.3"})
-	if len(rep.Findings()) != 0 || len(rep.Timeouts) != 0 || !rep.Pass() {
+	if len(rep.Findings()) != 0 || len(rep.Timeouts) != 0 || len(rep.Asserts) != 1 || !rep.Pass() {
 		t.Fatalf("report = %+v", rep)
 	}
 	golden(t, "pattern1_safe", Text(plan, rep))

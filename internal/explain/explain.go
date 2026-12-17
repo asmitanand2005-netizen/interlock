@@ -161,7 +161,10 @@ func why(plan *workload.Plan, e oracle.Event) []string {
 		}
 	case oracle.Deadlock, oracle.AppDeadlock:
 		out := []string{"PostgreSQL aborted one of them with 40P01; which one depends on timing, so only the cycle is compared."}
-		if len(e.Waits) == 0 {
+		switch {
+		case len(e.Cycle) == 0:
+			out = append(out, "The cycle formed and was broken between two polls, so who waited for what was not observed.")
+		case len(e.Waits) == 0:
 			out = append(out, "The cycle's waits are not relation locks (row locks, say), so they are not shown.")
 		}
 		return out
@@ -215,9 +218,9 @@ func heldFix(sql string) string {
 	case addConstraintRE.MatchString(s) && !strings.Contains(s, " NOT VALID"):
 		return "add the constraint NOT VALID with lock_timeout, then VALIDATE CONSTRAINT as its own step."
 	case typeChangeRE.MatchString(s):
-		return "add a new column, backfill it in batches, then swap the names; each DDL with lock_timeout."
-	case strings.Contains(s, "ADD COLUMN") && strings.Contains(s, "DEFAULT"):
-		return "add the column without the default (with lock_timeout), backfill it in batches, then SET DEFAULT."
+		return "add a new column, backfill it in batches, then swap the names; each DDL with lock_timeout. (A binary-coercible change, such as varchar(n) to text, skips the rewrite and needs none of this.)"
+	case workload.IsVolatileDefault(sql):
+		return "add the column with no default (with lock_timeout), then SET DEFAULT so new rows get it, then backfill the existing rows in batches."
 	default:
 		return "keep the migration's transaction short, or move its slow part out of the locked transaction."
 	}

@@ -9,7 +9,10 @@ func TestCleanupStep(t *testing.T) {
 		{"CREATE INDEX CONCURRENTLY orders_user_idx ON orders (user_id)", "DROP INDEX CONCURRENTLY IF EXISTS orders_user_idx"},
 		{"create unique index concurrently if not exists u ON orders (id)", "DROP INDEX CONCURRENTLY IF EXISTS u"},
 		{`CREATE INDEX CONCURRENTLY "Odd Name" ON orders (id)`, `DROP INDEX CONCURRENTLY IF EXISTS "Odd Name"`},
-		{"CREATE INDEX CONCURRENTLY public.i ON orders (id)", "DROP INDEX CONCURRENTLY IF EXISTS public.i"},
+		{"CREATE INDEX CONCURRENTLY i ON app.orders (id)", "DROP INDEX CONCURRENTLY IF EXISTS app.i"},
+		{`CREATE INDEX CONCURRENTLY i ON ONLY "My App" . orders (id)`, `DROP INDEX CONCURRENTLY IF EXISTS "My App".i`},
+		{"CREATE INDEX CONCURRENTLY índice ON orders (id)", "DROP INDEX CONCURRENTLY IF EXISTS índice"},
+		{"CREATE INDEX CONCURRENTLY public.i ON orders (id)", ""}, // an index name cannot be qualified
 		{"/* x */ CREATE INDEX CONCURRENTLY i ON orders (id)", "DROP INDEX CONCURRENTLY IF EXISTS i"},
 		{"CREATE INDEX i ON orders (id)", ""},
 		{"DROP INDEX CONCURRENTLY i", ""},
@@ -36,5 +39,58 @@ func TestUnnamedConcurrentIndexRejected(t *testing.T) {
 	}
 	if err := w.Validate(); err == nil {
 		t.Fatal("an unnamed CREATE INDEX CONCURRENTLY must be rejected")
+	}
+}
+
+func TestRetryRules(t *testing.T) {
+	base := func(sql string, retry int, timeout string) *Workload {
+		m := Migration{Retry: retry, Statements: []MigrationStmt{{SQL: sql}}}
+		if timeout != "" {
+			m.Settings = map[string]string{"lock_timeout": timeout}
+		}
+		return &Workload{Name: "x", Migration: m, Sessions: map[string]Session{"a": {Statements: []string{"SELECT 1"}}}}
+	}
+	cases := []struct {
+		name  string
+		w     *Workload
+		error bool
+	}{
+		{"retry with lock_timeout", base("ALTER TABLE t ADD COLUMN c int", 2, "2s"), false},
+		{"retry without lock_timeout", base("ALTER TABLE t ADD COLUMN c int", 2, ""), true},
+		{"reindex concurrently, no retry", base("REINDEX INDEX CONCURRENTLY i", 0, "2s"), false},
+		{"reindex concurrently with retry", base("REINDEX INDEX CONCURRENTLY i", 1, "2s"), true},
+		{"detach concurrently with retry", base("ALTER TABLE t DETACH PARTITION p CONCURRENTLY", 1, "2s"), true},
+		{"drop index concurrently with retry", base("DROP INDEX CONCURRENTLY i", 1, "2s"), false},
+	}
+	for _, c := range cases {
+		if err := c.w.Validate(); (err != nil) != c.error {
+			t.Errorf("%s: err = %v, want error %t", c.name, err, c.error)
+		}
+	}
+}
+
+func TestAsserts(t *testing.T) {
+	for a, ok := range map[string]bool{
+		"SELECT true":                         true,
+		"SELECT true; -- the column is there": true,
+		"SELECT ')' = ')'":                    true,
+		"SELECT false) OR (true":              false,
+		"SELECT (true":                        false,
+		"SELECT 1; SELECT 2":                  false,
+		"   ":                                 false,
+	} {
+		w := &Workload{Name: "x", Assert: []string{a}, Sessions: map[string]Session{"a": {Statements: []string{"SELECT 1"}}}}
+		if err := w.Validate(); (err == nil) != ok {
+			t.Errorf("assert %q: err = %v, want ok %t", a, err, ok)
+		}
+	}
+	for in, want := range map[string]string{
+		"SELECT true; -- the column is there": "SELECT true",
+		"SELECT 1 /* c */ ;\n":                "SELECT 1",
+		"SELECT ';'":                          "SELECT ';'",
+	} {
+		if got := AssertQuery(in); got != want {
+			t.Errorf("AssertQuery(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

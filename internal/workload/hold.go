@@ -55,6 +55,14 @@ var (
 	volatileRE        = regexp.MustCompile(`CLOCK_TIMESTAMP\(|RANDOM\(|GEN_RANDOM_UUID\(|NEXTVAL\(|TIMEOFDAY\(`)
 )
 
+// IsVolatileDefault reports whether sql adds a column whose default is a
+// volatile function call, which makes PostgreSQL rewrite the table. A
+// constant default has been metadata only since PostgreSQL 11.
+func IsVolatileDefault(sql string) bool {
+	s := Normalize(sql)
+	return strings.Contains(s, "ADD COLUMN") && strings.Contains(s, "DEFAULT") && volatileRE.MatchString(s)
+}
+
 // Normalize upper-cases sql, drops its comments and the contents of its
 // literals, and collapses whitespace, so rules can match on keywords.
 func Normalize(sql string) string {

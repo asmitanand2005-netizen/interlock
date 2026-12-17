@@ -96,6 +96,10 @@ type Executor struct {
 	// can queue a fresh copy. attempts counts retries per unit.
 	units    map[int][]workload.Step
 	attempts map[int]int
+	// indexExisted records, per unit, whether a CREATE INDEX CONCURRENTLY's
+	// index already existed before its latest attempt. Only an index the
+	// failed attempt created itself is dropped before the retry.
+	indexExisted map[int]bool
 	// incomplete lists migration steps whose transaction failed for good:
 	// a non-timeout error, or a timeout with no retries left.
 	incomplete []string
@@ -121,7 +125,7 @@ func Start(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload
 	e := &Executor{
 		srv: srv, tpl: tpl, plan: plan, opts: opts, db: db, cancel: cancel,
 		byName: map[string]*session{}, byPID: map[uint32]*session{},
-		units: map[int][]workload.Step{}, attempts: map[int]int{},
+		units: map[int][]workload.Step{}, attempts: map[int]int{}, indexExisted: map[int]bool{},
 	}
 	for _, sp := range plan.Sessions {
 		if sp.Name == workload.MigrationSession {
@@ -268,6 +272,11 @@ func (e *Executor) Step(ctx context.Context, id string) (StepResult, error) {
 			return StepResult{}, fmt.Errorf("%w: %s (enabled: %v)", ErrNotEnabled, id, e.Enabled())
 		}
 		st := s.steps[s.next]
+		if s == e.mig {
+			if err := e.noteIndex(ctx, st); err != nil {
+				return StepResult{}, e.fail(err)
+			}
+		}
 		s.next++
 		s.inflight = &st
 		s.sentHold = st.Hold
@@ -369,22 +378,28 @@ func (e *Executor) settle(ctx context.Context) ([]Statement, []string, error) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("%w: %w", ErrEngine, err)
 		}
-		allWaiting := true
+		var stuck []*session
+		var stuckPIDs []uint32
 		for _, s := range flying {
-			if !waiting[s.pid] || len(s.res) > 0 {
-				allWaiting = false
+			if waiting[s.pid] && len(s.res) == 0 {
+				stuck = append(stuck, s)
+				stuckPIDs = append(stuckPIDs, s.pid)
 			}
 		}
+		allWaiting := len(stuck) == len(flying)
 
-		if allWaiting {
-			// 3. Who waits for whom? Stable only without a cycle.
-			blockers, err := pg.BlockingPIDs(ctx, e.monitor, pids)
+		// 3. Who waits for whom? Checked whenever two or more statements
+		// wait, even while another still runs: a cycle can form beside a
+		// slow statement, and PostgreSQL breaks it 50ms later. The run is
+		// stable only when everything waits and there is no cycle.
+		if len(stuck) >= 2 || allWaiting {
+			blockers, err := pg.BlockingPIDs(ctx, e.monitor, stuckPIDs)
 			if err != nil {
 				return nil, nil, fmt.Errorf("%w: %w", ErrEngine, err)
 			}
 			graph := map[string][]string{}
 			complete := true
-			for _, s := range flying {
+			for _, s := range stuck {
 				if len(blockers[s.pid]) == 0 {
 					complete = false // just granted; look again
 				}
@@ -403,7 +418,7 @@ func (e *Executor) settle(ctx context.Context) ([]Statement, []string, error) {
 						return nil, nil, err
 					}
 				}
-			} else if complete {
+			} else if allWaiting && complete {
 				for _, s := range flying {
 					s.blocked = true
 				}
@@ -446,7 +461,9 @@ func (e *Executor) handle(ctx context.Context, s *session, err error) (Statement
 		return r, fmt.Errorf("%w: %s: %w", ErrEngine, st.ID, err)
 	}
 	r.Outcome, r.Code, r.Message = Failed, pgErr.Code, pgErr.Message
-	r.Timeout = r.Code == codeLockNotAvailable || (r.Code == codeQueryCanceled && cancelled)
+	// 55P03 is a timeout only when lock_timeout is what raised it; a NOWAIT
+	// raises the same code.
+	r.Timeout = (r.Code == codeLockNotAvailable && e.plan.LockTimeout != "") || (r.Code == codeQueryCanceled && cancelled)
 	r.Deadlock = r.Code == codeDeadlock
 
 	if s.name != workload.MigrationSession {
@@ -466,7 +483,7 @@ func (e *Executor) handle(ctx context.Context, s *session, err error) (Statement
 		r.Retry = true
 		var again []workload.Step
 		for _, u := range e.units[st.Unit] {
-			if c, ok := workload.CleanupStep(u); ok {
+			if c, ok := workload.CleanupStep(u); ok && !e.indexExisted[u.Unit] {
 				again = append(again, c)
 			}
 			again = append(again, u)
@@ -476,6 +493,23 @@ func (e *Executor) handle(ctx context.Context, s *session, err error) (Statement
 	}
 	e.incomplete = append(e.incomplete, st.ID)
 	return r, nil
+}
+
+// noteIndex records whether the index a CREATE INDEX CONCURRENTLY step
+// builds exists before the step runs.
+func (e *Executor) noteIndex(ctx context.Context, st workload.Step) error {
+	name := workload.ConcurrentIndex(st.SQL)
+	if name == "" {
+		return nil
+	}
+	qctx, cancel := pg.Bounded(ctx)
+	defer cancel()
+	var exists bool
+	if err := e.monitor.QueryRow(qctx, "SELECT to_regclass($1) IS NOT NULL", name).Scan(&exists); err != nil {
+		return fmt.Errorf("%w: look up index %s: %w", ErrEngine, name, err)
+	}
+	e.indexExisted[st.Unit] = exists
+	return nil
 }
 
 // MigrationIncomplete lists the migration steps whose transaction failed for
@@ -574,7 +608,7 @@ func (e *Executor) CheckAsserts(ctx context.Context) ([]AssertResult, error) {
 		r := AssertResult{SQL: a}
 		var ok *bool
 		actx, cancel := pg.Bounded(ctx)
-		err := e.monitor.QueryRow(actx, "SELECT ("+a+")::bool").Scan(&ok)
+		err := e.monitor.QueryRow(actx, "SELECT ("+workload.AssertQuery(a)+")::bool").Scan(&ok)
 		cancel()
 		var pgErr *pgconn.PgError
 		switch {

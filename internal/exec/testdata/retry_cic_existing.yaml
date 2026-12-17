@@ -1,0 +1,20 @@
+# The index already exists (on other columns) before the migration's
+# CREATE INDEX CONCURRENTLY IF NOT EXISTS. CIC takes SHARE UPDATE EXCLUSIVE
+# before it checks the name, so with another session holding that mode it
+# times out anyway. The retry must not drop the index: the real migration
+# never would.
+name: concurrent-index-already-there
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);
+  CREATE INDEX orders_user_idx ON orders (total);
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 1
+  statements:
+    - sql: CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_user_idx ON orders (user_id)
+sessions:
+  vacuum:
+    statements:
+      - BEGIN
+      - LOCK TABLE orders IN SHARE UPDATE EXCLUSIVE MODE
+      - COMMIT

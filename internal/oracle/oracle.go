@@ -27,8 +27,8 @@ const (
 	// A finding.
 	HeldLock Kind = "held-lock"
 	// BriefHeldLock: a hold: brief statement's own lock blocks the app, and
-	// lock_timeout bounds how long the statement can keep it. Counted and
-	// reported, not a finding.
+	// lock_timeout bounds each lock wait that keeps the statement (and so its
+	// lock) alive. Counted and reported, not a finding.
 	BriefHeldLock Kind = "brief-held-lock"
 	// Deadlock: PostgreSQL aborted a statement with 40P01 and the migration
 	// was part of the cycle. A finding.
@@ -195,15 +195,17 @@ func Edges(snap exec.Snapshot, bounded bool, acquired AcquiredBy) []Event {
 		}
 		e.Victim.Relation, e.Victim.Mode = wait.Relation, wait.Mode
 
+		// The migration's strongest conflicting lock on the relation, queued
+		// and granted.
 		var queued, held *exec.Lock
 		for _, l := range locksOf(workload.MigrationSession) {
 			if l.LockType != "relation" || l.Relation != wait.Relation || !Conflicts(l.Mode, wait.Mode) {
 				continue
 			}
-			if !l.Granted && queued == nil {
+			if !l.Granted && (queued == nil || strength(l.Mode) > strength(queued.Mode)) {
 				queued = &l
 			}
-			if l.Granted && held == nil {
+			if l.Granted && (held == nil || strength(l.Mode) > strength(held.Mode)) {
 				held = &l
 			}
 		}
@@ -278,6 +280,9 @@ func migrationHolders(snap exec.Snapshot, mig exec.SessionState, locksOf func(st
 	})
 	return out
 }
+
+// strength ranks a mode, weakest first.
+func strength(mode string) int { return slices.Index(Modes, mode) }
 
 func sortLocks(locks []exec.Lock) {
 	sort.Slice(locks, func(i, j int) bool {
@@ -401,9 +406,12 @@ func sessionOf(step string) string {
 }
 
 // deadlock turns a step in which PostgreSQL raised 40P01 into an event. Its
-// signature is the cycle; who waited for what comes from the cycle's locks,
+// signature is the cycle. Who waited for what comes from the cycle's locks,
 // with each waiting statement taken from the step that closed the cycle or
-// from the snapshot before it.
+// from the snapshot before it. The executor checks for cycles on every poll,
+// so it sees one unless a poll takes longer than deadlock_timeout (50ms);
+// with no cycle seen, the migration counts as involved only when it is the
+// victim.
 func deadlock(r exec.StepResult, prev exec.Snapshot) (Event, bool) {
 	victim := ""
 	for _, f := range r.Finished {
