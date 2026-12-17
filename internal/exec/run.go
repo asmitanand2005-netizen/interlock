@@ -93,8 +93,8 @@ func ReadTrace(path string) (*Trace, error) {
 // nothing is left waiting.
 func Run(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.Plan, schedule []string, opts Options) (*Trace, error) {
 	next := 0
-	trace, err := RunWith(ctx, srv, tpl, plan, func(_ *StepResult, _ []string) (string, error) {
-		if next == len(schedule) {
+	trace, err := RunWith(ctx, srv, tpl, plan, func(_ *StepResult, enabled []string) (string, error) {
+		if next == len(schedule) || len(enabled) == 0 {
 			return "", nil
 		}
 		next++

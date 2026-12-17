@@ -12,7 +12,7 @@ import (
 var (
 	migrationStmtRE = regexp.MustCompile(`^migration statement (\d+)`)
 	sessionStmtRE   = regexp.MustCompile(`^session (\S+) statement (\d+)`)
-	sessionRE       = regexp.MustCompile(`^session (?:name )?"?([^"\s]+)"?`)
+	sessionRE       = regexp.MustCompile(`^session (?:name "([^"]+)"|(\S+))`)
 	settingRE       = regexp.MustCompile(`^migration (?:setting )?([a-z_]+)\b`)
 	assertRE        = regexp.MustCompile(`^assert (\d+)`)
 	keyRE           = regexp.MustCompile(`^(version|name|expect_finding|expect)\b`)
@@ -40,7 +40,8 @@ func locate(doc *yaml.Node, msg string) int {
 	case settingRE.MatchString(msg):
 		path = []any{"migration", "settings", settingRE.FindStringSubmatch(msg)[1]}
 	case sessionRE.MatchString(msg):
-		path = []any{"sessions", sessionRE.FindStringSubmatch(msg)[1]}
+		m := sessionRE.FindStringSubmatch(msg)
+		path = []any{"sessions", m[1] + m[2]}
 	case assertRE.MatchString(msg):
 		path = []any{"assert", n(assertRE.FindStringSubmatch(msg)[1])}
 	case keyRE.MatchString(msg):

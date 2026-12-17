@@ -45,6 +45,9 @@ func TestErrorsNameTheirLine(t *testing.T) {
 		{"version", "version: 1", "version: 2", 1, "version 2"},
 		{"no version", "version: 1\n", "", 1, "version is required"},
 		{"expect", "assert:", "expect: maybe\nassert:", 16, "expect \"maybe\""},
+		{"session named name", "  app:\n    statements:\n      - BEGIN\n      - SELECT 1\n      - COMMIT\n",
+			"  name:\n    statements:\n      - BEGIN\n      - SELECT 1\n", 11, "session name ends inside"},
+		{"two yaml errors", "  retry: 1", "  retry: x\n  retri: 1", 6, "cannot unmarshal"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if !strings.Contains(located, c.from) {

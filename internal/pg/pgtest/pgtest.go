@@ -48,7 +48,13 @@ func leaks() int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	// A backend exits a moment after its client closes the connection, so
+	// look again for up to 2s before calling anything a leak.
 	dbs, conns, checked, err := pg.Leaks(ctx, pg.DSN())
+	for i := 0; err == nil && checked && (len(dbs) > 0 || len(conns) > 0) && i < 20; i++ {
+		time.Sleep(100 * time.Millisecond)
+		dbs, conns, checked, err = pg.Leaks(ctx, pg.DSN())
+	}
 	switch {
 	case err != nil:
 		fmt.Fprintf(os.Stderr, "pgtest: leak check: %v\n", err)

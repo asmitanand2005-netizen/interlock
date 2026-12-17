@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/asmitanand2005-netizen/interlock/internal/exec"
+	"github.com/asmitanand2005-netizen/interlock/internal/workload"
 )
 
 // ErrDiverged reports that replaying a prefix observed something other than
@@ -116,11 +117,12 @@ func (d *DFS) pick(n *node) ([]string, bool) {
 
 // order lists n's enabled steps with the one that continues the last
 // session first; the rest keep the executor's order (migration first, then
-// sessions by name).
+// sessions by name). migration.timeout never continues a session: it is
+// time passing while the migration waits, not the migration running.
 func (d *DFS) order(n *node) []string {
 	out := slices.Clone(n.enabled)
 	for i, id := range out {
-		if sessionOf(id) == n.session {
+		if id != workload.TimeoutStep && sessionOf(id) == n.session {
 			copy(out[1:i+1], out[:i])
 			out[0] = id
 			break
@@ -130,13 +132,16 @@ func (d *DFS) order(n *node) []string {
 }
 
 // cost is 1 when choosing id at n switches away from a session that could
-// still run, else 0.
+// still run, else 0. A migration waiting for a lock cannot run: its only
+// enabled step, migration.timeout, is time passing, so switching away from
+// it is free, as CHESS treats a blocked thread. Choosing migration.timeout
+// while the last session could go on is a switch like any other.
 func (d *DFS) cost(n *node, id string) int {
-	if n.session == "" || sessionOf(id) == n.session {
+	if n.session == "" || (id != workload.TimeoutStep && sessionOf(id) == n.session) {
 		return 0
 	}
 	for _, e := range n.enabled {
-		if sessionOf(e) == n.session {
+		if e != workload.TimeoutStep && sessionOf(e) == n.session {
 			return 1
 		}
 	}

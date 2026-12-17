@@ -29,17 +29,24 @@ sessions:
 	if err != nil {
 		t.Fatal(err)
 	}
-	timeout := exec.Statement{Step: "migration.1", Outcome: exec.Failed, Code: "55P03", Timeout: true}
-	gaveUp := oracle.Report{Timeouts: []exec.Statement{timeout, timeout}, Incomplete: []string{"migration.1"}}
+	retried := exec.Statement{Step: "migration.1", Outcome: exec.Failed, Code: "55P03", Timeout: true, Retry: true}
+	final := retried
+	final.Retry = false
+	cleanup := retried
+	cleanup.Step = "migration.1.cleanup" // a CREATE INDEX CONCURRENTLY's cleanup step, in no session's plan
+	gaveUp := oracle.Report{Timeouts: []exec.Statement{retried, final}, Incomplete: []string{"migration.1"}}
 	for _, c := range []struct {
 		name string
 		rep  oracle.Report
 		want Outcome
 	}{
 		{"clean", oracle.Report{}, Pass},
-		{"retried once, completed", oracle.Report{Timeouts: []exec.Statement{timeout}}, Pass},
+		{"retried once, completed", oracle.Report{Timeouts: []exec.Statement{retried}}, Pass},
 		{"timeout beyond retry: gave up safely", gaveUp, GaveUpSafely},
-		{"fair but incomplete", oracle.Report{Timeouts: []exec.Statement{timeout}, Incomplete: []string{"migration.1"}}, Fail},
+		{"gave up after a cleanup step timed out", oracle.Report{Timeouts: []exec.Statement{retried, cleanup, final}, Incomplete: []string{"migration.1"}}, GaveUpSafely},
+		{"fair but incomplete", oracle.Report{Timeouts: []exec.Statement{retried}, Incomplete: []string{"migration.1"}}, Fail},
+		{"engine error while giving up", oracle.Report{Timeouts: gaveUp.Timeouts, Incomplete: gaveUp.Incomplete, Error: "connection lost"}, Fail},
+		{"stuck", oracle.Report{Stuck: true}, Fail},
 		{"stall", oracle.Report{Events: []oracle.Event{{Kind: oracle.QueueStall}}}, Fail},
 		{"stall while giving up", oracle.Report{Events: []oracle.Event{{Kind: oracle.HeldLock}}, Timeouts: gaveUp.Timeouts, Incomplete: gaveUp.Incomplete}, Fail},
 		{"left waiting", oracle.Report{Waiting: []string{"app"}}, Fail},

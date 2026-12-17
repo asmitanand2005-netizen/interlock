@@ -175,3 +175,25 @@ func TestDFSDetectsDivergence(t *testing.T) {
 		})
 	}
 }
+
+// migration.timeout is time passing, not the migration running: switching
+// away from a migration that waits for a lock is free, and the timeout
+// never counts as continuing the migration.
+func TestTimeoutCost(t *testing.T) {
+	d := NewDFS(2)
+	blocked := &node{session: "migration", enabled: []string{"report.3", "writer.1", "migration.timeout"}}
+	if c := d.cost(blocked, "report.3"); c != 0 {
+		t.Errorf("switching away from a waiting migration costs %d, want 0", c)
+	}
+	if got := d.order(blocked)[0]; got != "report.3" {
+		t.Errorf("default after a waiting migration is %s, want report.3", got)
+	}
+	afterReport := &node{session: "report", enabled: []string{"report.3", "migration.timeout"}}
+	if c := d.cost(afterReport, "migration.timeout"); c != 1 {
+		t.Errorf("firing the timeout while report could go on costs %d, want 1", c)
+	}
+	retry := &node{session: "migration", enabled: []string{"migration.1", "report.3"}}
+	if c := d.cost(retry, "report.3"); c != 1 {
+		t.Errorf("switching away from a migration that can retry costs %d, want 1", c)
+	}
+}

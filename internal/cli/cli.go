@@ -64,7 +64,7 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	code, err := explorePath(ctx, fs.Arg(0), *dsn, *maxK, explore.Options{Budget: *budget, All: *all}, stdout)
 	if err != nil {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil && !errors.Is(err, errCleanup) {
 			sayln(stderr, "interlock: interrupted; the run's databases were dropped")
 		} else {
 			sayf(stderr, "interlock: %v\n", err)
@@ -89,12 +89,12 @@ func explorePath(ctx context.Context, path, dsn string, maxK int, opts explore.O
 	}
 	// Cleanup runs even after Ctrl-C, so it must not use the cancelled ctx.
 	cleanup := context.WithoutCancel(ctx)
-	defer func() { err = errors.Join(err, srv.Close(cleanup)) }()
+	defer func() { err = errors.Join(err, cleanupErr(srv.Close(cleanup))) }()
 	tpl, err := srv.NewTemplate(ctx, w.Setup)
 	if err != nil {
 		return ExitError, err
 	}
-	defer func() { err = errors.Join(err, tpl.Drop(cleanup)) }()
+	defer func() { err = errors.Join(err, cleanupErr(tpl.Drop(cleanup))) }()
 
 	steps := 0
 	for _, sp := range plan.Sessions {
@@ -113,6 +113,17 @@ func explorePath(ctx context.Context, path, dsn string, maxK int, opts explore.O
 		return ExitIncomplete, nil
 	}
 	return ExitPass, nil
+}
+
+// errCleanup marks an error from dropping the run's databases or closing
+// the server, so an interrupt is not reported as cleanly undone.
+var errCleanup = errors.New("cleanup failed")
+
+func cleanupErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%w: %w", errCleanup, err)
 }
 
 // report prints the coverage achieved, then the verdict.

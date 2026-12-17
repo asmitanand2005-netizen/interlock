@@ -368,6 +368,9 @@ type Report struct {
 	Asserts []exec.AssertResult `json:"asserts,omitempty"`
 	// Error is the trace's engine error, if the run stopped on one.
 	Error string `json:"error,omitempty"`
+	// Stuck: the schedule ended with nothing enabled and the workload not
+	// finished, so some statement can never return.
+	Stuck bool `json:"stuck,omitempty"`
 }
 
 // Analyze reads a trace step by step: it classifies the waits in each
@@ -375,7 +378,7 @@ type Report struct {
 // took each granted relation lock so holders are named by the statement
 // that locked, not just the session's latest one.
 func Analyze(plan *workload.Plan, tr *exec.Trace) Report {
-	rep := Report{Incomplete: tr.MigrationIncomplete, NotRun: tr.MigrationNotRun, Asserts: tr.Asserts, Error: tr.Error}
+	rep := Report{Incomplete: tr.MigrationIncomplete, NotRun: tr.MigrationNotRun, Asserts: tr.Asserts, Error: tr.Error, Stuck: tr.Stuck}
 	bounded := plan.LockTimeout != ""
 	type lockKey struct{ session, relation, mode string }
 	taken := map[lockKey]string{}
@@ -599,6 +602,8 @@ func (r Report) Failures() []string {
 	}
 	if len(r.Waiting) > 0 {
 		out = append(out, "sessions still waiting: "+strings.Join(r.Waiting, ", "))
+	} else if r.Stuck {
+		out = append(out, "the schedule ended with statements that can never return")
 	}
 	if len(r.Incomplete) > 0 {
 		msg := "migration did not complete: " + strings.Join(r.Incomplete, ", ") + " failed"

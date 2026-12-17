@@ -3,6 +3,7 @@ package explore
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,11 +81,22 @@ func TestFindsTheStallWithNoSchedule(t *testing.T) {
 // more often than retry allows are counted as gave up safely.
 func TestSafeFormPassesExhaustiveSearch(t *testing.T) {
 	ctx, srv, tpl, plan := setup(t, "pattern1_safe")
-	res, err := Explore(ctx, srv, tpl, plan, NewDFS(2), Options{All: true, Budget: 5000})
+	seen := map[string]bool{}
+	repeat := ""
+	res, err := Explore(ctx, srv, tpl, plan, NewDFS(2), Options{All: true, Budget: 5000, OnSchedule: func(s []string, _ Outcome) {
+		k := strings.Join(s, " ")
+		if seen[k] && repeat == "" {
+			repeat = k
+		}
+		seen[k] = true
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	logResult(t, res)
+	if repeat != "" || len(seen) != res.Runs {
+		t.Fatalf("a schedule ran twice (%q); %d distinct in %d runs", repeat, len(seen), res.Runs)
+	}
 	if !res.Complete || res.Failed != 0 {
 		t.Fatalf("want a complete search with no failure: %+v (first %+v)", res, res.First)
 	}

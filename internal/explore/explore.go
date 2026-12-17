@@ -31,36 +31,29 @@ const (
 )
 
 // Classify applies the pass policy to one schedule's report. A schedule is
-// fair when lock_timeout fired at most retry times for each migration unit;
-// only a fair schedule must complete.
+// fair when lock_timeout never made the migration give up: every timeout
+// was followed by a retry. Only a fair schedule must complete.
 func Classify(plan *workload.Plan, rep oracle.Report) Outcome {
-	if len(rep.Findings()) > 0 || len(rep.Waiting) > 0 {
+	if len(rep.Findings()) > 0 || len(rep.Waiting) > 0 || rep.Stuck {
 		return Fail
 	}
 	if rep.Pass() {
 		return Pass
 	}
-	if !Fair(plan, rep) && len(rep.Incomplete) > 0 && rep.Error == "" && len(failedAsserts(rep)) == 0 {
+	if !Fair(plan, rep) && rep.Error == "" && len(failedAsserts(rep)) == 0 {
 		return GaveUpSafely
 	}
 	return Fail
 }
 
-// Fair reports whether lock_timeout fired at most retry times for every
-// migration unit.
-func Fair(plan *workload.Plan, rep oracle.Report) bool {
-	unit := map[string]int{}
-	for _, sp := range plan.Sessions {
-		for _, st := range sp.Steps {
-			unit[st.ID] = st.Unit
-		}
-	}
-	fired := map[int]int{}
+// Fair reports whether every lock_timeout was retried. The engine retries a
+// timed-out unit until retry is used up (a CREATE INDEX CONCURRENTLY's
+// cleanup step counts against its unit too) and then gives up; the timeout
+// it gives up on is the one not retried. That is decided by the engine,
+// which knows the units, rather than counted again here.
+func Fair(_ *workload.Plan, rep oracle.Report) bool {
 	for _, t := range rep.Timeouts {
-		fired[unit[t.Step]]++
-	}
-	for _, n := range fired {
-		if n > plan.Workload.Migration.Retry {
+		if !t.Retry {
 			return false
 		}
 	}
@@ -84,6 +77,9 @@ type Options struct {
 	Budget int
 	// All runs every schedule instead of stopping at the first that fails.
 	All bool
+	// OnSchedule, if set, is called after each schedule with its steps and
+	// outcome.
+	OnSchedule func(schedule []string, o Outcome)
 	// Exec is passed to every run.
 	Exec exec.Options
 }
@@ -133,6 +129,11 @@ func Explore(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *worklo
 	finish := func() {
 		res.Elapsed = time.Since(start)
 		if d, ok := sched.(*DFS); ok {
+			// A finished pass is listed even when it had no schedule of its
+			// own to run.
+			for i := 0; d.Completed(i); i++ {
+				bound(i)
+			}
 			for i := range res.Bounds {
 				res.Bounds[i].Complete = d.Completed(i)
 			}
@@ -164,6 +165,9 @@ func Explore(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *worklo
 		o := Classify(plan, rep)
 		sched.End(o)
 		bound(sched.Preemptions()).Schedules++
+		if opts.OnSchedule != nil {
+			opts.OnSchedule(trace.Schedule, o)
+		}
 		switch o {
 		case Pass:
 			res.Passed++

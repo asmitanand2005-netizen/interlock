@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -116,5 +117,19 @@ func TestReadTraceIsStrict(t *testing.T) {
 		if _, err := ReadTrace(path); err == nil {
 			t.Errorf("%s: ReadTrace accepted %s", name, body)
 		}
+	}
+}
+
+// A schedule with a step after the workload has finished is refused, and
+// the error names that first extra step.
+func TestStepAfterTheEnd(t *testing.T) {
+	ctx, srv, tpl, plan := fixture(t, "queue_stall")
+	schedule := []string{"report.1", "report.2", "migration.1", "writer.1", "report.3", "report.9", "writer.9"}
+	tr, err := Run(ctx, srv, tpl, plan, schedule, Options{})
+	if !errors.Is(err, ErrNotEnabled) || !strings.Contains(err.Error(), "report.9") {
+		t.Fatalf("err = %v, want ErrNotEnabled naming report.9", err)
+	}
+	if !slices.Equal(tr.Schedule, schedule) {
+		t.Fatalf("trace schedule %v", tr.Schedule)
 	}
 }

@@ -92,7 +92,8 @@ type LineError struct {
 func (e *LineError) Error() string { return fmt.Sprintf("line %d: %s", e.Line, e.Msg) }
 
 // yamlLineRE finds the line in a YAML decoding error.
-var yamlLineRE = regexp.MustCompile(`^yaml: (?:unmarshal errors:\n\s*)?line (\d+): (.*)$`)
+// With several errors only the first is kept, with its line.
+var yamlLineRE = regexp.MustCompile(`^yaml: (?:unmarshal errors:\n\s*)?line (\d+): ([^\n]*)`)
 
 // Parse decodes YAML and validates it. Unknown keys are an error, so a typo
 // such as "statments" fails loudly instead of being ignored. Errors carry
