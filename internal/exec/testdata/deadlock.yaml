@@ -1,0 +1,18 @@
+# Two app sessions lock two tables in opposite orders.
+name: opposite-lock-order
+setup: |
+  CREATE TABLE t1 (id int);
+  CREATE TABLE t2 (id int);
+sessions:
+  a:
+    statements:
+      - BEGIN
+      - LOCK TABLE t1 IN ACCESS EXCLUSIVE MODE
+      - LOCK TABLE t2 IN ACCESS EXCLUSIVE MODE
+      - COMMIT
+  b:
+    statements:
+      - BEGIN
+      - LOCK TABLE t2 IN ACCESS EXCLUSIVE MODE
+      - LOCK TABLE t1 IN ACCESS EXCLUSIVE MODE
+      - COMMIT

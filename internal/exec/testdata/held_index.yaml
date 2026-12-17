@@ -1,0 +1,17 @@
+# A non-concurrent CREATE INDEX holds SHARE from its DDL step to its COMMIT
+# step; an insert needs ROW EXCLUSIVE, which conflicts with SHARE.
+name: create-index-during-writes
+pattern: create-index-share
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 10000) g;
+migration:
+  statements:
+    - sql: CREATE INDEX orders_user_idx ON orders (user_id)
+      hold: long
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+expect: stall
+expect_finding: held-lock
