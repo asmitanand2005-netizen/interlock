@@ -15,6 +15,8 @@ import (
 // schema and data. It lets a test say "these two ways of running leave the
 // same database behind" without listing what to compare by hand.
 func Fingerprint(ctx context.Context, conn *pgx.Conn) (string, error) {
+	ctx, cancel := Bounded(ctx)
+	defer cancel()
 	var b strings.Builder
 	tables, err := queryStrings(ctx, conn, `
 		SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

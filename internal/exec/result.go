@@ -17,48 +17,48 @@ const (
 
 // Statement is a statement that returned during a step.
 type Statement struct {
-	Step     string
-	Outcome  Outcome
-	Code     string   // SQLSTATE when Failed, e.g. 55P03, 57014, 40P01
-	Message  string   // PostgreSQL's error message when Failed
-	Timeout  bool     // a lock_timeout abort: real (55P03) or played by migration.timeout (57014 after our cancel)
-	Deadlock bool     // SQLSTATE 40P01
-	Skipped  []string // migration steps dropped because their transaction was rolled back
+	Step     string   `json:"step"`
+	Outcome  Outcome  `json:"outcome"`
+	Code     string   `json:"code,omitempty"`     // SQLSTATE when Failed, e.g. 55P03, 57014, 40P01
+	Message  string   `json:"message,omitempty"`  // PostgreSQL's error message when Failed
+	Timeout  bool     `json:"timeout,omitempty"`  // a lock_timeout abort: real (55P03) or played by migration.timeout (57014 after our cancel)
+	Deadlock bool     `json:"deadlock,omitempty"` // SQLSTATE 40P01
+	Skipped  []string `json:"skipped,omitempty"`  // migration steps dropped because their transaction was rolled back
 }
 
 // SessionState is one session after the executor settled.
 type SessionState struct {
-	Name      string
-	Pending   string   // step still waiting for a lock, or "" if none
-	BlockedBy []string // sessions in pg_blocking_pids for Pending
-	Tx        string   // idle, in-transaction or failed-transaction (only when Pending is "")
+	Name      string   `json:"name"`
+	Pending   string   `json:"pending,omitempty"`    // step still waiting for a lock, or "" if none
+	BlockedBy []string `json:"blocked_by,omitempty"` // sessions in pg_blocking_pids for Pending
+	Tx        string   `json:"tx,omitempty"`         // idle, in-transaction or failed-transaction (only when Pending is "")
 }
 
 // Lock is a pg_locks row with session names instead of pids.
 type Lock struct {
-	Session  string
-	LockType string
-	Relation string
-	Mode     string
-	Granted  bool
+	Session  string `json:"session"`
+	LockType string `json:"locktype"`
+	Relation string `json:"relation,omitempty"`
+	Mode     string `json:"mode"`
+	Granted  bool   `json:"granted"`
 }
 
 // Snapshot is the lock state of the run once every session has settled.
 type Snapshot struct {
-	Sessions []SessionState
-	Locks    []Lock
+	Sessions []SessionState `json:"sessions"`
+	Locks    []Lock         `json:"locks"`
 }
 
 // StepResult is everything observed for one schedule step.
 type StepResult struct {
-	Step     string
-	Outcome  Outcome     // of the statement this step sent (for migration.timeout: of the cancelled statement)
-	Finished []Statement // every statement that returned during this step, sorted by step ID
+	Step     string      `json:"step"`
+	Outcome  Outcome     `json:"outcome"`            // of the statement this step sent (for migration.timeout: of the cancelled statement)
+	Finished []Statement `json:"finished,omitempty"` // every statement that returned during this step, sorted by step ID
 	// Cycle lists the sessions of a wait-for cycle seen while settling, sorted.
 	// PostgreSQL then broke it (deadlock error or queue rearrangement) before
 	// the step ended.
-	Cycle    []string
-	Snapshot Snapshot
+	Cycle    []string `json:"cycle,omitempty"`
+	Snapshot Snapshot `json:"snapshot"`
 }
 
 // String renders the result as stable text: names, outcomes, SQLSTATE codes

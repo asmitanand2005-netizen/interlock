@@ -16,6 +16,8 @@ import (
 // waiter's wait_event_type is cleared only when the waiter process next gets
 // CPU time, which can be a moment later. Reading granted removes that race.
 func WaitingPIDs(ctx context.Context, conn *pgx.Conn, pids []uint32) (map[uint32]bool, error) {
+	ctx, cancel := Bounded(ctx)
+	defer cancel()
 	rows, err := conn.Query(ctx,
 		`SELECT DISTINCT pid FROM pg_locks WHERE NOT granted AND pid = ANY($1)`, pids)
 	if err != nil {
@@ -37,6 +39,8 @@ func WaitingPIDs(ctx context.Context, conn *pgx.Conn, pids []uint32) (map[uint32
 // conflicting request ahead in the wait queue), which is exactly how an
 // insert queued behind a waiting ALTER shows up.
 func BlockingPIDs(ctx context.Context, conn *pgx.Conn, pids []uint32) (map[uint32][]uint32, error) {
+	ctx, cancel := Bounded(ctx)
+	defer cancel()
 	rows, err := conn.Query(ctx,
 		`SELECT p, pg_blocking_pids(p) FROM unnest($1::int[]) AS p`, pids)
 	if err != nil {
@@ -70,6 +74,8 @@ type Lock struct {
 // System catalog locks are left out: DDL touches many of them and they are
 // not part of any story Interlock tells.
 func Locks(ctx context.Context, conn *pgx.Conn, pids []uint32) ([]Lock, error) {
+	ctx, cancel := Bounded(ctx)
+	defer cancel()
 	rows, err := conn.Query(ctx, `
 		SELECT l.pid, l.locktype, coalesce(c.relname, ''), l.mode, l.granted
 		FROM pg_locks l
@@ -95,6 +101,8 @@ func Locks(ctx context.Context, conn *pgx.Conn, pids []uint32) ([]Lock, error) {
 // CancelBackend asks PostgreSQL to cancel the statement running on pid. A
 // statement waiting for a lock fails with SQLSTATE 57014 (query_canceled).
 func CancelBackend(ctx context.Context, conn *pgx.Conn, pid uint32) error {
+	ctx, cancel := Bounded(ctx)
+	defer cancel()
 	_, err := conn.Exec(ctx, `SELECT pg_cancel_backend($1)`, pid)
 	return err
 }

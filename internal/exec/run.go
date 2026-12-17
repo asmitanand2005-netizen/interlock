@@ -2,17 +2,25 @@ package exec
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/asmitanand2005-netizen/interlock/internal/pg"
 	"github.com/asmitanand2005-netizen/interlock/internal/workload"
 )
 
-// Trace is the record of one schedule run from start to finish.
+// Trace is the record of one schedule run from start to finish. It is also
+// what Run writes as JSON when Options.TracePath is set: a run that diverged
+// or failed is debugged from it, and M2's explanation is built from the same
+// data.
 type Trace struct {
-	Steps       []StepResult
-	Fingerprint string // database state after the last step
+	Workload    string       `json:"workload"`
+	Schedule    []string     `json:"schedule"`
+	Steps       []StepResult `json:"steps"`
+	Error       string       `json:"error,omitempty"`       // why the run stopped early, if it did
+	Fingerprint string       `json:"fingerprint,omitempty"` // database state after the last step
 }
 
 // String renders every step, for comparing runs.
@@ -24,29 +32,51 @@ func (t *Trace) String() string {
 	return b.String()
 }
 
+// WriteJSON writes the trace to path, indented so a person can read it.
+func (t *Trace) WriteJSON(path string) error {
+	data, err := json.MarshalIndent(t, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0o644)
+}
+
 // Run executes a whole schedule on a fresh database and closes it. The
 // schedule must finish the workload: every session sends every step and
 // nothing is left waiting.
-func Run(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.Plan, schedule []string, opts Options) (*Trace, error) {
+func Run(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.Plan, schedule []string, opts Options) (trace *Trace, err error) {
+	trace = &Trace{Workload: plan.Workload.Name, Schedule: schedule, Steps: []StepResult{}}
+	if opts.TracePath != "" {
+		// Written on every exit path, errors included: that is when a trace
+		// is most useful.
+		defer func() {
+			if err != nil {
+				trace.Error = err.Error()
+			}
+			if werr := trace.WriteJSON(opts.TracePath); werr != nil && err == nil {
+				err = fmt.Errorf("write trace: %w", werr)
+			}
+		}()
+	}
+
 	e, err := Start(ctx, srv, tpl, plan, opts)
 	if err != nil {
-		return nil, err
+		return trace, err
 	}
 	defer e.Close(context.WithoutCancel(ctx))
 
-	t := &Trace{}
 	for _, id := range schedule {
 		r, err := e.Step(ctx, id)
 		if err != nil {
-			return t, err
+			return trace, err
 		}
-		t.Steps = append(t.Steps, r)
+		trace.Steps = append(trace.Steps, r)
 	}
 	if !e.Finished() {
-		return t, fmt.Errorf("schedule ended before the workload finished (enabled: %v)", e.Enabled())
+		return trace, fmt.Errorf("schedule ended before the workload finished (enabled: %v)", e.Enabled())
 	}
-	if t.Fingerprint, err = e.Fingerprint(ctx); err != nil {
-		return t, err
+	if trace.Fingerprint, err = e.Fingerprint(ctx); err != nil {
+		return trace, err
 	}
-	return t, nil
+	return trace, nil
 }

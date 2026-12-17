@@ -35,7 +35,9 @@ func Open(ctx context.Context, dsn string) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	admin, err := pgx.ConnectConfig(ctx, cfg)
+	cctx, cancel := Bounded(ctx)
+	defer cancel()
+	admin, err := pgx.ConnectConfig(cctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("connect %s: %w (is the database up? run `make up`)", cfg.Database, err)
 	}
@@ -43,7 +45,11 @@ func Open(ctx context.Context, dsn string) (*Server, error) {
 }
 
 // Close closes the admin connection.
-func (s *Server) Close(ctx context.Context) error { return s.admin.Close(ctx) }
+func (s *Server) Close(ctx context.Context) error {
+	ctx, cancel := Bounded(ctx)
+	defer cancel()
+	return s.admin.Close(ctx)
+}
 
 // Connect opens a new connection to database db with the given
 // application_name, which shows up in pg_stat_activity and makes a stuck run
@@ -55,6 +61,8 @@ func (s *Server) Connect(ctx context.Context, db, appName string) (*pgx.Conn, er
 		cfg.RuntimeParams = map[string]string{}
 	}
 	cfg.RuntimeParams["application_name"] = appName
+	ctx, cancel := Bounded(ctx)
+	defer cancel()
 	return pgx.ConnectConfig(ctx, cfg)
 }
 
@@ -84,7 +92,7 @@ type Template struct {
 // in parallel) never fight over one template.
 func (s *Server) NewTemplate(ctx context.Context, setup string) (*Template, error) {
 	name := "interlock_tpl_" + randomSuffix()
-	if _, err := s.admin.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
+	if err := s.adminExec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 		return nil, fmt.Errorf("create template: %w", err)
 	}
 	t := &Template{s: s, Name: name}
@@ -94,10 +102,14 @@ func (s *Server) NewTemplate(ctx context.Context, setup string) (*Template, erro
 		return nil, err
 	}
 	// Simple protocol, so setup may hold many statements separated by ';'.
-	_, err = conn.PgConn().Exec(ctx, setup).ReadAll()
+	sctx, cancel := context.WithTimeout(ctx, SetupTimeout)
+	_, err = conn.PgConn().Exec(sctx, setup).ReadAll()
+	cancel()
 	// The template must have no open connections, or CREATE DATABASE ...
 	// TEMPLATE refuses to copy it.
-	closeErr := conn.Close(ctx)
+	cctx, cancel := Bounded(context.WithoutCancel(ctx))
+	closeErr := conn.Close(cctx)
+	cancel()
 	if err == nil {
 		err = closeErr
 	}
@@ -114,7 +126,7 @@ func (t *Template) NewRun(ctx context.Context, strategy Strategy) (string, error
 	name := fmt.Sprintf("%s_run_%d", t.Name, t.runs)
 	sql := fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s STRATEGY %s",
 		pgx.Identifier{name}.Sanitize(), pgx.Identifier{t.Name}.Sanitize(), strategy)
-	if _, err := t.s.admin.Exec(ctx, sql); err != nil {
+	if err := t.s.adminExec(ctx, sql); err != nil {
 		return "", fmt.Errorf("create run database: %w", err)
 	}
 	return name, nil
@@ -123,7 +135,15 @@ func (t *Template) NewRun(ctx context.Context, strategy Strategy) (string, error
 // DropRun drops a run database. WITH (FORCE) terminates any session still
 // connected, so a run that ended stuck cannot leak a database.
 func (t *Template) DropRun(ctx context.Context, name string) error {
-	_, err := t.s.admin.Exec(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)")
+	return t.s.adminExec(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)")
+}
+
+// adminExec runs one statement on the admin connection, bounded by
+// CallTimeout.
+func (s *Server) adminExec(ctx context.Context, sql string) error {
+	ctx, cancel := Bounded(ctx)
+	defer cancel()
+	_, err := s.admin.Exec(ctx, sql)
 	return err
 }
 

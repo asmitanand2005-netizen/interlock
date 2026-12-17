@@ -1,0 +1,9 @@
+# A statement that never settles within a short step timeout: used to check
+# cleanup after an engine error.
+name: slow-statement
+setup: |
+  CREATE TABLE t (id int);
+sessions:
+  app:
+    statements:
+      - SELECT pg_sleep(3)

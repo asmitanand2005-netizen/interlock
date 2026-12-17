@@ -38,6 +38,13 @@ type Options struct {
 	Strategy    pg.Strategy   // how the run database is copied; default FILE_COPY
 	Poll        time.Duration // pg_locks polling interval; default 2ms
 	StepTimeout time.Duration // hard limit for one step to settle; default 5s
+	// RunTimeout bounds the whole run: every workload statement is sent
+	// with a context that expires this long after Start. It is the limit for
+	// a statement waiting for a lock across several steps; default 2 minutes.
+	RunTimeout time.Duration
+	// TracePath, when set, makes Run write the schedule's JSON trace there,
+	// also when the run ends in an error.
+	TracePath string
 	// RealLockTimeout applies the fixture's lock_timeout as a real setting
 	// instead of offering the migration.timeout step. Only the test that
 	// compares the two ways uses it.
@@ -53,6 +60,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.StepTimeout == 0 {
 		o.StepTimeout = 5 * time.Second
+	}
+	if o.RunTimeout == 0 {
+		o.RunTimeout = 2 * time.Minute
 	}
 	return o
 }
@@ -92,8 +102,8 @@ func Start(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload
 		return nil, err
 	}
 	// The session goroutines outlive any one call, so they get their own
-	// context, cancelled only by Close.
-	loopCtx, cancel := context.WithCancel(context.Background())
+	// context: it expires after RunTimeout, and Close cancels it.
+	loopCtx, cancel := context.WithTimeout(context.Background(), opts.RunTimeout)
 	e := &Executor{
 		srv: srv, tpl: tpl, plan: plan, opts: opts, db: db, cancel: cancel,
 		byName: map[string]*session{}, byPID: map[uint32]*session{},
@@ -136,6 +146,8 @@ func (e *Executor) connect(ctx context.Context, sp workload.SessionPlan) (*sessi
 			settings["lock_timeout"] = e.plan.LockTimeout
 		}
 	}
+	ctx, cancel := pg.Bounded(ctx)
+	defer cancel()
 	keys := make([]string, 0, len(settings))
 	for k := range settings {
 		keys = append(keys, k)
@@ -490,12 +502,14 @@ func (e *Executor) Close(ctx context.Context) error {
 		close(s.reqs)
 	}
 	e.cancel()
+	ctx, cancel := pg.Bounded(ctx)
+	defer cancel()
 	for _, s := range e.order {
 		<-s.exited
-		s.conn.Close(ctx)
+		_ = s.conn.Close(ctx) // the database is gone; a close error changes nothing
 	}
 	if e.monitor != nil {
-		e.monitor.Close(ctx)
+		_ = e.monitor.Close(ctx)
 	}
 	return err
 }
