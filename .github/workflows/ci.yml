@@ -1,0 +1,33 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      # Same image and credentials as docker-compose.yml, so the tests'
+      # default connection string works unchanged.
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: interlock
+          POSTGRES_PASSWORD: interlock
+          POSTGRES_DB: interlock
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U interlock -d interlock"
+          --health-interval 1s
+          --health-timeout 3s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
