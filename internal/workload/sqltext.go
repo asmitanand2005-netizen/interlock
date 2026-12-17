@@ -144,24 +144,75 @@ func checkSingle(where, sql string) error {
 // keyword returns the first word of a statement in upper case, ignoring
 // comments.
 func keyword(sql string) string {
-	code, _ := scanSQL(sql)
-	f := strings.FieldsFunc(code, func(r rune) bool {
-		return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == ';' || r == '('
-	})
-	if len(f) == 0 {
-		return ""
+	if w := words(sql); len(w) > 0 {
+		return w[0]
 	}
-	return strings.ToUpper(f[0])
+	return ""
 }
 
-var concurrentlyRE = regexp.MustCompile(`(?i)\bCONCURRENTLY\b`)
-
-// IsConcurrently reports whether a statement uses CONCURRENTLY, which
-// PostgreSQL refuses to run inside a transaction block. Comments and string
-// literals are ignored.
-func IsConcurrently(sql string) bool {
+// words returns a statement's words in upper case, comments removed and
+// literal contents replaced, split at spaces, semicolons and parentheses.
+func words(sql string) []string {
 	code, _ := scanSQL(sql)
-	return concurrentlyRE.MatchString(code)
+	return strings.FieldsFunc(strings.ToUpper(code), func(r rune) bool {
+		return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == ';' || r == '('
+	})
+}
+
+// What a statement does to a session's transaction.
+type txnEffect int
+
+const (
+	txnNone      txnEffect = iota // not transaction control
+	txnBegin                      // BEGIN or START TRANSACTION
+	txnEnd                        // COMMIT or ROLLBACK: the transaction is over
+	txnChain                      // COMMIT or ROLLBACK AND CHAIN: ends it and opens the next at once
+	txnSavepoint                  // SAVEPOINT, RELEASE, ROLLBACK TO: stays inside the transaction
+)
+
+// transactionEffect reads the transaction control statements PostgreSQL
+// accepts: BEGIN / START TRANSACTION; COMMIT, END, ROLLBACK and ABORT, each
+// with optional WORK or TRANSACTION and AND [NO] CHAIN; SAVEPOINT; RELEASE
+// [SAVEPOINT]; and ROLLBACK [WORK | TRANSACTION] TO [SAVEPOINT], which undoes
+// work back to a savepoint but leaves the transaction open.
+func transactionEffect(sql string) txnEffect {
+	w := words(sql)
+	if len(w) == 0 {
+		return txnNone
+	}
+	switch w[0] {
+	case "BEGIN", "START":
+		return txnBegin
+	case "SAVEPOINT", "RELEASE":
+		return txnSavepoint
+	case "COMMIT", "END", "ROLLBACK", "ABORT":
+		rest := w[1:]
+		if len(rest) > 0 && (rest[0] == "WORK" || rest[0] == "TRANSACTION") {
+			rest = rest[1:]
+		}
+		if len(rest) > 0 && rest[0] == "TO" && w[0] == "ROLLBACK" {
+			return txnSavepoint
+		}
+		if len(rest) >= 2 && rest[0] == "AND" && rest[1] == "CHAIN" {
+			return txnChain
+		}
+		return txnEnd
+	}
+	return txnNone
+}
+
+// noTransactionRE matches the statements PostgreSQL refuses to run inside a
+// transaction block because of CONCURRENTLY. Not every CONCURRENTLY is one:
+// REFRESH MATERIALIZED VIEW CONCURRENTLY runs inside a transaction and keeps
+// its EXCLUSIVE lock until COMMIT.
+var noTransactionRE = regexp.MustCompile(`^(CREATE (UNIQUE )?INDEX CONCURRENTLY\b|DROP INDEX CONCURRENTLY\b|REINDEX\b.*\bCONCURRENTLY\b|ALTER TABLE\b.*\bDETACH PARTITION\b.*\bCONCURRENTLY\b)`)
+
+// NoTransaction reports whether a statement cannot run inside a transaction
+// block: CREATE or DROP INDEX CONCURRENTLY, REINDEX ... CONCURRENTLY and
+// ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY. Comments and string
+// literals are ignored.
+func NoTransaction(sql string) bool {
+	return noTransactionRE.MatchString(Normalize(sql))
 }
 
 // checkAssert accepts one query whose parentheses balance. The executor

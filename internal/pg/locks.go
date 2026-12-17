@@ -78,7 +78,7 @@ func Locks(ctx context.Context, conn *pgx.Conn, pids []uint32) ([]Lock, error) {
 	defer cancel()
 	rows, err := conn.Query(ctx, `
 		SELECT l.pid, l.locktype,
-		       coalesce(CASE WHEN n.nspname = 'public' OR n.nspname LIKE 'pg\_temp\_%' THEN c.relname ELSE n.nspname || '.' || c.relname END, ''),
+		       coalesce(`+relationNameSQL+`, ''),
 		       l.mode, l.granted
 		FROM pg_locks l
 		LEFT JOIN pg_class c ON c.oid = l.relation AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())

@@ -12,7 +12,7 @@ pattern: add-column-access-exclusive
 setup: |
   CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);
 migration:
-  settings: {lock_timeout: 2s, statement_timeout: 0}
+  settings: {lock_timeout: 2s, search_path: public}
   retry: 3
   statements:
     - sql: ALTER TABLE orders ADD COLUMN status text
@@ -68,7 +68,7 @@ func TestCompileExample(t *testing.T) {
 	if _, ok := p.Settings["lock_timeout"]; ok {
 		t.Fatal("lock_timeout must not be applied as a real setting")
 	}
-	if p.Settings["statement_timeout"] != "0" {
+	if p.Settings["search_path"] != "public" {
 		t.Fatalf("Settings = %v", p.Settings)
 	}
 }
@@ -170,6 +170,33 @@ func TestValidateErrors(t *testing.T) {
 		{"garbage lock_timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"lock_timeout": "2 sec"} }, "positive duration"},
 		{"negative retry", func(w *Workload) { w.Migration.Retry = -1 }, "retry"},
 		{"bad setting", func(w *Workload) { w.Migration.Settings = map[string]string{"x; DROP": "1"} }, "not a valid name"},
+		{"statement_timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"statement_timeout": "5s"} }, "statement_timeout is a real timer"},
+		{"zero statement_timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"statement_timeout": "0"} }, "only lock_timeout is supported"},
+		{"idle in transaction timeout", func(w *Workload) {
+			w.Migration.Settings = map[string]string{"idle_in_transaction_session_timeout": "1s"}
+		}, "idle_in_transaction_session_timeout is a real timer"},
+		{"idle session timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"idle_session_timeout": "1s"} }, "real timer"},
+		{"transaction timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"transaction_timeout": "1s"} }, "real timer"},
+		{"custom timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"app.retry_timeout": "1s"} }, "real timer"},
+		{"rollback to savepoint left open", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"BEGIN", "SAVEPOINT s", "ROLLBACK TO s"}}
+		}, "open transaction"},
+		{"savepoint outside a transaction", func(w *Workload) { w.Sessions["app"] = Session{Statements: []string{"SAVEPOINT s"}} }, "need an open transaction"},
+		{"release outside a transaction", func(w *Workload) { w.Sessions["app"] = Session{Statements: []string{"RELEASE s"}} }, "need an open transaction"},
+		{"commit and chain left open", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"BEGIN", "SELECT 1", "COMMIT AND CHAIN"}}
+		}, "open transaction"},
+		{"rollback to in migration", func(w *Workload) { w.Migration.Statements[0].SQL = "ROLLBACK TO SAVEPOINT s" }, "writes BEGIN and COMMIT itself"},
+		{"savepoint in migration", func(w *Workload) { w.Migration.Statements[0].SQL = "SAVEPOINT s" }, "writes BEGIN and COMMIT itself"},
+		{"drop index concurrently long", func(w *Workload) {
+			w.Migration.Statements[0] = MigrationStmt{SQL: "DROP INDEX CONCURRENTLY i", Hold: HoldLong}
+		}, "cannot run inside a transaction"},
+		{"reindex concurrently long", func(w *Workload) {
+			w.Migration.Statements[0] = MigrationStmt{SQL: "REINDEX (VERBOSE) TABLE CONCURRENTLY t", Hold: HoldLong}
+		}, "cannot run inside a transaction"},
+		{"detach concurrently long", func(w *Workload) {
+			w.Migration.Statements[0] = MigrationStmt{SQL: "ALTER TABLE t DETACH PARTITION t1 CONCURRENTLY", Hold: HoldLong}
+		}, "cannot run inside a transaction"},
 		{"bad expect", func(w *Workload) { w.Expect = "maybe" }, "expect"},
 		{"bad finding", func(w *Workload) { w.ExpectFinding = "slow" }, "expect_finding"},
 	}
@@ -185,6 +212,74 @@ func TestValidateErrors(t *testing.T) {
 				t.Fatalf("Validate() = %v, want an error containing %q", err, c.error)
 			}
 		})
+	}
+}
+
+// Savepoints and AND CHAIN are read as PostgreSQL reads them: only a plain
+// COMMIT or ROLLBACK ends the transaction.
+func TestSavepointsStayInTheTransaction(t *testing.T) {
+	valid := [][]string{
+		{"BEGIN", "SAVEPOINT s", "INSERT INTO t VALUES (1)", "ROLLBACK TO SAVEPOINT s", "COMMIT"},
+		{"BEGIN", "SAVEPOINT s", "ROLLBACK TO s", "RELEASE s", "COMMIT"},
+		{"BEGIN", "SAVEPOINT s", "RELEASE SAVEPOINT s", "ROLLBACK"},
+		{"BEGIN", "SAVEPOINT s", "rollback work to s", "end"},
+		{"START TRANSACTION", "SELECT 1", "COMMIT AND CHAIN", "SELECT 2", "COMMIT AND NO CHAIN"},
+		{"BEGIN", "SELECT 1", "ROLLBACK AND CHAIN", "ABORT"},
+	}
+	for _, stmts := range valid {
+		if err := checkTransactions("app", stmts); err != nil {
+			t.Errorf("%q: %v", stmts, err)
+		}
+	}
+	w, err := Parse([]byte(`
+name: savepoint
+sessions:
+  app:
+    statements: [BEGIN, SAVEPOINT s, "INSERT INTO t VALUES (1)", ROLLBACK TO SAVEPOINT s, COMMIT]
+`))
+	if err != nil || len(w.Sessions["app"].Statements) != 5 {
+		t.Fatalf("Parse() = %v", err)
+	}
+}
+
+// REFRESH MATERIALIZED VIEW CONCURRENTLY runs inside a transaction, so it
+// may be held long and may sit in a group.
+func TestRefreshConcurrentlyInATransaction(t *testing.T) {
+	w := &Workload{
+		Name: "x",
+		Migration: Migration{
+			Statements: []MigrationStmt{
+				{SQL: "REFRESH MATERIALIZED VIEW CONCURRENTLY v", Hold: HoldLong},
+				{SQL: "REFRESH MATERIALIZED VIEW CONCURRENTLY v"},
+				{SQL: "ALTER TABLE t ADD COLUMN b int"},
+			},
+			Group: []int{2, 3},
+		},
+		Sessions: map[string]Session{"app": {Statements: []string{"SELECT 1"}}},
+	}
+	if err := w.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNoTransaction(t *testing.T) {
+	cases := map[string]bool{
+		"CREATE INDEX CONCURRENTLY i ON t (a)":                   true,
+		"create unique index concurrently i on t (a)":            true,
+		"DROP INDEX CONCURRENTLY IF EXISTS i":                    true,
+		"REINDEX INDEX CONCURRENTLY i":                           true,
+		"REINDEX (CONCURRENTLY) TABLE t":                         true,
+		"ALTER TABLE p DETACH PARTITION p1 CONCURRENTLY":         true,
+		"ALTER TABLE p DETACH PARTITION p1 FINALIZE":             false,
+		"REFRESH MATERIALIZED VIEW CONCURRENTLY v":               false,
+		"CREATE INDEX i ON t (a) -- CONCURRENTLY":                false,
+		"CREATE INDEX \"CONCURRENTLY\" ON t (a)":                 false,
+		"ALTER TABLE t ADD COLUMN c text DEFAULT 'CONCURRENTLY'": false,
+	}
+	for sql, want := range cases {
+		if got := NoTransaction(sql); got != want {
+			t.Errorf("NoTransaction(%q) = %v, want %v", sql, got, want)
+		}
 	}
 }
 
@@ -212,6 +307,11 @@ func TestGuessHold(t *testing.T) {
 		"CREATE INDEX CONCURRENTLY i ON orders (user_id)":                        HoldBrief,
 		"DROP INDEX i":       HoldBrief,
 		"VACUUM FULL orders": HoldLong,
+		"REFRESH MATERIALIZED VIEW CONCURRENTLY totals": HoldLong,
+		"REFRESH MATERIALIZED VIEW totals":              HoldLong,
+		"DROP INDEX CONCURRENTLY i":                     HoldBrief,
+		"REINDEX TABLE CONCURRENTLY orders":             HoldBrief,
+		"REINDEX TABLE orders":                          HoldLong,
 	}
 	for sql, want := range cases {
 		if got := GuessHold(sql); got != want {
@@ -246,9 +346,9 @@ func TestScanSQL(t *testing.T) {
 	}
 	for _, c := range cases {
 		_, n := scanSQL(c.sql)
-		if k := keyword(c.sql); k != c.keyword || n != c.stmts || IsConcurrently(c.sql) != c.concur {
+		if k := keyword(c.sql); k != c.keyword || n != c.stmts || NoTransaction(c.sql) != c.concur {
 			t.Errorf("%q: keyword %q, %d statements, concurrently %v; want %q, %d, %v",
-				c.sql, k, n, IsConcurrently(c.sql), c.keyword, c.stmts, c.concur)
+				c.sql, k, n, NoTransaction(c.sql), c.keyword, c.stmts, c.concur)
 		}
 	}
 }

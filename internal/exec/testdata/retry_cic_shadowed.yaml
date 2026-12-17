@@ -1,0 +1,27 @@
+# The migration's table is app.orders, and public already has an unrelated
+# index with the same name. PostgreSQL builds the new index in its table's
+# schema, so the existence check must look in app, not wherever the bare
+# index name resolves through the search_path; and the cleanup must drop
+# app's leftover, never public's index. The test runs this with search_path
+# "app, public" and "public, app".
+name: concurrent-index-shadowed
+setup: |
+  CREATE SCHEMA app;
+  CREATE TABLE app.orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);
+  INSERT INTO app.orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+  CREATE TABLE public.audit (id int);
+  CREATE INDEX orders_user_idx ON public.audit (id);
+migration:
+  settings: {lock_timeout: 2s, search_path: "app, public"}
+  retry: 1
+  statements:
+    - sql: CREATE INDEX CONCURRENTLY orders_user_idx ON orders (user_id)
+sessions:
+  writer:
+    statements:
+      - BEGIN
+      - INSERT INTO app.orders (user_id, total) VALUES (1, 10)
+      - COMMIT
+assert:
+  - SELECT indisvalid FROM pg_index WHERE indexrelid = 'app.orders_user_idx'::regclass
+  - SELECT indrelid = 'public.audit'::regclass FROM pg_index WHERE indexrelid = 'public.orders_user_idx'::regclass

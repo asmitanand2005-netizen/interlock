@@ -2,6 +2,7 @@ package pg
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,10 @@ import (
 const testSetup = `
 CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);
 INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+CREATE SCHEMA app;
+CREATE TABLE app.items (id int PRIMARY KEY, name text);
+CREATE SEQUENCE app.tickets;
+CREATE MATERIALIZED VIEW app.totals AS SELECT count(*) AS n FROM app.items WITH NO DATA;
 `
 
 func openTemplate(t testing.TB, setup string) (context.Context, *Server, *Template) {
@@ -76,6 +81,17 @@ func TestFingerprintSeesChanges(t *testing.T) {
 		"CREATE INDEX orders_user_idx ON orders (user_id)",
 		"ALTER TABLE orders ADD CONSTRAINT positive CHECK (total > 0) NOT VALID",
 		"ALTER TABLE orders ALTER COLUMN total TYPE bigint",
+		// Outside public: tables, indexes and their validity, sequences,
+		// materialized views.
+		"INSERT INTO app.items VALUES (1, 'a')",
+		"ALTER TABLE app.items ADD COLUMN price numeric",
+		"CREATE INDEX items_name_idx ON app.items (name)",
+		"UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'app.items_pkey'::regclass",
+		"SELECT nextval('app.tickets')",
+		"SELECT nextval('orders_id_seq')",
+		"CREATE SCHEMA empty",
+		"REFRESH MATERIALIZED VIEW app.totals",
+		"CREATE TABLE app.t2 (x int)",
 	}
 	for _, change := range changes {
 		name, err := tpl.NewRun(ctx, WALLog)
@@ -102,6 +118,124 @@ func TestFingerprintSeesChanges(t *testing.T) {
 		}
 		conn.Close(ctx)
 		mustClose(t, tpl.DropRun(ctx, name))
+	}
+}
+
+// The fingerprint names an INVALID index in any schema; the exec tests
+// rely on that to prove a cleanup left nothing behind.
+func TestFingerprintShowsInvalidIndexOutsidePublic(t *testing.T) {
+	ctx, s, tpl := openTemplate(t, testSetup)
+	name, err := tpl.NewRun(ctx, WALLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { mustClose(t, tpl.DropRun(ctx, name)) }()
+	conn, err := s.Connect(ctx, name, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	if _, err := conn.Exec(ctx, "UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'app.items_pkey'::regclass"); err != nil {
+		t.Fatal(err)
+	}
+	fp, err := Fingerprint(ctx, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(fp, "items_pkey ON app.items USING btree (id) INVALID") {
+		t.Fatalf("no INVALID index in:\n%s", fp)
+	}
+}
+
+// When a call's deadline expires mid-query, pgx closes the connection. The
+// admin connection is shared, so the next call reconnects instead of
+// failing every later run.
+func TestAdminReconnects(t *testing.T) {
+	ctx, s, _ := openTemplate(t, testSetup)
+	short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	if err := s.adminExec(short, "SELECT pg_sleep(2)"); err == nil {
+		t.Fatal("the sleep should hit its deadline")
+	}
+	if !s.admin.IsClosed() {
+		t.Fatal("the test needs pgx to have closed the admin connection")
+	}
+	tpl, err := s.NewTemplate(ctx, "CREATE TABLE t (id int)")
+	if err != nil {
+		t.Fatalf("after the deadline: %v", err)
+	}
+	mustClose(t, tpl.Drop(ctx))
+}
+
+// A run database still there when its template is dropped is a leak: Drop
+// removes it and says so.
+func TestTemplateDropReportsLeakedRuns(t *testing.T) {
+	ctx, s, _ := openTemplate(t, testSetup)
+	tpl, err := s.NewTemplate(ctx, "CREATE TABLE t (id int)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := tpl.NewRun(ctx, FileCopy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tpl.Drop(ctx); err == nil || !strings.Contains(err.Error(), run) {
+		t.Fatalf("Drop() = %v, want an error naming %s", err, run)
+	}
+	left, err := s.databases(ctx, tpl.Name)
+	if err != nil || len(left) != 0 {
+		t.Fatalf("left behind: %v (%v)", left, err)
+	}
+}
+
+// DropLeftovers never runs while a Server is open anywhere, since that
+// server's databases may be in use.
+func TestDropLeftoversWaitsForOpenServers(t *testing.T) {
+	ctx, s, tpl := openTemplate(t, testSetup)
+	_, ran, err := DropLeftovers(ctx, DSN())
+	if err != nil || ran {
+		t.Fatalf("DropLeftovers ran beside an open server: ran %v, err %v", ran, err)
+	}
+	if left, err := s.databases(ctx, tpl.Name); err != nil || len(left) != 1 {
+		t.Fatalf("template gone: %v (%v)", left, err)
+	}
+}
+
+// With no Server open, DropLeftovers drops every Interlock database. Other
+// test packages run in parallel and hold servers, so this only runs when it
+// can take the lock; run it alone with -run DropLeftovers to be sure.
+func TestDropLeftoversDropsDeadRuns(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	s, err := Open(ctx, DSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl, err := s.NewTemplate(ctx, "CREATE TABLE t (id int)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := tpl.NewRun(ctx, FileCopy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustClose(t, s.Close(ctx)) // the process "dies": nothing is dropped
+	dropped, ran, err := DropLeftovers(ctx, DSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ran {
+		// Clean up through a new server so the next run starts clean.
+		s2, err := Open(ctx, DSN())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { mustClose(t, s2.Close(ctx)) }()
+		_ = (&Template{s: s2, Name: tpl.Name}).Drop(ctx)
+		t.Skip("another test process holds a server open")
+	}
+	if !slices.Contains(dropped, tpl.Name) || !slices.Contains(dropped, run) {
+		t.Fatalf("dropped %v, want %s and %s", dropped, tpl.Name, run)
 	}
 }
 

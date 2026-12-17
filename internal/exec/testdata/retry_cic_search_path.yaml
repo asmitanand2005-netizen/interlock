@@ -1,6 +1,7 @@
 # The migration runs with search_path app, and its index already exists
-# there. The existence check must resolve the bare name the way the
-# migration does, so the retry keeps the index.
+# there. The existence check must resolve the table the way the migration
+# does, so the retry keeps the index. The asserts run with the migration's
+# search_path too, so the bare name in the second one resolves.
 name: concurrent-index-search-path
 setup: |
   CREATE SCHEMA app;
@@ -19,3 +20,5 @@ sessions:
       - COMMIT
 assert:
   - SELECT pg_get_indexdef('app.orders_user_idx'::regclass) LIKE '%(total)'
+  # A bare name: it resolves only through the migration's search_path.
+  - SELECT pg_get_indexdef('orders_user_idx'::regclass) LIKE '%(total)'

@@ -124,6 +124,10 @@ func TestEventGoldens(t *testing.T) {
 			Blocker: party("migration", "migration.1", "orders", oracle.AccessExclusive, true),
 			Holders: []oracle.Party{*party("a", "a.2", "customers", oracle.AccessExclusive, true)},
 		}},
+		{"brief_held_running", unbounded, oracle.Event{
+			Kind: oracle.BriefHeldLock, Victim: writer, Hold: workload.HoldBrief, StepID: "writer.1",
+			Blocker: party("migration", "migration.1", "orders", oracle.AccessExclusive, true),
+		}},
 		{"deadlock", unbounded, oracle.Event{
 			Kind: oracle.Deadlock, Cycle: []string{"a", "migration"}, StepID: "a.3",
 			Waits: []oracle.Party{
@@ -167,6 +171,7 @@ func TestReportGolden(t *testing.T) {
 			{Step: "migration.1", Timeout: true},
 		},
 		Incomplete: []string{"migration.1"},
+		NotRun:     []string{"migration.2", "migration.3"},
 	}
 	golden(t, "report_incomplete", Text(plan, rep))
 }

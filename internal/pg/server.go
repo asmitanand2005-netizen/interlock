@@ -23,11 +23,18 @@ func DSN() string {
 }
 
 // Server is an admin connection to the maintenance database. It creates and
-// drops the template and run databases.
+// drops the template and run databases. A Server is used by one goroutine
+// at a time.
 type Server struct {
 	cfg   *pgx.ConnConfig
 	admin *pgx.Conn
 }
+
+// inUseLock is the advisory lock key that marks an open Server. Every
+// Server holds it shared on its admin connection; DropLeftovers takes it
+// exclusively, so it only runs when no Server is open anywhere. PostgreSQL
+// releases it when the connection ends, so a killed process leaves nothing.
+const inUseLock int64 = 0x696e746c6b // "intlk"
 
 // Open connects to the server named by dsn.
 func Open(ctx context.Context, dsn string) (*Server, error) {
@@ -35,13 +42,41 @@ func Open(ctx context.Context, dsn string) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	cctx, cancel := Bounded(ctx)
-	defer cancel()
-	admin, err := pgx.ConnectConfig(cctx, cfg)
-	if err != nil {
-		return nil, fmt.Errorf("connect %s: %w (is the database up? run `make up`)", cfg.Database, err)
+	s := &Server{cfg: cfg}
+	if s.admin, err = s.connectAdmin(ctx); err != nil {
+		return nil, err
 	}
-	return &Server{cfg: cfg, admin: admin}, nil
+	return s, nil
+}
+
+func (s *Server) connectAdmin(ctx context.Context) (*pgx.Conn, error) {
+	ctx, cancel := Bounded(ctx)
+	defer cancel()
+	admin, err := pgx.ConnectConfig(ctx, s.cfg)
+	if err != nil {
+		return nil, fmt.Errorf("connect %s: %w (is the database up? run `make up`)", s.cfg.Database, err)
+	}
+	if _, err := admin.Exec(ctx, "SELECT pg_advisory_lock_shared($1)", inUseLock); err != nil {
+		_ = admin.Close(ctx)
+		return nil, fmt.Errorf("mark the server in use: %w", err)
+	}
+	return admin, nil
+}
+
+// conn returns the admin connection, reconnecting once if it was closed.
+// pgx closes a connection when a call's deadline expires mid-query, and the
+// admin connection is shared by every later run, so without this one slow
+// CREATE DATABASE would fail every run after it.
+func (s *Server) conn(ctx context.Context) (*pgx.Conn, error) {
+	if !s.admin.IsClosed() {
+		return s.admin, nil
+	}
+	admin, err := s.connectAdmin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("reconnect: %w", err)
+	}
+	s.admin = admin
+	return admin, nil
 }
 
 // Close closes the admin connection.
@@ -91,7 +126,7 @@ type Template struct {
 // The name gets a random suffix so that two test packages (which go test runs
 // in parallel) never fight over one template.
 func (s *Server) NewTemplate(ctx context.Context, setup string) (*Template, error) {
-	name := "interlock_tpl_" + randomSuffix()
+	name := LeftoverPrefix + randomSuffix()
 	if err := s.adminExec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 		return nil, fmt.Errorf("create template: %w", err)
 	}
@@ -143,13 +178,89 @@ func (t *Template) DropRun(ctx context.Context, name string) error {
 func (s *Server) adminExec(ctx context.Context, sql string) error {
 	ctx, cancel := context.WithTimeout(ctx, DatabaseTimeout)
 	defer cancel()
-	_, err := s.admin.Exec(ctx, sql)
+	admin, err := s.conn(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = admin.Exec(ctx, sql)
 	return err
 }
 
-// Drop drops the template itself.
+// databases lists the databases whose names start with prefix, longest
+// first, so a template's run copies come before the template.
+func (s *Server) databases(ctx context.Context, prefix string) ([]string, error) {
+	ctx, cancel := Bounded(ctx)
+	defer cancel()
+	admin, err := s.conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := admin.Query(ctx,
+		`SELECT datname FROM pg_database WHERE starts_with(datname, $1) ORDER BY length(datname) DESC, datname`, prefix)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// Drop drops the template. Every run database should already be gone (each
+// Executor drops its own in Close); any that is left is a leak, so Drop
+// drops it too and reports it as an error.
 func (t *Template) Drop(ctx context.Context) error {
-	return t.DropRun(ctx, t.Name)
+	runs, err := t.s.databases(ctx, t.Name+"_run_")
+	if err != nil {
+		return fmt.Errorf("list run databases: %w", err)
+	}
+	for _, r := range runs {
+		if err := t.DropRun(ctx, r); err != nil {
+			return err
+		}
+	}
+	if err := t.DropRun(ctx, t.Name); err != nil {
+		return err
+	}
+	if len(runs) > 0 {
+		return fmt.Errorf("run databases outlived their run: %v", runs)
+	}
+	return nil
+}
+
+// LeftoverPrefix starts the name of every database Interlock creates.
+const LeftoverPrefix = "interlock_tpl_"
+
+// DropLeftovers drops every Interlock database (templates and their run
+// copies) left behind by a process that died before its cleanup. It runs
+// only when no Server is open anywhere: it takes the in-use advisory lock
+// exclusively without waiting, and if any Server holds it shared, it drops
+// nothing and reports ran = false. Test packages call it before their tests.
+func DropLeftovers(ctx context.Context, dsn string) (dropped []string, ran bool, err error) {
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		return nil, false, err
+	}
+	s := &Server{cfg: cfg}
+	cctx, cancel := Bounded(ctx)
+	defer cancel()
+	if s.admin, err = pgx.ConnectConfig(cctx, cfg); err != nil {
+		return nil, false, fmt.Errorf("connect %s: %w (is the database up? run `make up`)", cfg.Database, err)
+	}
+	// Closing the connection also releases the lock.
+	defer func() { _ = s.admin.Close(context.WithoutCancel(ctx)) }()
+	if err := s.admin.QueryRow(cctx, "SELECT pg_try_advisory_lock($1)", inUseLock).Scan(&ran); err != nil || !ran {
+		return nil, false, err
+	}
+	names, err := s.databases(ctx, LeftoverPrefix)
+	if err != nil {
+		return nil, true, err
+	}
+	t := &Template{s: s}
+	for _, n := range names {
+		if err := t.DropRun(ctx, n); err != nil {
+			return dropped, true, fmt.Errorf("drop %s: %w", n, err)
+		}
+		dropped = append(dropped, n)
+	}
+	return dropped, true, nil
 }
 
 // TimeReset measures one reset: create a run database from the template and

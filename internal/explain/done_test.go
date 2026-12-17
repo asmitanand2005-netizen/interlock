@@ -35,7 +35,7 @@ func run(t *testing.T, name string, schedule []string) (*workload.Plan, oracle.R
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = tpl.Drop(context.Background()) }()
+	defer func() { cleanup(t, tpl.Drop(context.Background())) }()
 	tr, err := exec.Run(ctx, srv, tpl, plan, schedule, exec.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -90,6 +90,11 @@ func TestPattern1SafeWithoutTimeout(t *testing.T) {
 // testdata, by relative path).
 func open(t *testing.T, path string) (context.Context, *workload.Plan, *exec.Executor) {
 	t.Helper()
+	return openWith(t, path, exec.Options{})
+}
+
+func openWith(t *testing.T, path string, opts exec.Options) (context.Context, *workload.Plan, *exec.Executor) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
 	w, err := workload.Load(path)
@@ -109,13 +114,22 @@ func open(t *testing.T, path string) (context.Context, *workload.Plan, *exec.Exe
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = tpl.Drop(context.Background()) })
-	e, err := exec.Start(ctx, srv, tpl, plan, exec.Options{})
+	t.Cleanup(func() { cleanup(t, tpl.Drop(context.Background())) })
+	e, err := exec.Start(ctx, srv, tpl, plan, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = e.Close(context.Background()) })
+	t.Cleanup(func() { cleanup(t, e.Close(context.Background())) })
 	return ctx, plan, e
+}
+
+// cleanup fails the test when closing or dropping fails: a run database
+// that survives its run is a leak (Template.Drop reports one).
+func cleanup(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Errorf("cleanup: %v", err)
+	}
 }
 
 // steps runs a schedule prefix and returns it as a trace for the oracle.
@@ -152,6 +166,30 @@ func TestMigrationDeadlockChain(t *testing.T) {
 		}
 		golden(t, "migration_deadlock", Event(plan, dl[0]))
 	}
+}
+
+// The same deadlock with polls 300ms apart, far longer than PostgreSQL's
+// 50ms deadlock check, so the cycle is often broken before any poll sees
+// it. To force that path every time, the polled cycle is then removed from
+// the trace: the victim's error alone (its DETAIL names the cycle and the
+// waits) must give the same finding and the same chain.
+func TestMigrationDeadlockUnseenByPoll(t *testing.T) {
+	unseen := 0
+	for i := 0; i < 3; i++ {
+		ctx, plan, e := openWith(t, filepath.Join("testdata", "migration_deadlock.yaml"), exec.Options{Poll: 300 * time.Millisecond})
+		tr := steps(t, ctx, e, "a.1", "a.2", "migration.group.begin", "migration.1", "migration.2", "a.3")
+		if tr.Steps[5].Cycle == nil {
+			unseen++
+		}
+		tr.Steps[5].Cycle, tr.Steps[5].CycleLocks = nil, nil
+		rep := oracle.Analyze(plan, tr)
+		f := rep.Findings()
+		if len(f) != 1 || f[0].Kind != oracle.Deadlock || len(f[0].Waits) != 2 {
+			t.Fatalf("run %d: events = %+v\n%s", i, rep.Events, tr)
+		}
+		golden(t, "migration_deadlock", Event(plan, f[0]))
+	}
+	t.Logf("%d of 3 runs had no polled cycle before it was removed", unseen)
 }
 
 // M1's held-lock fixture through the oracle: the CREATE INDEX holds SHARE

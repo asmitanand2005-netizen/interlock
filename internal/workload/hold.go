@@ -15,12 +15,14 @@ import (
 func GuessHold(sql string) string {
 	s := Normalize(sql)
 	switch {
-	case concurrentlyRE.MatchString(s):
+	case noTransactionRE.MatchString(s):
 		return HoldBrief // runs as one plain step outside any transaction
 	case strings.HasPrefix(s, "CREATE INDEX"), strings.HasPrefix(s, "CREATE UNIQUE INDEX"):
 		return HoldLong // builds the index while holding SHARE
 	case strings.HasPrefix(s, "VACUUM FULL"), strings.HasPrefix(s, "CLUSTER"),
 		strings.HasPrefix(s, "REFRESH MATERIALIZED VIEW"), strings.HasPrefix(s, "REINDEX"):
+		// REFRESH ... CONCURRENTLY included: it runs the view's query under
+		// EXCLUSIVE and keeps that lock until COMMIT.
 		return HoldLong
 	case !strings.HasPrefix(s, "ALTER TABLE"):
 		return HoldBrief

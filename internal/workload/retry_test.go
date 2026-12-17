@@ -1,6 +1,9 @@
 package workload
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestCleanupStep(t *testing.T) {
 	cases := []struct {
@@ -18,7 +21,7 @@ func TestCleanupStep(t *testing.T) {
 		{"DROP INDEX CONCURRENTLY i", ""},
 	}
 	for _, c := range cases {
-		got, ok := CleanupStep(Step{ID: "migration.1", SQL: c.sql, Unit: 3})
+		got, ok := CleanupStep(Step{ID: "migration.1", SQL: c.sql, Unit: 3}, "")
 		if c.want == "" {
 			if ok {
 				t.Errorf("%q: unexpected cleanup %q", c.sql, got.SQL)
@@ -27,6 +30,36 @@ func TestCleanupStep(t *testing.T) {
 		}
 		if !ok || got.SQL != c.want || got.ID != "migration.1.cleanup" || got.Unit != 3 || got.Kind != KindSingle {
 			t.Errorf("%q: got %+v, want %q", c.sql, got, c.want)
+		}
+	}
+}
+
+// With the schema the executor resolved, the cleanup names the index there,
+// quoted, whatever the statement wrote.
+func TestCleanupStepInResolvedSchema(t *testing.T) {
+	got, ok := CleanupStep(Step{ID: "migration.1", SQL: `CREATE INDEX CONCURRENTLY Orders_Idx ON orders (id)`}, "app")
+	if want := `DROP INDEX CONCURRENTLY IF EXISTS "app"."orders_idx"`; !ok || got.SQL != want {
+		t.Fatalf("got %q, want %q", got.SQL, want)
+	}
+}
+
+func TestConcurrentIndexTarget(t *testing.T) {
+	long := strings.Repeat("x", 70)
+	cases := []struct {
+		sql   string
+		table string
+		index string
+	}{
+		{"CREATE INDEX CONCURRENTLY Orders_Idx ON Orders (id)", "Orders", "orders_idx"},
+		{`CREATE INDEX CONCURRENTLY "Odd ""Q""" ON app."T" (id)`, `app."T"`, `Odd "Q"`},
+		{"CREATE INDEX CONCURRENTLY ÍNDICE ON orders (id)", "orders", "Índice"},
+		{"CREATE INDEX CONCURRENTLY " + long + " ON orders (id)", "orders", long[:63]},
+		{"CREATE INDEX CONCURRENTLY a" + strings.Repeat("é", 40) + " ON orders (id)", "orders", "a" + strings.Repeat("é", 31)},
+	}
+	for _, c := range cases {
+		got, ok := ConcurrentIndex(c.sql)
+		if !ok || got.Table != c.table || got.Index != c.index {
+			t.Errorf("%q: got %+v, want table %q index %q", c.sql, got, c.table, c.index)
 		}
 	}
 }

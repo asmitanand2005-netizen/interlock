@@ -1,0 +1,21 @@
+# REFRESH MATERIALIZED VIEW CONCURRENTLY runs inside a transaction (unlike
+# CREATE INDEX CONCURRENTLY) and keeps EXCLUSIVE on the view until COMMIT:
+# a plain read goes through, a second refresh (a scheduled job, say) waits
+# for the COMMIT. (LOCK TABLE refuses a materialized view.)
+name: refresh-concurrently-held
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+  CREATE MATERIALIZED VIEW totals AS SELECT user_id, sum(total) AS s FROM orders GROUP BY user_id;
+  CREATE UNIQUE INDEX totals_user ON totals (user_id);
+migration:
+  statements:
+    - sql: REFRESH MATERIALIZED VIEW CONCURRENTLY totals
+      hold: long
+sessions:
+  job:
+    statements:
+      - REFRESH MATERIALIZED VIEW CONCURRENTLY totals
+  reader:
+    statements:
+      - SELECT count(*) FROM totals

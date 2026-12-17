@@ -244,25 +244,28 @@ func TestTimeoutStepIsOfferedOnlyWhenItApplies(t *testing.T) {
 }
 
 // A timeout inside a hold: long transaction rolls the transaction back and
-// skips its COMMIT step; the migration then goes on with its next statement.
+// skips its COMMIT step. With no retry left the migration stops there, as a
+// migration tool stops at its first error: its next statement never runs.
 func TestTimeoutInLongHoldRollsBack(t *testing.T) {
 	ctx, srv, tpl, plan := fixture(t, "long_timeout")
 	trace, err := Run(ctx, srv, tpl, plan, []string{
-		"report.1", "report.2", "migration.1.begin", "migration.1", workload.TimeoutStep,
-		"report.3", "migration.2",
+		"report.1", "report.2", "migration.1.begin", "migration.1", workload.TimeoutStep, "report.3",
 	}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f, _ := trace.Steps[4].Finish("migration.1")
-	if !f.Timeout || !reflect.DeepEqual(f.Skipped, []string{"migration.1.commit"}) {
-		t.Fatalf("migration.1 = %+v, want a timeout that skips migration.1.commit", f)
+	if !f.Timeout || !reflect.DeepEqual(f.Skipped, []string{"migration.1.commit"}) || !reflect.DeepEqual(f.NotRun, []string{"migration.2"}) {
+		t.Fatalf("migration.1 = %+v, want a timeout that skips migration.1.commit and stops before migration.2", f)
 	}
 	if st := trace.Steps[4].Snapshot.Session("migration"); st.Tx != "idle" {
 		t.Fatalf("migration after timeout = %+v, want idle (rolled back)", st)
 	}
-	if !strings.Contains(trace.Fingerprint, "column total numeric") || !strings.Contains(trace.Fingerprint, "column note text") {
-		t.Fatalf("want total unchanged and note added:\n%s", trace.Fingerprint)
+	if !reflect.DeepEqual(trace.MigrationIncomplete, []string{"migration.1"}) || !reflect.DeepEqual(trace.MigrationNotRun, []string{"migration.2"}) {
+		t.Fatalf("incomplete %v, not run %v", trace.MigrationIncomplete, trace.MigrationNotRun)
+	}
+	if !strings.Contains(trace.Fingerprint, "column total numeric") || strings.Contains(trace.Fingerprint, "column note text") {
+		t.Fatalf("want total unchanged and no note column:\n%s", trace.Fingerprint)
 	}
 }
 
@@ -311,6 +314,14 @@ func TestDeadlockIsResolvedWithinTheStep(t *testing.T) {
 				t.Fatalf("run %d: %s did not return in the closing step", i, id)
 			}
 			if f.Deadlock {
+				// The error's DETAIL names the same cycle the poll saw.
+				waits := []Lock{
+					{Session: "a", LockType: "relation", Relation: "t2", Mode: "AccessExclusiveLock"},
+					{Session: "b", LockType: "relation", Relation: "t1", Mode: "AccessExclusiveLock"},
+				}
+				if !reflect.DeepEqual(f.Cycle, closing.Cycle) || !reflect.DeepEqual(f.Waits, waits) {
+					t.Fatalf("run %d: DETAIL cycle %v waits %+v, polled cycle %v", i, f.Cycle, f.Waits, closing.Cycle)
+				}
 				victims++
 			} else if f.Outcome == Done {
 				done++

@@ -156,14 +156,16 @@ func why(plan *workload.Plan, e oracle.Event) []string {
 		case e.Kind == oracle.HeldLock:
 			return []string{fmt.Sprintf("The migration took %s on %s and now waits for another lock with no lock_timeout, so it keeps %s locked until then.",
 				mode, e.Blocker.Relation, e.Blocker.Relation)}
+		case plan.LockTimeout != "":
+			return []string{fmt.Sprintf("A brief statement's own lock, kept while the statement waits for its next lock; lock_timeout %s bounds that wait, so the lock is released within it.", plan.LockTimeout)}
 		default:
-			return []string{fmt.Sprintf("A brief statement's own lock; lock_timeout %s bounds how long it can be held while the statement waits.", plan.LockTimeout)}
+			return []string{"A brief statement's own lock, kept only while the statement runs; it waits for no other lock, so nothing holds the lock longer."}
 		}
 	case oracle.Deadlock, oracle.AppDeadlock:
 		out := []string{"PostgreSQL aborted one of them with 40P01; which one depends on timing, so only the cycle is compared."}
 		switch {
 		case len(e.Cycle) == 0:
-			out = append(out, "The cycle formed and was broken between two polls, so who waited for what was not observed.")
+			out = append(out, "The cycle was broken before a poll saw it and the error did not name its processes, so who waited for what is unknown.")
 		case len(e.Waits) == 0:
 			out = append(out, "The cycle's waits are not relation locks (row locks, say), so they are not shown.")
 		}
@@ -248,7 +250,7 @@ func stepSQL(steps map[string]workload.Step, id string) string {
 		if !found {
 			return ""
 		}
-		if st, ok = workload.CleanupStep(steps[base]); !ok {
+		if st, ok = workload.CleanupStep(steps[base], ""); !ok {
 			return ""
 		}
 	}

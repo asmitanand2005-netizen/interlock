@@ -211,6 +211,72 @@ func TestConcurrentIndexRetryInSchema(t *testing.T) {
 	}
 }
 
+// The check above can fail: without the retry, the cancelled build's
+// INVALID index in app shows in the fingerprint.
+func TestFingerprintShowsLeftoverIndexInSchema(t *testing.T) {
+	ctx, srv, tpl, plan := fixture(t, "retry_cic_schema")
+	plan.Workload.Migration.Retry = 0
+	trace, err := Run(ctx, srv, tpl, plan, []string{
+		"writer.1", "writer.2", "migration.1", workload.TimeoutStep, "writer.3",
+	}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(trace.Fingerprint, "orders_user_idx ON app.orders USING btree (user_id) INVALID") {
+		t.Fatalf("want the leftover INVALID index:\n%s", trace.Fingerprint)
+	}
+}
+
+// The index name also exists in public, on another table. Whichever order
+// the search_path lists the schemas in, the check looks in app (the table's
+// schema), so the leftover is cleaned up, the retry succeeds and public's
+// index is untouched.
+func TestConcurrentIndexRetryBesideSameNameInPublic(t *testing.T) {
+	for _, path := range []string{"app, public", "public, app"} {
+		t.Run(path, func(t *testing.T) {
+			ctx, srv, tpl, plan := fixture(t, "retry_cic_shadowed")
+			plan.Settings["search_path"] = path
+			trace, err := Run(ctx, srv, tpl, plan, []string{
+				"writer.1", "writer.2", "migration.1", workload.TimeoutStep, "writer.3",
+				"migration.1.cleanup", "migration.1",
+			}, Options{})
+			if err != nil {
+				t.Fatalf("%v\n%s", err, trace)
+			}
+			if len(trace.MigrationIncomplete) != 0 || len(trace.Asserts) != 2 || !trace.Asserts[0].Passed || !trace.Asserts[1].Passed {
+				t.Fatalf("incomplete = %v, asserts = %+v\n%s", trace.MigrationIncomplete, trace.Asserts, trace)
+			}
+			if strings.Contains(trace.Fingerprint, "INVALID") {
+				t.Fatalf("an invalid index was left behind:\n%s", trace.Fingerprint)
+			}
+		})
+	}
+}
+
+// REFRESH MATERIALIZED VIEW CONCURRENTLY held long keeps EXCLUSIVE on the
+// view until its COMMIT step: a read goes through, a second refresh waits
+// until the COMMIT.
+func TestRefreshConcurrentlyHoldsUntilCommit(t *testing.T) {
+	ctx, srv, tpl, plan := fixture(t, "refresh_concurrently")
+	trace, err := Run(ctx, srv, tpl, plan, []string{
+		"migration.1.begin", "migration.1", "job.1", "reader.1", "migration.1.commit",
+	}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := trace.Steps[2]
+	if held.Outcome != Blocked || !held.Snapshot.HasLock("migration", "totals", "ExclusiveLock", true) ||
+		!reflect.DeepEqual(held.Snapshot.Session("job").BlockedBy, []string{"migration"}) {
+		t.Fatalf("job.1 should wait for the migration's EXCLUSIVE lock:\n%s", held)
+	}
+	if trace.Steps[3].Outcome != Done {
+		t.Fatalf("a read should go through:\n%s", trace.Steps[3])
+	}
+	if f, ok := trace.Steps[4].Finish("job.1"); !ok || f.Outcome != Done {
+		t.Fatalf("job.1 should finish at the COMMIT:\n%s", trace.Steps[4])
+	}
+}
+
 // An index that existed before the attempt is not dropped: no cleanup step,
 // and IF NOT EXISTS keeps the original definition.
 func TestConcurrentIndexRetryKeepsExistingIndex(t *testing.T) {
@@ -292,8 +358,8 @@ func TestConcurrentIndexRetryFollowsSearchPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(asserts) != 1 || !asserts[0].Passed {
-		t.Fatalf("the original index was replaced: %+v", asserts)
+	if len(asserts) != 2 || !asserts[0].Passed || !asserts[1].Passed {
+		t.Fatalf("the original index was replaced, or the bare name did not resolve: %+v", asserts)
 	}
 }
 

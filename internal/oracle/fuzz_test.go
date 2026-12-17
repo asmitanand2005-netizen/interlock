@@ -154,9 +154,15 @@ func FuzzAnalyze(f *testing.F) {
 			bounded = b
 			r := exec.StepResult{Step: snap.Sessions[0].Name + ".1", Snapshot: snap}
 			if k%2 == 1 && len(snap.Sessions) > 1 {
-				r.Cycle = []string{snap.Sessions[0].Name, snap.Sessions[1].Name}
-				r.CycleLocks = snap.Locks
-				r.Finished = []exec.Statement{{Step: snap.Sessions[1].Name + ".1", Outcome: exec.Failed, Deadlock: true}}
+				cycle := []string{snap.Sessions[0].Name, snap.Sessions[1].Name}
+				victim := exec.Statement{Step: snap.Sessions[1].Name + ".1", Outcome: exec.Failed, Deadlock: true}
+				if k%4 == 3 {
+					// No poll saw it; the error's DETAIL names it.
+					victim.Cycle, victim.Waits = cycle, snap.Locks
+				} else {
+					r.Cycle, r.CycleLocks = cycle, snap.Locks
+				}
+				r.Finished = []exec.Statement{victim}
 			}
 			tr.Steps = append(tr.Steps, r)
 		}
@@ -173,6 +179,10 @@ func FuzzAnalyze(f *testing.F) {
 			keys[e.Key()] = true
 			if e.Step < 0 || e.Step >= len(tr.Steps) || tr.Steps[e.Step].Step != e.StepID {
 				t.Fatalf("bad step for %+v", e)
+			}
+			if (e.Kind == Deadlock || e.Kind == AppDeadlock) &&
+				(e.Kind == Deadlock) != slices.Contains(e.Cycle, workload.MigrationSession) {
+				t.Fatalf("deadlock kind %s does not match cycle %v", e.Kind, e.Cycle)
 			}
 		}
 		if !reflect.DeepEqual(Analyze(plan, tr), rep) {

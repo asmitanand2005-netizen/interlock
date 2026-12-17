@@ -100,9 +100,15 @@ type Executor struct {
 	// index already existed before its latest attempt. Only an index the
 	// failed attempt created itself is dropped before the retry.
 	indexExisted map[int]bool
+	// indexSchema records, per unit, the schema a CREATE INDEX CONCURRENTLY
+	// builds its index in (its table's), so the cleanup names that index
+	// exactly.
+	indexSchema map[int]string
 	// incomplete lists migration steps whose transaction failed for good:
-	// a non-timeout error, or a timeout with no retries left.
+	// a non-timeout error, or a timeout with no retries left. The migration
+	// stops there, and notRun lists the steps it then never sent.
 	incomplete []string
+	notRun     []string
 
 	// cycleLocks holds the locks of the sessions in a wait-for cycle, taken
 	// when the cycle was first seen in the current step (before PostgreSQL
@@ -125,7 +131,7 @@ func Start(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload
 	e := &Executor{
 		srv: srv, tpl: tpl, plan: plan, opts: opts, db: db, cancel: cancel,
 		byName: map[string]*session{}, byPID: map[uint32]*session{},
-		units: map[int][]workload.Step{}, attempts: map[int]int{}, indexExisted: map[int]bool{},
+		units: map[int][]workload.Step{}, attempts: map[int]int{}, indexExisted: map[int]bool{}, indexSchema: map[int]string{},
 	}
 	for _, sp := range plan.Sessions {
 		if sp.Name == workload.MigrationSession {
@@ -449,7 +455,8 @@ func (e *Executor) settle(ctx context.Context) ([]Statement, []string, error) {
 // with the same step IDs, so a schedule simply names them again. A failed
 // CREATE INDEX CONCURRENTLY gets a cleanup step first (see
 // workload.CleanupStep). Any other failure, or a timeout with no retries
-// left, means the migration did not complete.
+// left, means the migration did not complete, and it stops there: a real
+// migration tool stops at its first error, so no later statement runs.
 func (e *Executor) handle(ctx context.Context, s *session, err error) (Statement, error) {
 	st := *s.inflight
 	s.inflight, s.blocked = nil, false
@@ -473,6 +480,11 @@ func (e *Executor) handle(ctx context.Context, s *session, err error) (Statement
 	realTimeout := r.Code == codeLockNotAvailable && s == e.mig && e.opts.RealLockTimeout && e.plan.LockTimeout != ""
 	r.Timeout = realTimeout || (r.Code == codeQueryCanceled && cancelled)
 	r.Deadlock = r.Code == codeDeadlock
+	if r.Deadlock {
+		if err := e.readDeadlock(ctx, &r, pgErr.Detail); err != nil {
+			return r, err
+		}
+	}
 
 	if s.name != workload.MigrationSession {
 		return r, nil
@@ -491,7 +503,7 @@ func (e *Executor) handle(ctx context.Context, s *session, err error) (Statement
 		r.Retry = true
 		var again []workload.Step
 		for _, u := range e.units[st.Unit] {
-			if c, ok := workload.CleanupStep(u); ok && !e.indexExisted[u.Unit] {
+			if c, ok := workload.CleanupStep(u, e.indexSchema[u.Unit]); ok && !e.indexExisted[u.Unit] {
 				again = append(again, c)
 			}
 			again = append(again, u)
@@ -500,33 +512,89 @@ func (e *Executor) handle(ctx context.Context, s *session, err error) (Statement
 		return r, nil
 	}
 	e.incomplete = append(e.incomplete, st.ID)
+	for s.hasNext() {
+		r.NotRun = append(r.NotRun, s.steps[s.next].ID)
+		s.next++
+	}
+	e.notRun = append(e.notRun, r.NotRun...)
 	return r, nil
 }
 
-// noteIndex records whether the index a CREATE INDEX CONCURRENTLY step
-// builds exists before the step runs. It asks on the migration's own
-// connection, so an unqualified name resolves through the migration's
-// search_path exactly as the CREATE and the cleanup's DROP will. The session
-// is idle here (no statement in flight), so its goroutine is not using the
-// connection.
+// readDeadlock fills a deadlock victim's Cycle and Waits from the error's
+// DETAIL, naming each process by its session and each relation by name.
+// A process outside the run is named external:<pid>.
+func (e *Executor) readDeadlock(ctx context.Context, r *Statement, detail string) error {
+	waits := pg.ParseDeadlock(detail)
+	name := func(pid uint32) string {
+		if s := e.byPID[pid]; s != nil {
+			return s.name
+		}
+		return fmt.Sprintf("external:%d", pid)
+	}
+	var oids []uint32
+	for _, w := range waits {
+		if w.LockType == "relation" {
+			oids = append(oids, w.RelOID)
+		}
+	}
+	rels, err := pg.RelationNames(ctx, e.monitor, oids)
+	if err != nil {
+		return fmt.Errorf("%w: name the deadlock's relations: %w", ErrEngine, err)
+	}
+	for _, w := range waits {
+		for _, n := range []string{name(w.PID), name(w.Blocker)} {
+			if !slices.Contains(r.Cycle, n) {
+				r.Cycle = append(r.Cycle, n)
+			}
+		}
+		r.Waits = append(r.Waits, Lock{Session: name(w.PID), LockType: w.LockType, Relation: rels[w.RelOID], Mode: w.Mode})
+	}
+	sort.Strings(r.Cycle)
+	sortLocks(r.Waits)
+	return nil
+}
+
+// noteIndex records, before a CREATE INDEX CONCURRENTLY step runs, which
+// schema its index will live in and whether a relation of that name is
+// already there. PostgreSQL creates the index in its table's schema, so the
+// table is resolved first, on the migration's own connection (through the
+// migration's search_path, exactly as the CREATE resolves it), and the name
+// is then looked up in that schema alone. Looking the bare index name up
+// through the search_path instead could find a same-named index in another
+// schema. The session is idle here (no statement in flight), so its
+// goroutine is not using the connection.
 func (e *Executor) noteIndex(ctx context.Context, st workload.Step) error {
-	name := workload.ConcurrentIndex(st.SQL)
-	if name == "" {
+	t, ok := workload.ConcurrentIndex(st.SQL)
+	if !ok {
 		return nil
 	}
 	qctx, cancel := pg.Bounded(ctx)
 	defer cancel()
+	var schema string
 	var exists bool
-	if err := e.mig.conn.QueryRow(qctx, "SELECT to_regclass($1) IS NOT NULL", name).Scan(&exists); err != nil {
-		return fmt.Errorf("%w: look up index %s: %w", ErrEngine, name, err)
+	err := e.mig.conn.QueryRow(qctx, `
+		SELECT n.nspname, EXISTS (SELECT 1 FROM pg_class i WHERE i.relnamespace = c.relnamespace AND i.relname = $2)
+		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE c.oid = to_regclass($1)`, t.Table, t.Index).Scan(&schema, &exists)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		// The table does not resolve, so the CREATE fails for good and
+		// there is nothing to clean up.
+		schema, exists = "", true
+	case err != nil:
+		return fmt.Errorf("%w: look up the table of index %s: %w", ErrEngine, t.Index, err)
 	}
-	e.indexExisted[st.Unit] = exists
+	e.indexSchema[st.Unit], e.indexExisted[st.Unit] = schema, exists
 	return nil
 }
 
 // MigrationIncomplete lists the migration steps whose transaction failed for
 // good. Empty means every migration transaction that ran committed.
 func (e *Executor) MigrationIncomplete() []string { return slices.Clone(e.incomplete) }
+
+// MigrationNotRun lists the migration steps never sent because the
+// migration stopped at a failure.
+func (e *Executor) MigrationNotRun() []string { return slices.Clone(e.notRun) }
 
 // captureCycleLocks records the locks of the sessions in a cycle.
 func (e *Executor) captureCycleLocks(ctx context.Context, cycle []string) error {
@@ -612,16 +680,15 @@ func (e *Executor) snapshot(ctx context.Context) (Snapshot, error) {
 }
 
 // CheckAsserts runs each of the workload's assert queries on the run
-// database. A query that fails or returns anything but true does not pass;
-// that is a result about the workload, not an engine error.
+// database, with the migration's settings (its search_path above all), so
+// an assert names objects the way the migration did. A query that fails or
+// returns anything but true does not pass; that is a result about the
+// workload, not an engine error.
 func (e *Executor) CheckAsserts(ctx context.Context) ([]AssertResult, error) {
 	var out []AssertResult
 	for _, a := range e.plan.Workload.Assert {
 		r := AssertResult{SQL: a}
-		var ok *bool
-		actx, cancel := pg.Bounded(ctx)
-		err := e.monitor.QueryRow(actx, "SELECT ("+workload.AssertQuery(a)+")::bool").Scan(&ok)
-		cancel()
+		ok, err := e.assert(ctx, a)
 		var pgErr *pgconn.PgError
 		switch {
 		case errors.As(err, &pgErr):
@@ -634,6 +701,35 @@ func (e *Executor) CheckAsserts(ctx context.Context) ([]AssertResult, error) {
 		out = append(out, r)
 	}
 	return out, nil
+}
+
+// assert runs one assert on the monitor connection inside a transaction
+// that sets the migration's settings with SET LOCAL semantics and is rolled
+// back, so the monitor's own settings never change.
+func (e *Executor) assert(ctx context.Context, sql string) (ok *bool, err error) {
+	actx, cancel := pg.Bounded(ctx)
+	defer cancel()
+	tx, err := e.monitor.Begin(actx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if rerr := tx.Rollback(actx); rerr != nil && err == nil {
+			err = rerr
+		}
+	}()
+	keys := make([]string, 0, len(e.plan.Settings))
+	for k := range e.plan.Settings {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if _, err := tx.Exec(actx, "SELECT set_config($1, $2, true)", k, e.plan.Settings[k]); err != nil {
+			return nil, err
+		}
+	}
+	err = tx.QueryRow(actx, "SELECT ("+workload.AssertQuery(sql)+")::bool").Scan(&ok)
+	return ok, err
 }
 
 // Fingerprint describes the run database's schema and data (see

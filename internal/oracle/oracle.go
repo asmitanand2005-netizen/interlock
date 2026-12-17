@@ -27,8 +27,11 @@ const (
 	// A finding.
 	HeldLock Kind = "held-lock"
 	// BriefHeldLock: a hold: brief statement's own lock blocks the app, and
-	// lock_timeout bounds each lock wait that keeps the statement (and so its
-	// lock) alive. Counted and reported, not a finding.
+	// nothing can keep it held without bound: lock_timeout bounds each lock
+	// wait that keeps the statement (and so its lock) alive, or the
+	// statement is not waiting for anything. Counted and reported, not a
+	// finding. (A brief statement that waits with no lock_timeout keeps its
+	// lock as long as that wait lasts: a HeldLock.)
 	BriefHeldLock Kind = "brief-held-lock"
 	// Deadlock: PostgreSQL aborted a statement with 40P01 and the migration
 	// was part of the cycle. A finding.
@@ -308,8 +311,10 @@ type Report struct {
 	// Timeouts are the migration statements aborted by lock_timeout (real or
 	// played); Retry marks the ones that were queued again.
 	Timeouts []exec.Statement `json:"timeouts,omitempty"`
-	// Incomplete lists migration steps whose transaction failed for good.
+	// Incomplete lists migration steps whose transaction failed for good,
+	// and NotRun the later migration steps the engine then never sent.
 	Incomplete []string `json:"incomplete,omitempty"`
+	NotRun     []string `json:"not_run,omitempty"`
 	// Waiting lists sessions still waiting when the trace ends.
 	Waiting []string            `json:"waiting,omitempty"`
 	Asserts []exec.AssertResult `json:"asserts,omitempty"`
@@ -322,7 +327,7 @@ type Report struct {
 // took each granted relation lock so holders are named by the statement
 // that locked, not just the session's latest one.
 func Analyze(plan *workload.Plan, tr *exec.Trace) Report {
-	rep := Report{Incomplete: tr.MigrationIncomplete, Asserts: tr.Asserts, Error: tr.Error}
+	rep := Report{Incomplete: tr.MigrationIncomplete, NotRun: tr.MigrationNotRun, Asserts: tr.Asserts, Error: tr.Error}
 	bounded := plan.LockTimeout != ""
 	type lockKey struct{ session, relation, mode string }
 	taken := map[lockKey]string{}
@@ -406,30 +411,38 @@ func sessionOf(step string) string {
 }
 
 // deadlock turns a step in which PostgreSQL raised 40P01 into an event. Its
-// signature is the cycle. Who waited for what comes from the cycle's locks,
+// signature is the cycle. The victim's error names the cycle (its DETAIL
+// lists every process in it, see exec.Statement), so the cycle is known
+// even when no settle poll saw it; the polled cycle is the fallback when
+// the DETAIL could not be read (messages not in English, say). Who waited
+// for what comes from the locks the poll captured, else from the DETAIL,
 // with each waiting statement taken from the step that closed the cycle or
-// from the snapshot before it. The executor checks for cycles on every poll,
-// so it sees one unless a poll takes longer than deadlock_timeout (50ms);
-// with no cycle seen, the migration counts as involved only when it is the
-// victim.
+// from the snapshot before it.
 func deadlock(r exec.StepResult, prev exec.Snapshot) (Event, bool) {
-	victim := ""
-	for _, f := range r.Finished {
-		if f.Deadlock {
-			victim = sessionOf(f.Step)
+	var victim *exec.Statement
+	for i := range r.Finished {
+		if r.Finished[i].Deadlock {
+			victim = &r.Finished[i]
 			break
 		}
 	}
-	if victim == "" {
+	if victim == nil {
 		return Event{}, false
 	}
-	e := Event{Kind: AppDeadlock, Cycle: slices.Clone(r.Cycle)}
+	e := Event{Kind: AppDeadlock, Cycle: slices.Clone(victim.Cycle)}
+	if len(e.Cycle) == 0 {
+		e.Cycle = slices.Clone(r.Cycle)
+	}
 	if slices.Contains(e.Cycle, workload.MigrationSession) ||
-		(len(e.Cycle) == 0 && victim == workload.MigrationSession) {
+		(len(e.Cycle) == 0 && sessionOf(victim.Step) == workload.MigrationSession) {
 		e.Kind = Deadlock
 	}
-	for _, l := range r.CycleLocks {
-		if l.Granted || l.LockType != "relation" {
+	locks := r.CycleLocks
+	if len(locks) == 0 {
+		locks = victim.Waits
+	}
+	for _, l := range locks {
+		if l.Granted || l.LockType != "relation" || l.Relation == "" {
 			continue
 		}
 		step := prev.Session(l.Session).Pending
@@ -482,7 +495,11 @@ func (r Report) Failures() []string {
 		out = append(out, "sessions still waiting: "+strings.Join(r.Waiting, ", "))
 	}
 	if len(r.Incomplete) > 0 {
-		out = append(out, "migration did not complete: "+strings.Join(r.Incomplete, ", "))
+		msg := "migration did not complete: " + strings.Join(r.Incomplete, ", ") + " failed"
+		if len(r.NotRun) > 0 {
+			msg += "; not run: " + strings.Join(r.NotRun, ", ")
+		}
+		out = append(out, msg)
 	}
 	for _, a := range r.Asserts {
 		if !a.Passed {
