@@ -42,13 +42,13 @@ Flags:
 // dropped on the way out.
 func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "explore" {
-		fmt.Fprint(stderr, usage)
+		say(stderr, usage)
 		return ExitError
 	}
 	fs := flag.NewFlagSet("explore", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprint(stderr, usage)
+		say(stderr, usage)
 		fs.PrintDefaults()
 	}
 	maxK := fs.Int("k", 2, "largest preemption bound")
@@ -65,9 +65,9 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	code, err := explorePath(ctx, fs.Arg(0), *dsn, *maxK, explore.Options{Budget: *budget, All: *all}, stdout)
 	if err != nil {
 		if ctx.Err() != nil {
-			fmt.Fprintln(stderr, "interlock: interrupted; the run's databases were dropped")
+			sayln(stderr, "interlock: interrupted; the run's databases were dropped")
 		} else {
-			fmt.Fprintf(stderr, "interlock: %v\n", err)
+			sayf(stderr, "interlock: %v\n", err)
 		}
 		return ExitError
 	}
@@ -100,7 +100,7 @@ func explorePath(ctx context.Context, path, dsn string, maxK int, opts explore.O
 	for _, sp := range plan.Sessions {
 		steps += len(sp.Steps)
 	}
-	fmt.Fprintf(out, "workload %s: %d sessions, %d steps\n", w.Name, len(plan.Sessions), steps)
+	sayf(out, "workload %s: %d sessions, %d steps\n", w.Name, len(plan.Sessions), steps)
 	res, err := explore.Explore(ctx, srv, tpl, plan, explore.NewDFS(maxK), opts)
 	if err != nil {
 		return ExitError, err
@@ -122,19 +122,25 @@ func report(out io.Writer, plan *workload.Plan, res *explore.Result, maxK int, o
 		if !b.Complete {
 			state = "not complete"
 		}
-		fmt.Fprintf(out, "k=%d: %d schedules, %s\n", b.K, b.Schedules, state)
+		sayf(out, "k=%d: %d schedules, %s\n", b.K, b.Schedules, state)
 	}
-	fmt.Fprintf(out, "%d schedules run in %v: %d passed, %d gave up safely, %d failed\n",
+	sayf(out, "%d schedules run in %v: %d passed, %d gave up safely, %d failed\n",
 		res.Runs, res.Elapsed.Round(time.Millisecond), res.Passed, res.GaveUp, res.Failed)
 	switch {
 	case res.Failed > 0:
 		f := res.First
-		fmt.Fprintf(out, "FAIL: found at k=%d after %v\n", f.Preemptions, res.FirstFailAt.Round(time.Millisecond))
-		fmt.Fprintf(out, "schedule: %s\n\n", strings.Join(f.Schedule, " "))
-		fmt.Fprint(out, explain.Text(plan, f.Report))
+		sayf(out, "FAIL: found at k=%d after %v\n", f.Preemptions, res.FirstFailAt.Round(time.Millisecond))
+		sayf(out, "schedule: %s\n\n", strings.Join(f.Schedule, " "))
+		say(out, explain.Text(plan, f.Report))
 	case !res.Complete:
-		fmt.Fprintf(out, "INCOMPLETE: the budget of %d schedules ran out before the search at k<=%d finished; no failure in the schedules run\n", opts.Budget, maxK)
+		sayf(out, "INCOMPLETE: the budget of %d schedules ran out before the search at k<=%d finished; no failure in the schedules run\n", opts.Budget, maxK)
 	default:
-		fmt.Fprintf(out, "PASS: no failure in any schedule with at most %d preemptions; search complete (%d schedules)\n", maxK, res.Runs)
+		sayf(out, "PASS: no failure in any schedule with at most %d preemptions; search complete (%d schedules)\n", maxK, res.Runs)
 	}
 }
+
+// Output goes to a terminal or a pipe; if writing it fails there is no one
+// left to tell, so the error is dropped on purpose.
+func say(w io.Writer, a ...any)                 { _, _ = fmt.Fprint(w, a...) }
+func sayln(w io.Writer, a ...any)               { _, _ = fmt.Fprintln(w, a...) }
+func sayf(w io.Writer, format string, a ...any) { _, _ = fmt.Fprintf(w, format, a...) }
