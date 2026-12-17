@@ -1,0 +1,210 @@
+package workload
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+const example = `
+name: add-column-behind-open-read
+pattern: add-column-access-exclusive
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);
+migration:
+  settings: {lock_timeout: 2s, statement_timeout: 0}
+  retry: 3
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+      hold: brief
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+expect: stall
+expect_finding: queue
+`
+
+func TestParseExample(t *testing.T) {
+	w, err := Parse([]byte(example))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Name != "add-column-behind-open-read" || w.Migration.Retry != 3 {
+		t.Fatalf("unexpected workload: %+v", w)
+	}
+	if got := w.SessionNames(); !reflect.DeepEqual(got, []string{"report", "writer"}) {
+		t.Fatalf("SessionNames = %v", got)
+	}
+}
+
+func TestCompileExample(t *testing.T) {
+	w, err := Parse([]byte(example))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Compile(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, s := range p.Sessions {
+		for _, st := range s.Steps {
+			ids = append(ids, st.ID)
+		}
+	}
+	want := []string{"migration.1", "report.1", "report.2", "report.3", "writer.1"}
+	if !reflect.DeepEqual(ids, want) {
+		t.Fatalf("step IDs = %v, want %v", ids, want)
+	}
+	if p.LockTimeout != "2s" {
+		t.Fatalf("LockTimeout = %q", p.LockTimeout)
+	}
+	if _, ok := p.Settings["lock_timeout"]; ok {
+		t.Fatal("lock_timeout must not be applied as a real setting")
+	}
+	if p.Settings["statement_timeout"] != "0" {
+		t.Fatalf("Settings = %v", p.Settings)
+	}
+}
+
+func TestCompileLongAndGroup(t *testing.T) {
+	w := &Workload{
+		Name: "x",
+		Migration: Migration{
+			Statements: []MigrationStmt{
+				{SQL: "CREATE INDEX i ON t (a)", Hold: HoldLong},
+				{SQL: "ALTER TABLE t ADD COLUMN b int", Hold: HoldBrief},
+				{SQL: "ALTER TABLE t ADD COLUMN c int", Hold: HoldLong},
+				{SQL: "CREATE INDEX CONCURRENTLY j ON t (a)"},
+			},
+			Group: []int{2, 3},
+		},
+		Sessions: map[string]Session{"app": {Statements: []string{"SELECT 1"}}},
+	}
+	p, err := Compile(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type idUnit struct {
+		ID   string
+		Kind StepKind
+		Unit int
+	}
+	var got []idUnit
+	for _, st := range p.Sessions[0].Steps {
+		got = append(got, idUnit{st.ID, st.Kind, st.Unit})
+	}
+	want := []idUnit{
+		{"migration.1.begin", KindBegin, 1},
+		{"migration.1", KindDDL, 1},
+		{"migration.1.commit", KindCommit, 1},
+		{"migration.group.begin", KindBegin, 2},
+		{"migration.2", KindDDL, 2},
+		{"migration.3", KindDDL, 2},
+		{"migration.group.commit", KindCommit, 2},
+		{"migration.4", KindSingle, 3},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("steps =\n%v\nwant\n%v", got, want)
+	}
+}
+
+func TestValidateErrors(t *testing.T) {
+	base := func() *Workload {
+		return &Workload{
+			Name:      "x",
+			Migration: Migration{Statements: []MigrationStmt{{SQL: "ALTER TABLE t ADD COLUMN b int"}}},
+			Sessions:  map[string]Session{"app": {Statements: []string{"BEGIN", "SELECT 1", "COMMIT"}}},
+		}
+	}
+	cases := []struct {
+		name  string
+		edit  func(w *Workload)
+		error string
+	}{
+		{"no name", func(w *Workload) { w.Name = " " }, "name is required"},
+		{"no sessions", func(w *Workload) { w.Sessions = nil }, "at least one app session"},
+		{"too many sessions", func(w *Workload) {
+			for _, n := range []string{"b", "c", "d"} {
+				w.Sessions[n] = Session{Statements: []string{"SELECT 1"}}
+			}
+		}, "the limit is 3"},
+		{"reserved name", func(w *Workload) { w.Sessions["migration"] = Session{Statements: []string{"SELECT 1"}} }, "reserved"},
+		{"bad name", func(w *Workload) { w.Sessions["Bad-Name"] = Session{Statements: []string{"SELECT 1"}} }, "lower-case"},
+		{"open transaction", func(w *Workload) { w.Sessions["app"] = Session{Statements: []string{"BEGIN", "SELECT 1"}} }, "open transaction"},
+		{"nested begin", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"BEGIN", "BEGIN", "COMMIT"}}
+		}, "inside an open transaction"},
+		{"commit without begin", func(w *Workload) { w.Sessions["app"] = Session{Statements: []string{"COMMIT"}} }, "without BEGIN"},
+		{"empty statement", func(w *Workload) { w.Sessions["app"] = Session{Statements: []string{" "}} }, "is empty"},
+		{"bad hold", func(w *Workload) { w.Migration.Statements[0].Hold = "forever" }, "hold \"forever\""},
+		{"concurrently long", func(w *Workload) {
+			w.Migration.Statements[0] = MigrationStmt{SQL: "CREATE INDEX CONCURRENTLY i ON t (a)", Hold: HoldLong}
+		}, "CONCURRENTLY cannot run inside"},
+		{"begin in migration", func(w *Workload) { w.Migration.Statements[0].SQL = "BEGIN" }, "writes BEGIN and COMMIT itself"},
+		{"group out of range", func(w *Workload) { w.Migration.Group = []int{1, 2} }, "does not exist"},
+		{"group not consecutive", func(w *Workload) {
+			w.Migration.Statements = append(w.Migration.Statements, MigrationStmt{SQL: "SELECT 1"}, MigrationStmt{SQL: "SELECT 2"})
+			w.Migration.Group = []int{1, 3}
+		}, "consecutive"},
+		{"group concurrently", func(w *Workload) {
+			w.Migration.Statements = append(w.Migration.Statements, MigrationStmt{SQL: "DROP INDEX CONCURRENTLY i"})
+			w.Migration.Group = []int{1, 2}
+		}, "uses CONCURRENTLY"},
+		{"negative retry", func(w *Workload) { w.Migration.Retry = -1 }, "retry"},
+		{"bad setting", func(w *Workload) { w.Migration.Settings = map[string]string{"x; DROP": "1"} }, "not a valid name"},
+		{"bad expect", func(w *Workload) { w.Expect = "maybe" }, "expect"},
+		{"bad finding", func(w *Workload) { w.ExpectFinding = "slow" }, "expect_finding"},
+	}
+	if err := base().Validate(); err != nil {
+		t.Fatalf("base workload should be valid: %v", err)
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := base()
+			c.edit(w)
+			err := w.Validate()
+			if err == nil || !strings.Contains(err.Error(), c.error) {
+				t.Fatalf("Validate() = %v, want an error containing %q", err, c.error)
+			}
+		})
+	}
+}
+
+func TestParseRejectsUnknownKeys(t *testing.T) {
+	_, err := Parse([]byte("name: x\nsessions:\n  a:\n    statments: [SELECT 1]\n"))
+	if err == nil || !strings.Contains(err.Error(), "statments") {
+		t.Fatalf("Parse() = %v, want an unknown-field error", err)
+	}
+}
+
+func TestGuessHold(t *testing.T) {
+	cases := map[string]string{
+		"ALTER TABLE orders ADD COLUMN status text":                              HoldBrief,
+		"ALTER TABLE orders ADD COLUMN ts timestamptz DEFAULT clock_timestamp()": HoldLong,
+		"ALTER TABLE orders ADD COLUMN n int DEFAULT 0":                          HoldBrief,
+		"alter table orders alter column total type bigint":                      HoldLong,
+		"ALTER TABLE orders ALTER total SET DATA TYPE bigint":                    HoldLong,
+		"ALTER TABLE orders ALTER COLUMN user_id SET NOT NULL":                   HoldLong,
+		"ALTER TABLE orders ADD CONSTRAINT c CHECK (total > 0)":                  HoldLong,
+		"ALTER TABLE orders ADD CONSTRAINT c CHECK (total > 0) NOT VALID":        HoldBrief,
+		"ALTER TABLE orders ADD FOREIGN KEY (user_id) REFERENCES users (id)":     HoldLong,
+		"ALTER TABLE orders RENAME COLUMN total TO amount":                       HoldBrief,
+		"CREATE INDEX i ON orders (user_id)":                                     HoldLong,
+		"CREATE UNIQUE INDEX i ON orders (id)":                                   HoldLong,
+		"CREATE INDEX CONCURRENTLY i ON orders (user_id)":                        HoldBrief,
+		"DROP INDEX i":       HoldBrief,
+		"VACUUM FULL orders": HoldLong,
+	}
+	for sql, want := range cases {
+		if got := GuessHold(sql); got != want {
+			t.Errorf("GuessHold(%q) = %s, want %s", sql, got, want)
+		}
+	}
+}

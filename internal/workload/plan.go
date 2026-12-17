@@ -1,0 +1,146 @@
+package workload
+
+import (
+	"fmt"
+	"strings"
+)
+
+// StepKind says what a step sends to PostgreSQL.
+type StepKind string
+
+const (
+	KindApp    StepKind = "app"    // an app statement, sent exactly as written
+	KindSingle StepKind = "single" // a brief or CONCURRENTLY migration statement, alone in its own implicit transaction
+	KindBegin  StepKind = "begin"  // BEGIN written by the engine
+	KindDDL    StepKind = "ddl"    // a migration statement inside an engine-managed transaction
+	KindCommit StepKind = "commit" // COMMIT written by the engine
+)
+
+// TimeoutStep is the extra schedulable step that plays the migration's
+// lock_timeout firing. It is not part of any session's list.
+const TimeoutStep = MigrationSession + ".timeout"
+
+// Step is one schedulable unit: the executor sends SQL on Session's
+// connection and waits until it returns or blocks on a lock.
+type Step struct {
+	ID      string   // stable name used in schedules, e.g. "report.2" or "migration.1.commit"
+	Session string   // session that runs it
+	SQL     string   // what is sent
+	Kind    StepKind //
+	Unit    int      // migration only: steps that share a transaction share a unit, so an abort skips the rest of it
+}
+
+// SessionPlan is one session's steps in order.
+type SessionPlan struct {
+	Name  string
+	Steps []Step
+}
+
+// Plan is a workload compiled into steps. The migration session comes first
+// (when it has statements), then the app sessions in name order.
+type Plan struct {
+	Workload *Workload
+	Sessions []SessionPlan
+	// Settings are applied to the migration session with set_config at
+	// connect, except lock_timeout, which the engine plays as a step.
+	Settings map[string]string
+	// LockTimeout is the fixture's migration lock_timeout ("" when unset).
+	LockTimeout string
+}
+
+// Compile turns a validated workload into steps.
+//
+// Migration step IDs:
+//   - hold brief, or CONCURRENTLY: one step "migration.N"
+//   - hold long: "migration.N.begin", "migration.N", "migration.N.commit"
+//   - group [a..b]: "migration.group.begin", "migration.a" ... "migration.b",
+//     "migration.group.commit" (hold is ignored inside a group: the group's
+//     own transaction is what holds the locks)
+//
+// App step IDs are "session.N", with N the 1-based statement number.
+func Compile(w *Workload) (*Plan, error) {
+	if err := w.Validate(); err != nil {
+		return nil, err
+	}
+	p := &Plan{Workload: w, Settings: map[string]string{}}
+	for k, v := range w.Migration.Settings {
+		if k == "lock_timeout" {
+			p.LockTimeout = v
+			continue
+		}
+		p.Settings[k] = v
+	}
+
+	if len(w.Migration.Statements) > 0 {
+		p.Sessions = append(p.Sessions, SessionPlan{Name: MigrationSession, Steps: migrationSteps(w.Migration)})
+	}
+	for _, name := range w.SessionNames() {
+		sp := SessionPlan{Name: name}
+		for i, sql := range w.Sessions[name].Statements {
+			sp.Steps = append(sp.Steps, Step{
+				ID:      fmt.Sprintf("%s.%d", name, i+1),
+				Session: name,
+				SQL:     strings.TrimSpace(sql),
+				Kind:    KindApp,
+			})
+		}
+		p.Sessions = append(p.Sessions, sp)
+	}
+	return p, nil
+}
+
+func migrationSteps(m Migration) []Step {
+	var steps []Step
+	unit := 0
+	add := func(id, sql string, kind StepKind) {
+		steps = append(steps, Step{ID: id, Session: MigrationSession, SQL: sql, Kind: kind, Unit: unit})
+	}
+	inGroup := func(n int) bool {
+		return len(m.Group) > 0 && n >= m.Group[0] && n <= m.Group[len(m.Group)-1]
+	}
+
+	for i, s := range m.Statements {
+		n := i + 1
+		sql := strings.TrimSpace(s.SQL)
+		id := fmt.Sprintf("%s.%d", MigrationSession, n)
+		switch {
+		case inGroup(n):
+			if n == m.Group[0] {
+				unit++
+				add(MigrationSession+".group.begin", "BEGIN", KindBegin)
+			}
+			add(id, sql, KindDDL)
+			if n == m.Group[len(m.Group)-1] {
+				add(MigrationSession+".group.commit", "COMMIT", KindCommit)
+			}
+		case holdOf(s) == HoldLong:
+			unit++
+			add(id+".begin", "BEGIN", KindBegin)
+			add(id, sql, KindDDL)
+			add(id+".commit", "COMMIT", KindCommit)
+		default:
+			unit++
+			add(id, sql, KindSingle)
+		}
+	}
+	return steps
+}
+
+// holdOf returns the statement's hold, falling back to the guess.
+func holdOf(s MigrationStmt) string {
+	if s.Hold != "" {
+		return s.Hold
+	}
+	return GuessHold(s.SQL)
+}
+
+// StepsByID indexes every step of the plan by its ID.
+func (p *Plan) StepsByID() map[string]Step {
+	m := map[string]Step{}
+	for _, s := range p.Sessions {
+		for _, st := range s.Steps {
+			m[st.ID] = st
+		}
+	}
+	return m
+}
