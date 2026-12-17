@@ -114,8 +114,6 @@ func clause(s string) string {
 	return s
 }
 
-func addsColumn(s string) bool { return len(addedColumns(s)) > 0 }
-
 // IsVolatileDefault reports whether sql adds a column whose own default is a
 // volatile function call, which makes PostgreSQL fill every row. A constant
 // default has been metadata only since PostgreSQL 11. (Serial types fill
