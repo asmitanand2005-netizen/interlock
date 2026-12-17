@@ -1,0 +1,3 @@
+UNCLASSIFIED WAIT, seen after step writer.1 (recorded, not a finding)
+  writer  waits  writer.1  INSERT INTO orders (id) VALUES (1)
+  writer waits on a transactionid lock, not a relation lock; v1 classifies relation locks only.

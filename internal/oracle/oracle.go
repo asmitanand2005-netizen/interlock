@@ -1,0 +1,500 @@
+package oracle
+
+import (
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/asmitanand2005-netizen/interlock/internal/exec"
+	"github.com/asmitanand2005-netizen/interlock/internal/workload"
+)
+
+// Kind is what the oracle calls one observation.
+type Kind string
+
+const (
+	// QueueStall: the migration waits for a lock on a relation and an app
+	// statement on that relation is queued behind it, with no lock_timeout to
+	// end the wait. The classic pile-up. A finding.
+	QueueStall Kind = "queue-stall"
+	// BoundedStall: the same pile-up, but the migration has lock_timeout set,
+	// so it gives up after a bounded wait. Recorded, not a finding.
+	BoundedStall Kind = "bounded-stall"
+	// HeldLock: the migration holds a conflicting lock on the app's relation
+	// for longer than one statement: a hold: long or group transaction, or a
+	// brief statement stuck waiting for another lock with no lock_timeout.
+	// A finding.
+	HeldLock Kind = "held-lock"
+	// BriefHeldLock: a hold: brief statement's own lock blocks the app, and
+	// lock_timeout bounds each lock wait that keeps the statement (and so its
+	// lock) alive. Counted and reported, not a finding.
+	BriefHeldLock Kind = "brief-held-lock"
+	// Deadlock: PostgreSQL aborted a statement with 40P01 and the migration
+	// was part of the cycle. A finding.
+	Deadlock Kind = "deadlock"
+	// AppDeadlock: a deadlock among app sessions only. The migration did not
+	// cause it, so it is recorded but not a finding.
+	AppDeadlock Kind = "app-deadlock"
+	// Unclassified: an app statement waits for the migration but not on a
+	// relation lock the oracle can match (a row lock, say). Recorded, never a
+	// finding: v1 covers relation locks only.
+	Unclassified Kind = "unclassified"
+)
+
+// Finding reports whether this kind counts against a migration.
+func (k Kind) Finding() bool {
+	return k == QueueStall || k == HeldLock || k == Deadlock
+}
+
+// Party is one session's part in an event: the step that took or asked for
+// a lock, and which lock.
+type Party struct {
+	Session  string `json:"session"`
+	Step     string `json:"step"`
+	Relation string `json:"relation,omitempty"`
+	Mode     string `json:"mode"`
+	Granted  bool   `json:"granted"`
+}
+
+// Event is one classified observation. Victim, Blocker and Holders hold the
+// statement roles; together with Kind, Relation and the modes they make the
+// signature that later milestones compare (see Key).
+type Event struct {
+	Kind Kind `json:"kind"`
+	// Victim is the waiting app statement, and Blocker the migration step
+	// whose lock it waits for (granted, or queued ahead of it).
+	Victim  *Party `json:"victim,omitempty"`
+	Blocker *Party `json:"blocker,omitempty"`
+	// Hold is the migration's hold for Blocker: brief, long or group.
+	Hold string `json:"hold,omitempty"`
+	// Holders are what the migration itself waits behind, when it waits:
+	// sessions in its pg_blocking_pids with a conflicting lock on the
+	// relation it is waiting for.
+	Holders []Party `json:"holders,omitempty"`
+	// Cycle lists a deadlock's sessions, sorted; Waits are their locks when
+	// the cycle was first seen.
+	Cycle []string `json:"cycle,omitempty"`
+	Waits []Party  `json:"waits,omitempty"`
+	// Reason says why an event is Unclassified, as a clause that follows the
+	// victim's session name: "waits on a transactionid lock, ...".
+	Reason string `json:"reason,omitempty"`
+	// Step is the index in the schedule of the step after which the event was
+	// first seen, and StepID that step's ID.
+	Step   int    `json:"step"`
+	StepID string `json:"step_id"`
+}
+
+// Key is the event's signature as text: kind, statement roles, relations and
+// modes. Two observations with the same key are the same event. Where in the
+// schedule it was seen is not part of it, and neither is a deadlock's victim
+// (PostgreSQL's choice of victim depends on timing).
+func (e Event) Key() string {
+	var b strings.Builder
+	b.WriteString(string(e.Kind))
+	party := func(tag string, p Party) {
+		fmt.Fprintf(&b, " %s=%s/%s/%s/%s/%t", tag, p.Session, p.Step, p.Relation, p.Mode, p.Granted)
+	}
+	if e.Victim != nil {
+		party("victim", *e.Victim)
+	}
+	if e.Blocker != nil {
+		party("blocker", *e.Blocker)
+	}
+	if e.Hold != "" {
+		fmt.Fprintf(&b, " hold=%s", e.Hold)
+	}
+	for _, h := range e.Holders {
+		party("holder", h)
+	}
+	if len(e.Cycle) > 0 {
+		fmt.Fprintf(&b, " cycle=%s", strings.Join(e.Cycle, ","))
+	}
+	if e.Reason != "" {
+		fmt.Fprintf(&b, " reason=%q", e.Reason)
+	}
+	return b.String()
+}
+
+// AcquiredBy names the step that took a granted relation lock; it returns
+// "" when it does not know.
+type AcquiredBy func(session, relation, mode string) string
+
+// Edges classifies every app statement in snap that waits for the
+// migration. App statements that wait only for other app sessions are not
+// the migration's doing and are left out. bounded says whether the migration
+// runs with lock_timeout. acquired may be nil; a holder's step then falls
+// back to its session's last returned statement.
+//
+// The relation is what makes this work: the victim's waiting lock names a
+// relation, and only the migration's locks on that same relation count. A
+// migration that holds a lock on one table while it waits on another is a
+// held lock on the first, never a queue stall on it.
+func Edges(snap exec.Snapshot, bounded bool, acquired AcquiredBy) []Event {
+	states := map[string]exec.SessionState{}
+	for _, s := range snap.Sessions {
+		states[s.Name] = s
+	}
+	mig := states[workload.MigrationSession]
+	locksOf := func(session string) []exec.Lock {
+		var out []exec.Lock
+		for _, l := range snap.Locks {
+			if l.Session == session {
+				out = append(out, l)
+			}
+		}
+		sortLocks(out)
+		return out
+	}
+	stepOf := func(session, relation, mode string, granted bool) string {
+		st := states[session]
+		if !granted {
+			return st.Pending
+		}
+		if acquired != nil {
+			if id := acquired(session, relation, mode); id != "" {
+				return id
+			}
+		}
+		if st.Last != "" {
+			return st.Last
+		}
+		return st.Pending
+	}
+
+	var out []Event
+	for _, v := range snap.Sessions {
+		if v.Name == workload.MigrationSession || v.Pending == "" ||
+			!slices.Contains(v.BlockedBy, workload.MigrationSession) {
+			continue
+		}
+		e := Event{Victim: &Party{Session: v.Name, Step: v.Pending}}
+		var wait *exec.Lock
+		var other string
+		for _, l := range locksOf(v.Name) {
+			if l.Granted {
+				continue
+			}
+			if l.LockType == "relation" {
+				wait = &l
+				break
+			}
+			if other == "" {
+				other = l.LockType
+			}
+		}
+		if wait == nil {
+			e.Kind = Unclassified
+			if other != "" {
+				e.Reason = "waits on a " + other + " lock, not a relation lock"
+			} else {
+				e.Reason = "has no waiting lock in the snapshot"
+			}
+			out = append(out, e)
+			continue
+		}
+		e.Victim.Relation, e.Victim.Mode = wait.Relation, wait.Mode
+
+		// The migration's strongest conflicting lock on the relation, queued
+		// and granted.
+		var queued, held *exec.Lock
+		for _, l := range locksOf(workload.MigrationSession) {
+			if l.LockType != "relation" || l.Relation != wait.Relation || !Conflicts(l.Mode, wait.Mode) {
+				continue
+			}
+			if !l.Granted && (queued == nil || strength(l.Mode) > strength(queued.Mode)) {
+				queued = &l
+			}
+			if l.Granted && (held == nil || strength(l.Mode) > strength(held.Mode)) {
+				held = &l
+			}
+		}
+		switch {
+		case queued != nil && mig.Pending != "":
+			e.Kind = QueueStall
+			if bounded {
+				e.Kind = BoundedStall
+			}
+			e.Blocker = &Party{Session: mig.Name, Step: mig.Pending, Relation: queued.Relation, Mode: queued.Mode}
+		case held != nil:
+			e.Blocker = &Party{Session: mig.Name, Relation: held.Relation, Mode: held.Mode, Granted: true,
+				Step: stepOf(mig.Name, held.Relation, held.Mode, true)}
+			switch {
+			case mig.Hold == workload.HoldLong || mig.Hold == workload.HoldGroup:
+				e.Kind = HeldLock
+			case mig.Pending != "" && !bounded:
+				e.Kind = HeldLock
+			default:
+				e.Kind = BriefHeldLock
+			}
+		default:
+			e.Kind = Unclassified
+			e.Reason = "is blocked by the migration, which has no conflicting lock on " + wait.Relation
+			out = append(out, e)
+			continue
+		}
+		e.Hold = mig.Hold
+		e.Holders = migrationHolders(snap, mig, locksOf, stepOf)
+		out = append(out, e)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key() < out[j].Key() })
+	return out
+}
+
+// migrationHolders lists what the migration waits behind: for its waiting
+// relation lock, each session in its pg_blocking_pids with a conflicting
+// lock on that relation, granted or queued ahead.
+func migrationHolders(snap exec.Snapshot, mig exec.SessionState, locksOf func(string) []exec.Lock,
+	stepOf func(session, relation, mode string, granted bool) string) []Party {
+	if mig.Pending == "" {
+		return nil
+	}
+	var want *exec.Lock
+	for _, l := range locksOf(mig.Name) {
+		if !l.Granted && l.LockType == "relation" {
+			want = &l
+			break
+		}
+	}
+	if want == nil {
+		return nil
+	}
+	var out []Party
+	for _, name := range mig.BlockedBy {
+		if name == mig.Name {
+			continue
+		}
+		for _, l := range locksOf(name) {
+			if l.LockType == "relation" && l.Relation == want.Relation && Conflicts(l.Mode, want.Mode) {
+				out = append(out, Party{Session: name, Relation: l.Relation, Mode: l.Mode, Granted: l.Granted,
+					Step: stepOf(name, l.Relation, l.Mode, l.Granted)})
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Session != b.Session {
+			return a.Session < b.Session
+		}
+		return a.Mode < b.Mode
+	})
+	return out
+}
+
+// strength ranks a mode, weakest first.
+func strength(mode string) int { return slices.Index(Modes, mode) }
+
+func sortLocks(locks []exec.Lock) {
+	sort.Slice(locks, func(i, j int) bool {
+		a, b := locks[i], locks[j]
+		if a.LockType != b.LockType {
+			return a.LockType < b.LockType
+		}
+		if a.Relation != b.Relation {
+			return a.Relation < b.Relation
+		}
+		if a.Mode != b.Mode {
+			return a.Mode < b.Mode
+		}
+		return !a.Granted && b.Granted
+	})
+}
+
+// Report is the oracle's reading of one schedule's trace.
+type Report struct {
+	// Events lists each distinct event once, where it was first seen, in
+	// schedule order.
+	Events []Event `json:"events,omitempty"`
+	// Timeouts are the migration statements aborted by lock_timeout (real or
+	// played); Retry marks the ones that were queued again.
+	Timeouts []exec.Statement `json:"timeouts,omitempty"`
+	// Incomplete lists migration steps whose transaction failed for good.
+	Incomplete []string `json:"incomplete,omitempty"`
+	// Waiting lists sessions still waiting when the trace ends.
+	Waiting []string            `json:"waiting,omitempty"`
+	Asserts []exec.AssertResult `json:"asserts,omitempty"`
+	// Error is the trace's engine error, if the run stopped on one.
+	Error string `json:"error,omitempty"`
+}
+
+// Analyze reads a trace step by step: it classifies the waits in each
+// snapshot, records deadlocks and timeouts, and keeps track of which step
+// took each granted relation lock so holders are named by the statement
+// that locked, not just the session's latest one.
+func Analyze(plan *workload.Plan, tr *exec.Trace) Report {
+	rep := Report{Incomplete: tr.MigrationIncomplete, Asserts: tr.Asserts, Error: tr.Error}
+	bounded := plan.LockTimeout != ""
+	type lockKey struct{ session, relation, mode string }
+	taken := map[lockKey]string{}
+	acquired := func(session, relation, mode string) string { return taken[lockKey{session, relation, mode}] }
+	seen := map[string]bool{}
+	add := func(e Event, i int, id string) {
+		k := e.Key()
+		if seen[k] {
+			return
+		}
+		seen[k] = true
+		e.Step, e.StepID = i, id
+		rep.Events = append(rep.Events, e)
+	}
+
+	var prev exec.Snapshot
+	for i, r := range tr.Steps {
+		// Who took each newly granted relation lock: the session's statement
+		// sent or returned in this step, else the one it is still waiting
+		// on (a statement can take one lock and wait for the next).
+		now := map[lockKey]bool{}
+		for _, l := range r.Snapshot.Locks {
+			if l.LockType != "relation" || !l.Granted {
+				continue
+			}
+			k := lockKey{l.Session, l.Relation, l.Mode}
+			now[k] = true
+			if _, ok := taken[k]; !ok {
+				taken[k] = stepIn(r, l.Session)
+			}
+		}
+		for k := range taken {
+			if !now[k] {
+				delete(taken, k)
+			}
+		}
+
+		for _, f := range r.Finished {
+			if f.Timeout {
+				rep.Timeouts = append(rep.Timeouts, f)
+			}
+		}
+		if e, ok := deadlock(r, prev); ok {
+			add(e, i, r.Step)
+		}
+		for _, e := range Edges(r.Snapshot, bounded, acquired) {
+			add(e, i, r.Step)
+		}
+		prev = r.Snapshot
+	}
+	for _, s := range prev.Sessions {
+		if s.Pending != "" {
+			rep.Waiting = append(rep.Waiting, s.Name)
+		}
+	}
+	return rep
+}
+
+// stepIn names the statement of session that ran during step r: the step
+// itself, one that returned in it, or the one still waiting.
+func stepIn(r exec.StepResult, session string) string {
+	if sessionOf(r.Step) == session && r.Step != workload.TimeoutStep {
+		return r.Step
+	}
+	for _, f := range r.Finished {
+		if sessionOf(f.Step) == session {
+			return f.Step
+		}
+	}
+	st := r.Snapshot.Session(session)
+	if st.Pending != "" {
+		return st.Pending
+	}
+	return st.Last
+}
+
+// sessionOf is the session part of a step ID: "report" for "report.2".
+func sessionOf(step string) string {
+	name, _, _ := strings.Cut(step, ".")
+	return name
+}
+
+// deadlock turns a step in which PostgreSQL raised 40P01 into an event. Its
+// signature is the cycle. Who waited for what comes from the cycle's locks,
+// with each waiting statement taken from the step that closed the cycle or
+// from the snapshot before it. The executor checks for cycles on every poll,
+// so it sees one unless a poll takes longer than deadlock_timeout (50ms);
+// with no cycle seen, the migration counts as involved only when it is the
+// victim.
+func deadlock(r exec.StepResult, prev exec.Snapshot) (Event, bool) {
+	victim := ""
+	for _, f := range r.Finished {
+		if f.Deadlock {
+			victim = sessionOf(f.Step)
+			break
+		}
+	}
+	if victim == "" {
+		return Event{}, false
+	}
+	e := Event{Kind: AppDeadlock, Cycle: slices.Clone(r.Cycle)}
+	if slices.Contains(e.Cycle, workload.MigrationSession) ||
+		(len(e.Cycle) == 0 && victim == workload.MigrationSession) {
+		e.Kind = Deadlock
+	}
+	for _, l := range r.CycleLocks {
+		if l.Granted || l.LockType != "relation" {
+			continue
+		}
+		step := prev.Session(l.Session).Pending
+		if sessionOf(r.Step) == l.Session {
+			step = r.Step
+		}
+		e.Waits = append(e.Waits, Party{Session: l.Session, Step: step, Relation: l.Relation, Mode: l.Mode})
+	}
+	sort.Slice(e.Waits, func(i, j int) bool { return e.Waits[i].Session < e.Waits[j].Session })
+	return e, true
+}
+
+// Findings returns the events that count against the migration.
+func (r Report) Findings() []Event {
+	var out []Event
+	for _, e := range r.Events {
+		if e.Kind.Finding() {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// Count returns how many distinct events of kind k the report holds.
+func (r Report) Count(k Kind) int {
+	n := 0
+	for _, e := range r.Events {
+		if e.Kind == k {
+			n++
+		}
+	}
+	return n
+}
+
+// Failures applies the pass policy for a schedule and lists every reason it
+// does not pass; none means it passes. A schedule passes when it has no
+// finding, no session is left waiting, the migration completed (retries
+// included), every assert returned true and the engine reported no error.
+// Brief held locks, bounded stalls and timeouts are counted elsewhere and
+// never fail a schedule on their own.
+func (r Report) Failures() []string {
+	var out []string
+	if r.Error != "" {
+		out = append(out, "engine error: "+r.Error)
+	}
+	for _, e := range r.Findings() {
+		out = append(out, fmt.Sprintf("%s after step %s", e.Kind, e.StepID))
+	}
+	if len(r.Waiting) > 0 {
+		out = append(out, "sessions still waiting: "+strings.Join(r.Waiting, ", "))
+	}
+	if len(r.Incomplete) > 0 {
+		out = append(out, "migration did not complete: "+strings.Join(r.Incomplete, ", "))
+	}
+	for _, a := range r.Asserts {
+		if !a.Passed {
+			msg := "assert failed: " + a.SQL
+			if a.Error != "" {
+				msg += " (" + a.Error + ")"
+			}
+			out = append(out, msg)
+		}
+	}
+	return out
+}
+
+// Pass reports whether the schedule passes the policy in Failures.
+func (r Report) Pass() bool { return len(r.Failures()) == 0 }

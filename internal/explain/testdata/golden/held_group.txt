@@ -1,0 +1,5 @@
+HELD LOCK on table orders, seen after step writer.1
+  migration  holds  ACCESS EXCLUSIVE  migration.1  ALTER TABLE orders ADD COLUMN status text
+  writer     waits  ROW EXCLUSIVE     writer.1     INSERT INTO orders (id) VALUES (1)         <- blocked by the migration's lock
+  The migration keeps ACCESS EXCLUSIVE on orders until its group transaction commits (hold: group).
+  Fix: split the group into separate transactions, each with lock_timeout and retry.

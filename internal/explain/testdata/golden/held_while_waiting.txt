@@ -1,0 +1,6 @@
+HELD LOCK on table orders, seen after step writer.1
+  a          holds  ACCESS EXCLUSIVE on customers  a.2          LOCK TABLE customers IN ACCESS EXCLUSIVE MODE
+  migration  holds  ACCESS EXCLUSIVE               migration.1  ALTER TABLE orders ADD COLUMN status text
+  writer     waits  ROW EXCLUSIVE                  writer.1     INSERT INTO orders (id) VALUES (1)             <- blocked by the migration's lock
+  The migration took ACCESS EXCLUSIVE on orders and now waits for another lock with no lock_timeout, so it keeps orders locked until then.
+  Fix: set lock_timeout on the migration and allow retries, so a statement that waits gives up and releases what it holds.

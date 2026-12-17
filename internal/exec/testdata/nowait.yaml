@@ -1,0 +1,16 @@
+# A NOWAIT failure raises 55P03 like lock_timeout, but it is not a timeout:
+# no retry, and the migration does not complete.
+name: nowait-is-not-a-timeout
+setup: CREATE TABLE orders (id int)
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 1
+  statements:
+    - sql: LOCK TABLE orders IN ACCESS EXCLUSIVE MODE NOWAIT
+      hold: long
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT

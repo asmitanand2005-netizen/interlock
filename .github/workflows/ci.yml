@@ -61,15 +61,19 @@ jobs:
       # queries, which would slow the other packages' tests.
       - run: go test -race -count=3 -skip TestTimeoutStepUnderLoad ./...
       - run: go test -race -count=1 -run TestTimeoutStepUnderLoad ./internal/exec
-      # A short fuzzing pass over the YAML loader and the SQL scanner on
-      # every run; longer runs are local (make fuzz).
+      # A short fuzzing pass over the YAML loader, the SQL scanner and the
+      # oracle on every run; longer runs are local (make fuzz).
       - run: go test -run '^$' -fuzz=FuzzParse -fuzztime=20s ./internal/workload
       - run: go test -run '^$' -fuzz=FuzzScanSQL -fuzztime=20s ./internal/workload
+      - run: go test -run '^$' -fuzz=FuzzEdges -fuzztime=20s ./internal/oracle
+      - run: go test -run '^$' -fuzz=FuzzAnalyze -fuzztime=20s ./internal/oracle
       # A failing fuzz input is saved under testdata/fuzz; keep it so it can
       # be turned into a regression test.
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: fuzz-failures
-          path: internal/workload/testdata/fuzz
+          path: |
+            internal/workload/testdata/fuzz
+            internal/oracle/testdata/fuzz
           if-no-files-found: ignore

@@ -22,6 +22,9 @@ const MigrationSession = "migration"
 const (
 	HoldBrief = "brief" // BEGIN, DDL and COMMIT run as one step
 	HoldLong  = "long"  // BEGIN, DDL and COMMIT are three separate steps
+	// HoldGroup is not written in YAML: it marks steps inside a group, whose
+	// one transaction holds every lock until the group's COMMIT.
+	HoldGroup = "group"
 )
 
 // Workload is one test case, exactly as written in the YAML file.
@@ -32,7 +35,7 @@ type Workload struct {
 	Migration     Migration          `yaml:"migration"`
 	Sessions      map[string]Session `yaml:"sessions"`
 	Expect        string             `yaml:"expect"`         // ground truth, never read by the engine
-	ExpectFinding string             `yaml:"expect_finding"` // ground truth, never read by the engine
+	ExpectFinding string             `yaml:"expect_finding"` // ground truth for evaluation, never read by the engine; uses the oracle's finding kinds
 	Assert        []string           `yaml:"assert"`
 }
 
@@ -111,15 +114,20 @@ func (w *Workload) Validate() error {
 	if err := w.Migration.validate(); err != nil {
 		return err
 	}
+	for i, a := range w.Assert {
+		if err := checkAssert(a); err != nil {
+			return fmt.Errorf("assert %d: %w", i+1, err)
+		}
+	}
 	switch w.Expect {
 	case "", "stall", "safe":
 	default:
 		return fmt.Errorf("expect %q: want stall or safe", w.Expect)
 	}
 	switch w.ExpectFinding {
-	case "", "queue", "held-lock", "deadlock":
+	case "", "queue-stall", "held-lock", "deadlock":
 	default:
-		return fmt.Errorf("expect_finding %q: want queue, held-lock or deadlock", w.ExpectFinding)
+		return fmt.Errorf("expect_finding %q: want queue-stall, held-lock or deadlock", w.ExpectFinding)
 	}
 	return nil
 }
@@ -146,6 +154,9 @@ func (m *Migration) validate() error {
 	if m.Retry < 0 {
 		return fmt.Errorf("migration.retry must be 0 or more")
 	}
+	if m.Retry > 0 && strings.TrimSpace(m.Settings["lock_timeout"]) == "" {
+		return fmt.Errorf("migration.retry retries after a lock_timeout, so it needs settings.lock_timeout")
+	}
 	for k, v := range m.Settings {
 		if !settingNameRE.MatchString(k) {
 			return fmt.Errorf("migration setting %q is not a valid name", k)
@@ -169,6 +180,12 @@ func (m *Migration) validate() error {
 		}
 		if IsConcurrently(s.SQL) && s.Hold == HoldLong {
 			return fmt.Errorf("migration statement %d: CONCURRENTLY cannot run inside a transaction, so hold: long is impossible", n)
+		}
+		if isCreateIndexConcurrently(s.SQL) && concurrentIndexName(s.SQL) == "" {
+			return fmt.Errorf("migration statement %d: name the index, so a failed CREATE INDEX CONCURRENTLY can be dropped before a retry", n)
+		}
+		if m.Retry > 0 && noRetryConcurrentlyRE.MatchString(Normalize(s.SQL)) {
+			return fmt.Errorf("migration statement %d: a cancelled REINDEX CONCURRENTLY or DETACH PARTITION CONCURRENTLY leaves state behind that the engine does not clean up, so it cannot be retried; set retry: 0", n)
 		}
 		if k := keyword(s.SQL); isTxnControl(k) {
 			return fmt.Errorf("migration statement %d: the engine writes BEGIN and COMMIT itself; use hold or group instead", n)

@@ -1,0 +1,168 @@
+package explain
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/asmitanand2005-netizen/interlock/internal/exec"
+	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
+	"github.com/asmitanand2005-netizen/interlock/internal/pg"
+	"github.com/asmitanand2005-netizen/interlock/internal/workload"
+)
+
+// run executes one schedule of testdata/<name>.yaml on PostgreSQL 16 and
+// returns the plan and the oracle's report.
+func run(t *testing.T, name string, schedule []string) (*workload.Plan, oracle.Report) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	w, err := workload.Load(filepath.Join("testdata", name+".yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := workload.Compile(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := pg.Open(ctx, pg.DSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = srv.Close(context.Background()) }()
+	tpl, err := srv.NewTemplate(ctx, w.Setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tpl.Drop(context.Background()) }()
+	tr, err := exec.Run(ctx, srv, tpl, plan, schedule, exec.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan, oracle.Analyze(plan, tr)
+}
+
+// M2 done criterion: pattern 1's unsafe form is a finding, with its chain.
+func TestPattern1UnsafeIsAFinding(t *testing.T) {
+	plan, rep := run(t, "pattern1_unsafe",
+		[]string{"report.1", "report.2", "migration.1", "writer.1", "report.3"})
+	f := rep.Findings()
+	if len(f) != 1 || f[0].Kind != oracle.QueueStall || rep.Pass() {
+		t.Fatalf("findings = %+v, want one queue stall", f)
+	}
+	if f[0].Holders[0].Step != "report.2" || f[0].Blocker.Step != "migration.1" || f[0].Victim.Step != "writer.1" {
+		t.Fatalf("roles = %+v", f[0])
+	}
+	golden(t, "pattern1_unsafe", Text(plan, rep))
+}
+
+// M2 done criterion: the lock_timeout form is recorded as a bounded stall,
+// times out, is retried and completes; no finding, and it passes.
+func TestPattern1SafeIsBoundedAndCompletesAfterRetry(t *testing.T) {
+	plan, rep := run(t, "pattern1_safe", []string{
+		"report.1", "report.2", "migration.1", "writer.1", workload.TimeoutStep, "report.3", "migration.1",
+	})
+	if len(rep.Findings()) != 0 || rep.Count(oracle.BoundedStall) != 1 {
+		t.Fatalf("events = %+v, want one bounded stall and no finding", rep.Events)
+	}
+	if len(rep.Timeouts) != 1 || !rep.Timeouts[0].Retry || len(rep.Incomplete) != 0 {
+		t.Fatalf("timeouts = %+v, incomplete = %v", rep.Timeouts, rep.Incomplete)
+	}
+	if len(rep.Asserts) != 1 || !rep.Asserts[0].Passed || !rep.Pass() {
+		t.Fatalf("asserts = %+v, failures = %v", rep.Asserts, rep.Failures())
+	}
+	golden(t, "pattern1_safe_retry", Text(plan, rep))
+}
+
+// The same safe form when the report commits before lock_timeout fires: still
+// a bounded stall, no timeout, and it passes.
+func TestPattern1SafeWithoutTimeout(t *testing.T) {
+	plan, rep := run(t, "pattern1_safe",
+		[]string{"report.1", "report.2", "migration.1", "writer.1", "report.3"})
+	if len(rep.Findings()) != 0 || len(rep.Timeouts) != 0 || len(rep.Asserts) != 1 || !rep.Pass() {
+		t.Fatalf("report = %+v", rep)
+	}
+	golden(t, "pattern1_safe", Text(plan, rep))
+}
+
+// open starts an executor on testdata/<name>.yaml (or another package's
+// testdata, by relative path).
+func open(t *testing.T, path string) (context.Context, *workload.Plan, *exec.Executor) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	t.Cleanup(cancel)
+	w, err := workload.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := workload.Compile(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := pg.Open(ctx, pg.DSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Close(context.Background()) })
+	tpl, err := srv.NewTemplate(ctx, w.Setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tpl.Drop(context.Background()) })
+	e, err := exec.Start(ctx, srv, tpl, plan, exec.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.Close(context.Background()) })
+	return ctx, plan, e
+}
+
+// steps runs a schedule prefix and returns it as a trace for the oracle.
+func steps(t *testing.T, ctx context.Context, e *exec.Executor, ids ...string) *exec.Trace {
+	t.Helper()
+	tr := &exec.Trace{}
+	for _, id := range ids {
+		r, err := e.Step(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr.Steps = append(tr.Steps, r)
+	}
+	return tr
+}
+
+// A real deadlock between the migration's group and an app transaction.
+// PostgreSQL picks the victim by timing, so the run stops at the step that
+// closes the cycle; the chain shows only the cycle and is the same every
+// time.
+func TestMigrationDeadlockChain(t *testing.T) {
+	for i := 0; i < 3; i++ {
+		ctx, plan, e := open(t, filepath.Join("testdata", "migration_deadlock.yaml"))
+		tr := steps(t, ctx, e, "a.1", "a.2", "migration.group.begin", "migration.1", "migration.2", "a.3")
+		rep := oracle.Analyze(plan, tr)
+		var dl []oracle.Event
+		for _, ev := range rep.Events {
+			if ev.Kind == oracle.Deadlock {
+				dl = append(dl, ev)
+			}
+		}
+		if len(dl) != 1 || len(dl[0].Waits) != 2 {
+			t.Fatalf("run %d: events = %+v", i, rep.Events)
+		}
+		golden(t, "migration_deadlock", Event(plan, dl[0]))
+	}
+}
+
+// M1's held-lock fixture through the oracle: the CREATE INDEX holds SHARE
+// between its DDL and COMMIT steps.
+func TestHeldIndexChain(t *testing.T) {
+	ctx, plan, e := open(t, filepath.Join("..", "exec", "testdata", "held_index.yaml"))
+	tr := steps(t, ctx, e, "migration.1.begin", "migration.1", "writer.1", "migration.1.commit")
+	rep := oracle.Analyze(plan, tr)
+	f := rep.Findings()
+	if len(f) != 1 || f[0].Kind != oracle.HeldLock || f[0].Blocker.Step != "migration.1" || f[0].Blocker.Mode != oracle.Share {
+		t.Fatalf("findings = %+v", f)
+	}
+	golden(t, "held_index", Text(plan, rep))
+}

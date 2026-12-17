@@ -1,4 +1,4 @@
-// Package explain turns the oracle's lock snapshot into a plain-text blocking chain and writes the replay YAML file.
-//
-// Empty in M0. Built in M2 (chain) and M7 (replay).
+// Package explain turns the oracle's report into plain text: each event as
+// a blocking chain with the statements' SQL, why it lasts, and the standard
+// fix, then the result under the pass policy. The replay file comes in M7.
 package explain

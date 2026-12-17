@@ -1,0 +1,21 @@
+# CREATE INDEX CONCURRENTLY waits for transactions that hold write locks on
+# the table. Cancelled in that wait, it leaves an INVALID index behind, so
+# its retry must drop that index first.
+name: concurrent-index-with-retry
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 1
+  statements:
+    - sql: CREATE INDEX CONCURRENTLY orders_user_idx ON orders (user_id)
+      hold: brief
+sessions:
+  writer:
+    statements:
+      - BEGIN
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+      - COMMIT
+assert:
+  - SELECT indisvalid FROM pg_index WHERE indexrelid = 'orders_user_idx'::regclass

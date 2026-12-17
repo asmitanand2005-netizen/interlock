@@ -27,6 +27,8 @@ type session struct {
 	inflight  *workload.Step // the step whose statement has been sent and has not returned
 	blocked   bool           // inflight is waiting for a lock (as of the last settle)
 	cancelled bool           // the executor cancelled inflight to play migration.timeout
+	last      string         // ID of the last statement that returned
+	sentHold  string         // hold of the last step sent (for the migration's open transaction)
 }
 
 // loop runs each statement it receives and reports how it ended. It uses the

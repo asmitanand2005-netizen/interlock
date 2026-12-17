@@ -1,0 +1,29 @@
+# The migration's COMMIT releases t1 to b, which then waits for t2 held by
+# a, while a waits for t3 held by b: a cycle. In the same step c, also
+# released, sleeps 0.5s, longer than deadlock_timeout. The cycle must still
+# be seen while c runs.
+name: deadlock-beside-slow
+setup: |
+  CREATE TABLE t1 (id int);
+  CREATE TABLE t2 (id int);
+  CREATE TABLE t3 (id int);
+migration:
+  statements:
+    - sql: ALTER TABLE t1 ADD COLUMN x int
+      hold: long
+sessions:
+  a:
+    statements:
+      - BEGIN
+      - LOCK TABLE t2 IN ACCESS EXCLUSIVE MODE
+      - SELECT count(*) FROM t3
+      - COMMIT
+  b:
+    statements:
+      - BEGIN
+      - LOCK TABLE t3 IN ACCESS EXCLUSIVE MODE
+      - LOCK TABLE t1, t2 IN SHARE MODE
+      - COMMIT
+  c:
+    statements:
+      - SELECT pg_sleep(0.5), count(*) FROM t1

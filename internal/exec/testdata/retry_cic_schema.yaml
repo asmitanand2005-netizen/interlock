@@ -1,0 +1,20 @@
+# The same concurrent index retry on a table outside public: the index lives
+# in the table's schema, so the cleanup must name app.orders_user_idx.
+name: concurrent-index-in-schema
+setup: |
+  CREATE SCHEMA app;
+  CREATE TABLE app.orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);
+  INSERT INTO app.orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 1
+  statements:
+    - sql: CREATE INDEX CONCURRENTLY orders_user_idx ON app.orders (user_id)
+sessions:
+  writer:
+    statements:
+      - BEGIN
+      - INSERT INTO app.orders (user_id, total) VALUES (1, 10)
+      - COMMIT
+assert:
+  - SELECT indisvalid FROM pg_index WHERE indexrelid = 'app.orders_user_idx'::regclass; -- built and valid

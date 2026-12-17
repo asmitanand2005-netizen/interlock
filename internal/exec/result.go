@@ -24,6 +24,7 @@ type Statement struct {
 	Timeout  bool     `json:"timeout,omitempty"`  // a lock_timeout abort: real (55P03) or played by migration.timeout (57014 after our cancel)
 	Deadlock bool     `json:"deadlock,omitempty"` // SQLSTATE 40P01
 	Skipped  []string `json:"skipped,omitempty"`  // migration steps dropped because their transaction was rolled back
+	Retry    bool     `json:"retry,omitempty"`    // the migration's transaction was queued again (retry)
 }
 
 // SessionState is one session after the executor settled.
@@ -32,6 +33,10 @@ type SessionState struct {
 	Pending   string   `json:"pending,omitempty"`    // step still waiting for a lock, or "" if none
 	BlockedBy []string `json:"blocked_by,omitempty"` // sessions in pg_blocking_pids for Pending
 	Tx        string   `json:"tx,omitempty"`         // idle, in-transaction or failed-transaction (only when Pending is "")
+	Last      string   `json:"last,omitempty"`       // last statement of this session that returned
+	// Hold is the migration's hold for Pending, or for its open transaction
+	// when idle in one: brief, long or group. Empty for app sessions.
+	Hold string `json:"hold,omitempty"`
 }
 
 // Lock is a pg_locks row with session names instead of pids.
@@ -57,8 +62,11 @@ type StepResult struct {
 	// Cycle lists the sessions of a wait-for cycle seen while settling, sorted.
 	// PostgreSQL then broke it (deadlock error or queue rearrangement) before
 	// the step ended.
-	Cycle    []string `json:"cycle,omitempty"`
-	Snapshot Snapshot `json:"snapshot"`
+	Cycle []string `json:"cycle,omitempty"`
+	// CycleLocks are the cycle's sessions' locks when the cycle was first
+	// seen: who waited for what, before PostgreSQL broke it.
+	CycleLocks []Lock   `json:"cycle_locks,omitempty"`
+	Snapshot   Snapshot `json:"snapshot"`
 }
 
 // String renders the result as stable text: names, outcomes, SQLSTATE codes
@@ -83,6 +91,9 @@ func (r StepResult) String() string {
 		}
 		if len(f.Skipped) > 0 {
 			fmt.Fprintf(&b, " skipped %v", f.Skipped)
+		}
+		if f.Retry {
+			fmt.Fprintf(&b, " retry")
 		}
 		b.WriteString("\n")
 	}

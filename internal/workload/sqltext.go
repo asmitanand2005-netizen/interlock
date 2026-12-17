@@ -16,6 +16,17 @@ import (
 // become a space and literal contents become a placeholder, so a word such as
 // CONCURRENTLY inside a comment or string is never mistaken for SQL.
 func scanSQL(sql string) (code string, statements int) {
+	return scan(sql, false)
+}
+
+// WithoutComments returns sql with comments replaced by a space and every
+// literal kept as written.
+func WithoutComments(sql string) string {
+	code, _ := scan(sql, true)
+	return code
+}
+
+func scan(sql string, keepLiterals bool) (code string, statements int) {
 	var b strings.Builder
 	nonEmpty := false // current statement has code
 	end := func() {
@@ -65,9 +76,17 @@ func scanSQL(sql string) (code string, statements int) {
 				}
 				j++
 			}
-			b.WriteByte(c)
-			b.WriteString("x")
-			b.WriteByte(c)
+			end := j + 1
+			if end > len(sql) {
+				end = len(sql) // unterminated
+			}
+			if keepLiterals {
+				b.WriteString(sql[i:end])
+			} else {
+				b.WriteByte(c)
+				b.WriteString("x")
+				b.WriteByte(c)
+			}
 			nonEmpty = true
 			i = j + 1
 		case c == '$':
@@ -77,9 +96,14 @@ func scanSQL(sql string) (code string, statements int) {
 				if j < 0 {
 					j = len(rest) - len(tag) // unterminated: swallow the rest
 				}
-				b.WriteString("$x$")
+				stop := i + len(tag) + j + len(tag)
+				if keepLiterals {
+					b.WriteString(sql[i:min(stop, len(sql))])
+				} else {
+					b.WriteString("$x$")
+				}
 				nonEmpty = true
-				i += len(tag) + j + len(tag)
+				i = stop
 				continue
 			}
 			b.WriteByte(c)
@@ -138,4 +162,41 @@ var concurrentlyRE = regexp.MustCompile(`(?i)\bCONCURRENTLY\b`)
 func IsConcurrently(sql string) bool {
 	code, _ := scanSQL(sql)
 	return concurrentlyRE.MatchString(code)
+}
+
+// checkAssert accepts one query whose parentheses balance. The executor
+// wraps an assert as SELECT (<assert>)::bool, so unbalanced text could
+// otherwise change what is asked: "SELECT false) OR (true" would pass.
+func checkAssert(sql string) error {
+	if err := checkSingle("the assert", sql); err != nil {
+		return err
+	}
+	code, _ := scanSQL(sql)
+	depth := 0
+	for _, r := range code {
+		switch r {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		}
+		if depth < 0 {
+			break
+		}
+	}
+	if depth != 0 {
+		return fmt.Errorf("the assert's parentheses do not balance")
+	}
+	return nil
+}
+
+// AssertQuery is an assert ready to wrap in SELECT (...)::bool: comments
+// removed (a trailing line comment would swallow the closing parenthesis)
+// and final semicolons dropped.
+func AssertQuery(sql string) string {
+	s := strings.TrimSpace(WithoutComments(sql))
+	for strings.HasSuffix(s, ";") {
+		s = strings.TrimSpace(strings.TrimSuffix(s, ";"))
+	}
+	return s
 }

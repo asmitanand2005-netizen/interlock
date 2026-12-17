@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -91,6 +92,23 @@ type Executor struct {
 	byPID  map[uint32]*session
 	mig    *session // nil when the workload has no migration statements
 
+	// units holds each migration transaction's steps as compiled, so a retry
+	// can queue a fresh copy. attempts counts retries per unit.
+	units    map[int][]workload.Step
+	attempts map[int]int
+	// indexExisted records, per unit, whether a CREATE INDEX CONCURRENTLY's
+	// index already existed before its latest attempt. Only an index the
+	// failed attempt created itself is dropped before the retry.
+	indexExisted map[int]bool
+	// incomplete lists migration steps whose transaction failed for good:
+	// a non-timeout error, or a timeout with no retries left.
+	incomplete []string
+
+	// cycleLocks holds the locks of the sessions in a wait-for cycle, taken
+	// when the cycle was first seen in the current step (before PostgreSQL
+	// broke it).
+	cycleLocks []Lock
+
 	broken error // set after an engine error; every later call fails
 }
 
@@ -107,6 +125,14 @@ func Start(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload
 	e := &Executor{
 		srv: srv, tpl: tpl, plan: plan, opts: opts, db: db, cancel: cancel,
 		byName: map[string]*session{}, byPID: map[uint32]*session{},
+		units: map[int][]workload.Step{}, attempts: map[int]int{}, indexExisted: map[int]bool{},
+	}
+	for _, sp := range plan.Sessions {
+		if sp.Name == workload.MigrationSession {
+			for _, st := range sp.Steps {
+				e.units[st.Unit] = append(e.units[st.Unit], st)
+			}
+		}
 	}
 	if e.monitor, err = srv.Connect(ctx, db, "interlock:monitor"); err != nil {
 		_ = e.Close(context.WithoutCancel(ctx)) // the start error is the one to report
@@ -164,7 +190,8 @@ func (e *Executor) connect(ctx context.Context, sp workload.SessionPlan) (*sessi
 		}
 	}
 	s := &session{
-		name: sp.Name, conn: conn, steps: sp.Steps,
+		// A copy: retries insert steps, and the plan is shared by every run.
+		name: sp.Name, conn: conn, steps: slices.Clone(sp.Steps),
 		reqs: make(chan string), res: make(chan error, 1), exited: make(chan struct{}),
 	}
 	if err := conn.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&s.pid); err != nil {
@@ -245,21 +272,28 @@ func (e *Executor) Step(ctx context.Context, id string) (StepResult, error) {
 			return StepResult{}, fmt.Errorf("%w: %s (enabled: %v)", ErrNotEnabled, id, e.Enabled())
 		}
 		st := s.steps[s.next]
+		if s == e.mig {
+			if err := e.noteIndex(ctx, st); err != nil {
+				return StepResult{}, e.fail(err)
+			}
+		}
 		s.next++
 		s.inflight = &st
+		s.sentHold = st.Hold
 		s.blocked = false
 		sent = st.ID
 		s.reqs <- st.SQL
 	}
 
 	res := StepResult{Step: id, Outcome: Blocked}
+	e.cycleLocks = nil
 	finished, cycle, err := e.settle(ctx)
 	if err != nil {
 		return res, e.fail(fmt.Errorf("step %s: %w", id, err))
 	}
 	finished = append(early, finished...)
 	sort.Slice(finished, func(i, j int) bool { return finished[i].Step < finished[j].Step })
-	res.Finished, res.Cycle = finished, cycle
+	res.Finished, res.Cycle, res.CycleLocks = finished, cycle, e.cycleLocks
 	if f, ok := res.Finish(sent); ok {
 		res.Outcome = f.Outcome
 	}
@@ -344,27 +378,39 @@ func (e *Executor) settle(ctx context.Context) ([]Statement, []string, error) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("%w: %w", ErrEngine, err)
 		}
-		allWaiting := true
+		var stuck []*session
+		var stuckPIDs []uint32
 		for _, s := range flying {
-			if !waiting[s.pid] || len(s.res) > 0 {
-				allWaiting = false
+			if waiting[s.pid] && len(s.res) == 0 {
+				stuck = append(stuck, s)
+				stuckPIDs = append(stuckPIDs, s.pid)
 			}
 		}
+		allWaiting := len(stuck) == len(flying)
 
-		if allWaiting {
-			// 3. Who waits for whom? Stable only without a cycle.
-			blockers, err := pg.BlockingPIDs(ctx, e.monitor, pids)
+		// 3. Who waits for whom? Checked whenever two or more statements
+		// wait, even while another still runs: a cycle can form beside a
+		// slow statement, and PostgreSQL breaks it 50ms later. The run is
+		// stable only when everything waits and there is no cycle.
+		if len(stuck) >= 2 || allWaiting {
+			blockers, err := pg.BlockingPIDs(ctx, e.monitor, stuckPIDs)
 			if err != nil {
 				return nil, nil, fmt.Errorf("%w: %w", ErrEngine, err)
 			}
 			graph := map[string][]string{}
 			complete := true
-			for _, s := range flying {
+			for _, s := range stuck {
 				if len(blockers[s.pid]) == 0 {
 					complete = false // just granted; look again
 				}
 				for _, b := range blockers[s.pid] {
 					other := e.byPID[b]
+					if other == nil && !allWaiting {
+						// Only looking for cycles while something still runs:
+						// a passing outside holder is not fatal yet.
+						complete = false
+						continue
+					}
 					if other == nil {
 						return nil, nil, fmt.Errorf("%w: %s is blocked by backend %d, which is not part of the run (another client, or autovacuum left on)", ErrEngine, s.name, b)
 					}
@@ -374,8 +420,11 @@ func (e *Executor) settle(ctx context.Context) ([]Statement, []string, error) {
 			if c := findCycle(graph); c != nil {
 				if cycle == nil {
 					cycle = c
+					if err := e.captureCycleLocks(ctx, c); err != nil {
+						return nil, nil, err
+					}
 				}
-			} else if complete {
+			} else if allWaiting && complete {
 				for _, s := range flying {
 					s.blocked = true
 				}
@@ -392,14 +441,19 @@ func (e *Executor) settle(ctx context.Context) ([]Statement, []string, error) {
 	return finished, cycle, nil
 }
 
-// handle records a returned statement. When a migration statement inside an
-// engine-managed transaction fails (a lock_timeout abort, the played
-// migration.timeout, or any other error), the engine rolls the transaction
-// back at once, which releases its locks, and skips the rest of that
-// transaction's steps. Re-running it (retry) is M2's job.
+// handle records a returned statement. When a migration statement fails,
+// the engine rolls its transaction back at once (which releases its locks)
+// and skips the rest of that transaction's steps. If the failure was a
+// lock_timeout (real or played) and the workload allows retries, it then
+// queues a fresh copy of the whole transaction as the migration's next steps,
+// with the same step IDs, so a schedule simply names them again. A failed
+// CREATE INDEX CONCURRENTLY gets a cleanup step first (see
+// workload.CleanupStep). Any other failure, or a timeout with no retries
+// left, means the migration did not complete.
 func (e *Executor) handle(ctx context.Context, s *session, err error) (Statement, error) {
 	st := *s.inflight
 	s.inflight, s.blocked = nil, false
+	s.last = st.ID
 	cancelled := s.cancelled
 	s.cancelled = false
 
@@ -413,7 +467,11 @@ func (e *Executor) handle(ctx context.Context, s *session, err error) (Statement
 		return r, fmt.Errorf("%w: %s: %w", ErrEngine, st.ID, err)
 	}
 	r.Outcome, r.Code, r.Message = Failed, pgErr.Code, pgErr.Message
-	r.Timeout = r.Code == codeLockNotAvailable || (r.Code == codeQueryCanceled && cancelled)
+	// A 55P03 is the migration's lock_timeout only when the real timer runs;
+	// otherwise every session waits up to the engine's 1h, so a 55P03 comes
+	// from NOWAIT. (With the real timer the two cannot be told apart.)
+	realTimeout := r.Code == codeLockNotAvailable && s == e.mig && e.opts.RealLockTimeout && e.plan.LockTimeout != ""
+	r.Timeout = realTimeout || (r.Code == codeQueryCanceled && cancelled)
 	r.Deadlock = r.Code == codeDeadlock
 
 	if s.name != workload.MigrationSession {
@@ -428,7 +486,71 @@ func (e *Executor) handle(ctx context.Context, s *session, err error) (Statement
 		r.Skipped = append(r.Skipped, s.steps[s.next].ID)
 		s.next++
 	}
+	if r.Timeout && e.attempts[st.Unit] < e.plan.Workload.Migration.Retry {
+		e.attempts[st.Unit]++
+		r.Retry = true
+		var again []workload.Step
+		for _, u := range e.units[st.Unit] {
+			if c, ok := workload.CleanupStep(u); ok && !e.indexExisted[u.Unit] {
+				again = append(again, c)
+			}
+			again = append(again, u)
+		}
+		s.steps = slices.Concat(s.steps[:s.next], again, s.steps[s.next:])
+		return r, nil
+	}
+	e.incomplete = append(e.incomplete, st.ID)
 	return r, nil
+}
+
+// noteIndex records whether the index a CREATE INDEX CONCURRENTLY step
+// builds exists before the step runs. It asks on the migration's own
+// connection, so an unqualified name resolves through the migration's
+// search_path exactly as the CREATE and the cleanup's DROP will. The session
+// is idle here (no statement in flight), so its goroutine is not using the
+// connection.
+func (e *Executor) noteIndex(ctx context.Context, st workload.Step) error {
+	name := workload.ConcurrentIndex(st.SQL)
+	if name == "" {
+		return nil
+	}
+	qctx, cancel := pg.Bounded(ctx)
+	defer cancel()
+	var exists bool
+	if err := e.mig.conn.QueryRow(qctx, "SELECT to_regclass($1) IS NOT NULL", name).Scan(&exists); err != nil {
+		return fmt.Errorf("%w: look up index %s: %w", ErrEngine, name, err)
+	}
+	e.indexExisted[st.Unit] = exists
+	return nil
+}
+
+// MigrationIncomplete lists the migration steps whose transaction failed for
+// good. Empty means every migration transaction that ran committed.
+func (e *Executor) MigrationIncomplete() []string { return slices.Clone(e.incomplete) }
+
+// captureCycleLocks records the locks of the sessions in a cycle.
+func (e *Executor) captureCycleLocks(ctx context.Context, cycle []string) error {
+	var pids []uint32
+	for _, name := range cycle {
+		pids = append(pids, e.byName[name].pid)
+	}
+	locks, err := pg.Locks(ctx, e.monitor, pids)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrEngine, err)
+	}
+	e.cycleLocks = e.namedLocks(locks)
+	return nil
+}
+
+func (e *Executor) namedLocks(locks []pg.Lock) []Lock {
+	out := make([]Lock, 0, len(locks))
+	for _, l := range locks {
+		out = append(out, Lock{
+			Session: e.byPID[l.PID].name, LockType: l.LockType, Relation: l.Relation, Mode: l.Mode, Granted: l.Granted,
+		})
+	}
+	sortLocks(out)
+	return out
 }
 
 // syncExec runs one statement on an idle session and waits for it. Used only
@@ -454,9 +576,10 @@ func (e *Executor) snapshot(ctx context.Context) (Snapshot, error) {
 		return snap, fmt.Errorf("%w: %w", ErrEngine, err)
 	}
 	for _, s := range e.order {
-		st := SessionState{Name: s.name}
+		st := SessionState{Name: s.name, Last: s.last}
 		if s.inflight != nil {
 			st.Pending = s.inflight.ID
+			st.Hold = s.inflight.Hold
 			for _, b := range blockers[s.pid] {
 				name := fmt.Sprintf("external:%d", b) // settle already rejects these; kept safe anyway
 				if other := e.byPID[b]; other != nil {
@@ -469,6 +592,9 @@ func (e *Executor) snapshot(ctx context.Context) (Snapshot, error) {
 			switch s.txStatus() {
 			case 'T':
 				st.Tx = "in-transaction"
+				if s.name == workload.MigrationSession {
+					st.Hold = s.sentHold // the open engine transaction's hold
+				}
 			case 'E':
 				st.Tx = "failed-transaction"
 			default:
@@ -481,13 +607,33 @@ func (e *Executor) snapshot(ctx context.Context) (Snapshot, error) {
 	if err != nil {
 		return snap, fmt.Errorf("%w: %w", ErrEngine, err)
 	}
-	for _, l := range locks {
-		snap.Locks = append(snap.Locks, Lock{
-			Session: e.byPID[l.PID].name, LockType: l.LockType, Relation: l.Relation, Mode: l.Mode, Granted: l.Granted,
-		})
-	}
-	sortLocks(snap.Locks)
+	snap.Locks = e.namedLocks(locks)
 	return snap, nil
+}
+
+// CheckAsserts runs each of the workload's assert queries on the run
+// database. A query that fails or returns anything but true does not pass;
+// that is a result about the workload, not an engine error.
+func (e *Executor) CheckAsserts(ctx context.Context) ([]AssertResult, error) {
+	var out []AssertResult
+	for _, a := range e.plan.Workload.Assert {
+		r := AssertResult{SQL: a}
+		var ok *bool
+		actx, cancel := pg.Bounded(ctx)
+		err := e.monitor.QueryRow(actx, "SELECT ("+workload.AssertQuery(a)+")::bool").Scan(&ok)
+		cancel()
+		var pgErr *pgconn.PgError
+		switch {
+		case errors.As(err, &pgErr):
+			r.Error = pgErr.Message
+		case err != nil:
+			return out, fmt.Errorf("%w: assert: %w", ErrEngine, err)
+		default:
+			r.Passed = ok != nil && *ok
+		}
+		out = append(out, r)
+	}
+	return out, nil
 }
 
 // Fingerprint describes the run database's schema and data (see

@@ -1,0 +1,4 @@
+DEADLOCK, seen after step migration.1
+  PostgreSQL aborted one of them with 40P01; which one depends on timing, so only the cycle is compared.
+  The cycle formed and was broken between two polls, so who waited for what was not observed.
+  Fix: take locks in the same order in the migration and the app, or have the migration lock every table it needs in its first statement.
