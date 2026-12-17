@@ -126,30 +126,52 @@ func TestDFSCountsMatchBruteForce(t *testing.T) {
 	}
 }
 
-// A replayed prefix that observes something else ends the search with
-// ErrDiverged instead of exploring a different tree.
+// A replayed prefix that observes something else, or finds other steps
+// enabled, ends the search with ErrDiverged instead of exploring a
+// different tree.
 func TestDFSDetectsDivergence(t *testing.T) {
-	d := NewDFS(1)
-	m := model{sessions: []string{"a", "b"}, steps: map[string]int{"a": 2, "b": 1}}
-	var err error
-	for run := 0; d.Next() && err == nil; run++ {
-		pos := map[string]int{}
-		var last *exec.StepResult
-		for {
-			var id string
-			if id, err = d.Choose(last, m.enabled(pos)); err != nil || id == "" {
-				break
-			}
-			pos[sessionOf(id)]++
-			out := exec.Done
+	for _, c := range []struct {
+		name    string
+		outcome func(run int, id string) exec.Outcome
+		extra   func(run int, pos map[string]int) []string
+	}{
+		{"outcome", func(run int, id string) exec.Outcome {
 			if run > 0 && id == "a.1" {
-				out = exec.Blocked // a.1 blocks on every run after the first
+				return exec.Blocked // a.1 blocks on every run after the first
 			}
-			last = &exec.StepResult{Step: id, Outcome: out}
-		}
-		d.End(Pass)
-	}
-	if !errors.Is(err, ErrDiverged) {
-		t.Fatalf("err = %v, want ErrDiverged", err)
+			return exec.Done
+		}, nil},
+		{"enabled", func(int, string) exec.Outcome { return exec.Done }, func(run int, pos map[string]int) []string {
+			if run > 0 && pos["a"] == 1 && pos["b"] == 0 {
+				return []string{"c.1"} // after a.1, a step appears that the first run never had
+			}
+			return nil
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := NewDFS(1)
+			m := model{sessions: []string{"a", "b"}, steps: map[string]int{"a": 2, "b": 1}}
+			var err error
+			for run := 0; d.Next() && err == nil; run++ {
+				pos := map[string]int{}
+				var last *exec.StepResult
+				for {
+					en := m.enabled(pos)
+					if c.extra != nil {
+						en = append(en, c.extra(run, pos)...)
+					}
+					var id string
+					if id, err = d.Choose(last, en); err != nil || id == "" {
+						break
+					}
+					pos[sessionOf(id)]++
+					last = &exec.StepResult{Step: id, Outcome: c.outcome(run, id)}
+				}
+				d.End(Pass)
+			}
+			if !errors.Is(err, ErrDiverged) {
+				t.Fatalf("err = %v, want ErrDiverged", err)
+			}
+		})
 	}
 }

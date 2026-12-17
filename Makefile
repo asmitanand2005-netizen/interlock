@@ -1,6 +1,6 @@
 # Interlock make targets. Later milestones add eval, demo and regress.
 
-.PHONY: up down test vet bench-reset lint fuzz
+.PHONY: up down test vet bench-reset lint fuzz plant
 
 # Start PostgreSQL 16 and wait until it accepts connections.
 up:
@@ -37,3 +37,8 @@ fuzz:
 	go test ./internal/workload -run '^$$' -fuzz=FuzzScanSQL -fuzztime=2m
 	go test ./internal/oracle -run '^$$' -fuzz=FuzzEdges -fuzztime=2m
 	go test ./internal/oracle -run '^$$' -fuzz=FuzzAnalyze -fuzztime=2m
+
+# Plant deliberate bugs one at a time in a copy of the module and check that
+# a test catches each. Needs the database from `make up`.
+plant:
+	go run ./scripts/plantbugs
