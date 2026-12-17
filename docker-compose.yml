@@ -1,8 +1,13 @@
 # One PostgreSQL 16 server for local development and tests.
 # Start it with `make up`; stop it with `make down`.
+# One compose project for every checkout of the repo (worktrees included),
+# so they all share one database instead of fighting over port 5432.
+name: interlock
 services:
   postgres:
-    image: postgres:16
+    # Pinned by digest (PostgreSQL 16.16), the same as in ci.yml. Bump both
+    # on purpose; TestImagePinnedTheSame checks that they match.
+    image: postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
     # The data is thrown away after every run, so durability is wasted time:
     # fsync=off and synchronous_commit=off make CREATE DATABASE and commits
     # cheap. autovacuum=off stops a background worker from taking table

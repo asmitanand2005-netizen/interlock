@@ -109,13 +109,13 @@ func Start(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload
 		byName: map[string]*session{}, byPID: map[uint32]*session{},
 	}
 	if e.monitor, err = srv.Connect(ctx, db, "interlock:monitor"); err != nil {
-		e.Close(context.WithoutCancel(ctx))
+		_ = e.Close(context.WithoutCancel(ctx)) // the start error is the one to report
 		return nil, err
 	}
 	for _, sp := range plan.Sessions {
 		s, err := e.connect(ctx, sp)
 		if err != nil {
-			e.Close(context.WithoutCancel(ctx))
+			_ = e.Close(context.WithoutCancel(ctx)) // the start error is the one to report
 			return nil, fmt.Errorf("session %s: %w", sp.Name, err)
 		}
 		e.order = append(e.order, s)
@@ -124,7 +124,10 @@ func Start(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload
 		if s.name == workload.MigrationSession {
 			e.mig = s
 		}
-		go s.loop(loopCtx)
+		// loopCtx deliberately does not inherit ctx: the goroutine must
+		// outlive this call. It has its own deadline (RunTimeout) and Close
+		// cancels it.
+		go s.loop(loopCtx) //nolint:contextcheck // see above
 	}
 	return e, nil
 }
@@ -339,7 +342,7 @@ func (e *Executor) settle(ctx context.Context) ([]Statement, []string, error) {
 		// 2. Are all of them waiting for a lock?
 		waiting, err := pg.WaitingPIDs(ctx, e.monitor, pids)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%w: %v", ErrEngine, err)
+			return nil, nil, fmt.Errorf("%w: %w", ErrEngine, err)
 		}
 		allWaiting := true
 		for _, s := range flying {
@@ -352,7 +355,7 @@ func (e *Executor) settle(ctx context.Context) ([]Statement, []string, error) {
 			// 3. Who waits for whom? Stable only without a cycle.
 			blockers, err := pg.BlockingPIDs(ctx, e.monitor, pids)
 			if err != nil {
-				return nil, nil, fmt.Errorf("%w: %v", ErrEngine, err)
+				return nil, nil, fmt.Errorf("%w: %w", ErrEngine, err)
 			}
 			graph := map[string][]string{}
 			complete := true
@@ -407,7 +410,7 @@ func (e *Executor) handle(ctx context.Context, s *session, err error) (Statement
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) {
 		// Not an SQL error: the connection itself failed.
-		return r, fmt.Errorf("%w: %s: %v", ErrEngine, st.ID, err)
+		return r, fmt.Errorf("%w: %s: %w", ErrEngine, st.ID, err)
 	}
 	r.Outcome, r.Code, r.Message = Failed, pgErr.Code, pgErr.Message
 	r.Timeout = r.Code == codeLockNotAvailable || (r.Code == codeQueryCanceled && cancelled)
@@ -418,7 +421,7 @@ func (e *Executor) handle(ctx context.Context, s *session, err error) (Statement
 	}
 	if st.Kind != workload.KindSingle && s.txStatus() != 'I' {
 		if rerr := e.syncExec(s, "ROLLBACK"); rerr != nil {
-			return r, fmt.Errorf("%w: rollback after %s: %v", ErrEngine, st.ID, rerr)
+			return r, fmt.Errorf("%w: rollback after %s: %w", ErrEngine, st.ID, rerr)
 		}
 	}
 	for s.hasNext() && s.steps[s.next].Unit == st.Unit {
@@ -448,7 +451,7 @@ func (e *Executor) snapshot(ctx context.Context) (Snapshot, error) {
 	}
 	blockers, err := pg.BlockingPIDs(ctx, e.monitor, pids)
 	if err != nil {
-		return snap, fmt.Errorf("%w: %v", ErrEngine, err)
+		return snap, fmt.Errorf("%w: %w", ErrEngine, err)
 	}
 	for _, s := range e.order {
 		st := SessionState{Name: s.name}
@@ -476,7 +479,7 @@ func (e *Executor) snapshot(ctx context.Context) (Snapshot, error) {
 	}
 	locks, err := pg.Locks(ctx, e.monitor, pids)
 	if err != nil {
-		return snap, fmt.Errorf("%w: %v", ErrEngine, err)
+		return snap, fmt.Errorf("%w: %w", ErrEngine, err)
 	}
 	for _, l := range locks {
 		snap.Locks = append(snap.Locks, Lock{
@@ -516,7 +519,7 @@ func (e *Executor) Close(ctx context.Context) error {
 
 func (e *Executor) fail(err error) error {
 	if !errors.Is(err, ErrEngine) {
-		err = fmt.Errorf("%w: %v", ErrEngine, err)
+		err = fmt.Errorf("%w: %w", ErrEngine, err)
 	}
 	e.broken = err
 	return err

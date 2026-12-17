@@ -33,12 +33,12 @@ func fixture(t *testing.T, name string) (context.Context, *pg.Server, *pg.Templa
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { srv.Close(context.Background()) })
+	t.Cleanup(func() { mustClose(t, srv.Close(context.Background())) })
 	tpl, err := srv.NewTemplate(ctx, w.Setup)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { tpl.Drop(context.Background()) })
+	t.Cleanup(func() { mustClose(t, tpl.Drop(context.Background())) })
 	return ctx, srv, tpl, plan
 }
 
@@ -161,7 +161,7 @@ func TestTimeoutStepMatchesRealLockTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.Close(context.Background())
+	defer func() { mustClose(t, e.Close(context.Background())) }()
 	for _, id := range []string{"report.1", "report.2", "migration.1"} {
 		if _, err := e.Step(ctx, id); err != nil {
 			t.Fatal(err)
@@ -207,7 +207,7 @@ func TestTimeoutStepIsOfferedOnlyWhenItApplies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.Close(context.Background())
+	defer func() { mustClose(t, e.Close(context.Background())) }()
 	for _, id := range []string{"report.1", "report.2"} {
 		if _, err := e.Step(ctx, id); err != nil {
 			t.Fatal(err)
@@ -232,7 +232,7 @@ func TestTimeoutStepIsOfferedOnlyWhenItApplies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e2.Close(context.Background())
+	defer func() { mustClose(t, e2.Close(context.Background())) }()
 	for _, id := range []string{"report.1", "report.2", "migration.1"} {
 		if _, err := e2.Step(ctx2, id); err != nil {
 			t.Fatal(err)
@@ -331,7 +331,7 @@ func TestStepRejectsOutOfOrderSteps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.Close(context.Background())
+	defer func() { mustClose(t, e.Close(context.Background())) }()
 	if _, err := e.Step(ctx, "report.2"); !errors.Is(err, ErrNotEnabled) {
 		t.Fatalf("report.2 before report.1: %v, want ErrNotEnabled", err)
 	}
@@ -403,9 +403,9 @@ func burnCPU(t *testing.T, n int) (stop func()) {
 			if err != nil {
 				return
 			}
-			defer conn.Close(context.Background())
+			defer conn.Close(context.WithoutCancel(ctx))
 			for ctx.Err() == nil {
-				conn.Exec(ctx, "SELECT count(*) FROM generate_series(1, 20000000)")
+				_, _ = conn.Exec(ctx, "SELECT count(*) FROM generate_series(1, 20000000)") // cancelled by stop
 			}
 		}()
 	}
@@ -449,5 +449,14 @@ func TestCloseWithStatementInFlight(t *testing.T) {
 	}
 	if n != 0 {
 		t.Fatalf("run database %s still exists", db)
+	}
+}
+
+// mustClose reports a failed cleanup. A run database left behind would
+// quietly change later tests, so it is an error, not something to ignore.
+func mustClose(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Errorf("cleanup: %v", err)
 	}
 }

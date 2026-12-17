@@ -6,13 +6,25 @@ on:
   pull_request:
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16.0
+
   test:
     runs-on: ubuntu-latest
     services:
-      # Same image and credentials as docker-compose.yml, so the tests'
-      # default connection string works unchanged.
+      # Same image (pinned by digest), credentials and health check as
+      # docker-compose.yml, so the tests' default connection string works
+      # unchanged.
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
         env:
           POSTGRES_USER: interlock
           POSTGRES_PASSWORD: interlock
@@ -43,5 +55,10 @@ jobs:
             -c "SELECT pg_reload_conf()"
       - run: go vet ./...
       # -race finds data races between the executor and its session
-      # goroutines. It needs cgo, which the Linux runner has.
-      - run: go test -race ./...
+      # goroutines (it needs cgo, which the Linux runner has). -count=3 runs
+      # every test three times, because determinism is the core claim.
+      - run: go test -race -count=3 ./...
+      # A short fuzzing pass over the YAML loader and the SQL scanner on
+      # every run; longer runs are local (make fuzz).
+      - run: go test -run '^$' -fuzz=FuzzParse -fuzztime=20s ./internal/workload
+      - run: go test -run '^$' -fuzz=FuzzScanSQL -fuzztime=20s ./internal/workload

@@ -40,15 +40,17 @@ func scanSQL(sql string) (code string, statements int) {
 				if strings.HasPrefix(sql[i:], "/*") {
 					depth++
 					i += 2
-				} else if strings.HasPrefix(sql[i:], "*/") {
+					continue
+				}
+				if strings.HasPrefix(sql[i:], "*/") {
 					depth--
 					i += 2
 					if depth == 0 {
 						break
 					}
-				} else {
-					i++
+					continue
 				}
+				i++
 			}
 			b.WriteByte(' ')
 		case c == '\'' || c == '"':

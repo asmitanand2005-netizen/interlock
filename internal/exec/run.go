@@ -63,7 +63,13 @@ func Run(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.P
 	if err != nil {
 		return trace, err
 	}
-	defer e.Close(context.WithoutCancel(ctx))
+	defer func() {
+		// A failed cleanup could leak a database into later runs, so it is
+		// reported unless an earlier error already is.
+		if cerr := e.Close(context.WithoutCancel(ctx)); cerr != nil && err == nil {
+			err = fmt.Errorf("close: %w", cerr)
+		}
+	}()
 
 	for _, id := range schedule {
 		r, err := e.Step(ctx, id)

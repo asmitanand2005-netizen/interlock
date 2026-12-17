@@ -20,12 +20,12 @@ func openTemplate(t testing.TB, setup string) (context.Context, *Server, *Templa
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { s.Close(context.Background()) })
+	t.Cleanup(func() { mustClose(t, s.Close(context.Background())) })
 	tpl, err := s.NewTemplate(ctx, setup)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { tpl.Drop(context.Background()) })
+	t.Cleanup(func() { mustClose(t, tpl.Drop(context.Background())) })
 	return ctx, s, tpl
 }
 
@@ -101,7 +101,7 @@ func TestFingerprintSeesChanges(t *testing.T) {
 			t.Errorf("fingerprint unchanged by %q", change)
 		}
 		conn.Close(ctx)
-		tpl.DropRun(ctx, name)
+		mustClose(t, tpl.DropRun(ctx, name))
 	}
 }
 
@@ -114,7 +114,7 @@ func TestLockViews(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { tpl.DropRun(context.Background(), name) })
+	t.Cleanup(func() { mustClose(t, tpl.DropRun(context.Background(), name)) })
 	holder, _ := s.Connect(ctx, name, "holder")
 	waiter, _ := s.Connect(ctx, name, "waiter")
 	monitor, err := s.Connect(ctx, name, "monitor")
@@ -185,4 +185,13 @@ func TestLockViews(t *testing.T) {
 	holder.Close(ctx)
 	waiter.Close(ctx)
 	monitor.Close(ctx)
+}
+
+// mustClose reports a failed cleanup: a database left behind would quietly
+// change later tests.
+func mustClose(t testing.TB, err error) {
+	t.Helper()
+	if err != nil {
+		t.Errorf("cleanup: %v", err)
+	}
 }
