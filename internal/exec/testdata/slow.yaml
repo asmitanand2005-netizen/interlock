@@ -1,5 +1,6 @@
 # A statement that never settles within a short step timeout: used to check
 # cleanup after an engine error.
+version: 1
 name: slow-statement
 setup: |
   CREATE TABLE t (id int);

@@ -1,5 +1,6 @@
 # A long-hold type change behind an open read, with lock_timeout: the
 # timeout must roll back the engine's transaction and skip its COMMIT step.
+version: 1
 name: type-change-with-lock-timeout
 setup: |
   CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);

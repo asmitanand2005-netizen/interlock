@@ -1,6 +1,7 @@
 package exec
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,11 +13,16 @@ import (
 	"github.com/asmitanand2005-netizen/interlock/internal/workload"
 )
 
+// TraceVersion is the version of the trace format written by WriteJSON.
+const TraceVersion = 1
+
 // Trace is the record of one schedule run from start to finish. It is also
 // what Run writes as JSON when Options.TracePath is set: a run that diverged
 // or failed is debugged from it, and M2's explanation is built from the same
 // data.
 type Trace struct {
+	// Version is the trace format's version (TraceVersion).
+	Version     int          `json:"version"`
 	Workload    string       `json:"workload"`
 	Schedule    []string     `json:"schedule"`
 	Steps       []StepResult `json:"steps"`
@@ -63,6 +69,25 @@ func (t *Trace) WriteJSON(path string) error {
 	return os.WriteFile(path, append(data, '\n'), 0o644)
 }
 
+// ReadTrace reads a trace written by WriteJSON. It is strict: an unknown
+// field or another format version is an error, never silently ignored.
+func ReadTrace(path string) (*Trace, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var t Trace
+	if err := dec.Decode(&t); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if t.Version != TraceVersion {
+		return nil, fmt.Errorf("%s: trace version %d, this interlock reads version %d", path, t.Version, TraceVersion)
+	}
+	return &t, nil
+}
+
 // Run executes a whole schedule on a fresh database and closes it. The
 // schedule must finish the workload: every session sends every step and
 // nothing is left waiting.
@@ -101,7 +126,7 @@ type Chooser func(last *StepResult, enabled []string) (string, error)
 // statement waits forever, which the oracle reports. Asserts run only when
 // the workload finished and the migration completed.
 func RunWith(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.Plan, choose Chooser, opts Options) (trace *Trace, err error) {
-	trace = &Trace{Workload: plan.Workload.Name, Schedule: []string{}, Steps: []StepResult{}}
+	trace = &Trace{Version: TraceVersion, Workload: plan.Workload.Name, Schedule: []string{}, Steps: []StepResult{}}
 	if opts.TracePath != "" {
 		// Written on every exit path, errors included: that is when a trace
 		// is most useful.

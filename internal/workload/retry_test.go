@@ -67,7 +67,7 @@ func TestConcurrentIndexTarget(t *testing.T) {
 }
 
 func TestUnnamedConcurrentIndexRejected(t *testing.T) {
-	w := &Workload{
+	w := &Workload{Version: Version,
 		Name:      "x",
 		Migration: Migration{Statements: []MigrationStmt{{SQL: "CREATE INDEX CONCURRENTLY ON t (a)"}}},
 		Sessions:  map[string]Session{"a": {Statements: []string{"SELECT 1"}}},
@@ -87,7 +87,7 @@ func TestRetryRules(t *testing.T) {
 		if timeout != "" {
 			m.Settings = map[string]string{"lock_timeout": timeout}
 		}
-		return &Workload{Name: "x", Migration: m, Sessions: map[string]Session{"a": {Statements: []string{"SELECT 1"}}}}
+		return &Workload{Version: Version, Name: "x", Migration: m, Sessions: map[string]Session{"a": {Statements: []string{"SELECT 1"}}}}
 	}
 	cases := []struct {
 		name  string
@@ -118,7 +118,7 @@ func TestAsserts(t *testing.T) {
 		"SELECT 1; SELECT 2":                  false,
 		"   ":                                 false,
 	} {
-		w := &Workload{Name: "x", Assert: []string{a}, Sessions: map[string]Session{"a": {Statements: []string{"SELECT 1"}}}}
+		w := &Workload{Version: Version, Name: "x", Assert: []string{a}, Sessions: map[string]Session{"a": {Statements: []string{"SELECT 1"}}}}
 		if err := w.Validate(); (err == nil) != ok {
 			t.Errorf("assert %q: err = %v, want ok %t", a, err, ok)
 		}

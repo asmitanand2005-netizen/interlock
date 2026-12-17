@@ -1,6 +1,7 @@
 # b holds ACCESS EXCLUSIVE on customers. a and the migration's group both
 # hold a lock on orders and wait for customers. Then b asks for orders:
 # two cycles at once, (a, b) and (b, migration).
+version: 1
 name: two-deadlocks
 setup: |
   CREATE TABLE orders (id int);

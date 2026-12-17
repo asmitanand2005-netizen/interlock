@@ -45,6 +45,7 @@ func chainsPlan(t *testing.T, lockTimeout string) *workload.Plan {
 		settings = "  settings: {lock_timeout: " + lockTimeout + "}\n  retry: 2\n"
 	}
 	w, err := workload.Parse([]byte(`
+version: 1
 name: chains
 setup: CREATE TABLE orders (id int); CREATE TABLE customers (id int)
 migration:

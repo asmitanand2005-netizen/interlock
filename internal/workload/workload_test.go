@@ -7,6 +7,7 @@ import (
 )
 
 const example = `
+version: 1
 name: add-column-behind-open-read
 pattern: add-column-access-exclusive
 setup: |
@@ -74,7 +75,7 @@ func TestCompileExample(t *testing.T) {
 }
 
 func TestCompileLongAndGroup(t *testing.T) {
-	w := &Workload{
+	w := &Workload{Version: Version,
 		Name: "x",
 		Migration: Migration{
 			Statements: []MigrationStmt{
@@ -117,7 +118,7 @@ func TestCompileLongAndGroup(t *testing.T) {
 
 func TestValidateErrors(t *testing.T) {
 	base := func() *Workload {
-		return &Workload{
+		return &Workload{Version: Version,
 			Name:      "x",
 			Migration: Migration{Statements: []MigrationStmt{{SQL: "ALTER TABLE t ADD COLUMN b int"}}},
 			Sessions:  map[string]Session{"app": {Statements: []string{"BEGIN", "SELECT 1", "COMMIT"}}},
@@ -248,6 +249,7 @@ func TestSavepointsStayInTheTransaction(t *testing.T) {
 		}
 	}
 	w, err := Parse([]byte(`
+version: 1
 name: savepoint
 sessions:
   app:
@@ -261,7 +263,7 @@ sessions:
 // REFRESH MATERIALIZED VIEW CONCURRENTLY runs inside a transaction, so it
 // may be held long and may sit in a group.
 func TestRefreshConcurrentlyInATransaction(t *testing.T) {
-	w := &Workload{
+	w := &Workload{Version: Version,
 		Name: "x",
 		Migration: Migration{
 			Statements: []MigrationStmt{

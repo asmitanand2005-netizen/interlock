@@ -1,4 +1,5 @@
 # A long-hold type change with one retry.
+version: 1
 name: type-change-with-retry
 setup: |
   CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);

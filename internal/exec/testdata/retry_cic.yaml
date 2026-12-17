@@ -1,6 +1,7 @@
 # CREATE INDEX CONCURRENTLY waits for transactions that hold write locks on
 # the table. Cancelled in that wait, it leaves an INVALID index behind, so
 # its retry must drop that index first.
+version: 1
 name: concurrent-index-with-retry
 setup: |
   CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);

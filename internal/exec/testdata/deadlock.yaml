@@ -1,4 +1,5 @@
 # Two app sessions lock two tables in opposite orders.
+version: 1
 name: opposite-lock-order
 setup: |
   CREATE TABLE t1 (id int);

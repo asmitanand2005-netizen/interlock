@@ -1,5 +1,6 @@
 # The same concurrent index retry on a table outside public: the index lives
 # in the table's schema, so the cleanup must name app.orders_user_idx.
+version: 1
 name: concurrent-index-in-schema
 setup: |
   CREATE SCHEMA app;

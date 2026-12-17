@@ -2,6 +2,7 @@
 # a, while a waits for t3 held by b: a cycle. In the same step c, also
 # released, sleeps 0.5s, longer than deadlock_timeout. The cycle must still
 # be seen while c runs.
+version: 1
 name: deadlock-beside-slow
 setup: |
   CREATE TABLE t1 (id int);

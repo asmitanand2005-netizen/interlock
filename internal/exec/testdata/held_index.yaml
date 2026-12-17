@@ -1,5 +1,6 @@
 # A non-concurrent CREATE INDEX holds SHARE from its DDL step to its COMMIT
 # step; an insert needs ROW EXCLUSIVE, which conflicts with SHARE.
+version: 1
 name: create-index-during-writes
 pattern: create-index-share
 setup: |
