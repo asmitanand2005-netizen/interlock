@@ -1,5 +1,5 @@
 APP BLOCK on table orders, seen after step writer.1 (recorded, not a finding)
-  a          holds  SHARE             a.2          LOCK TABLE customers IN ACCESS EXCLUSIVE MODE
+  a          holds  SHARE             a.4          LOCK TABLE orders IN SHARE MODE
   migration  waits  ACCESS EXCLUSIVE  migration.1  ALTER TABLE orders ADD COLUMN status text
-  writer     waits  ROW EXCLUSIVE     writer.1     INSERT INTO orders (id) VALUES (1)             <- blocked by a's lock
+  writer     waits  ROW EXCLUSIVE     writer.1     INSERT INTO orders (id) VALUES (1)         <- blocked by a's lock
   writer's ROW EXCLUSIVE conflicts with a's granted SHARE, so it would wait even without the migration; the migration's queued request is not what blocks it.

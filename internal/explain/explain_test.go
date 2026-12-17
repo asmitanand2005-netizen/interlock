@@ -69,7 +69,7 @@ sessions:
   writer:
     statements: [INSERT INTO orders (id) VALUES (1)]
   a:
-    statements: [BEGIN, "LOCK TABLE customers IN ACCESS EXCLUSIVE MODE", SELECT count(*) FROM orders, COMMIT]
+    statements: [BEGIN, "LOCK TABLE customers IN ACCESS EXCLUSIVE MODE", SELECT count(*) FROM orders, "LOCK TABLE orders IN SHARE MODE", COMMIT]
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -137,7 +137,7 @@ func TestEventGoldens(t *testing.T) {
 		{"app_blocked", unbounded, oracle.Event{
 			Kind: oracle.AppBlocked, Victim: writer, Hold: workload.HoldBrief, StepID: "writer.1",
 			Blocker: party("migration", "migration.1", "orders", oracle.AccessExclusive, false),
-			Holders: []oracle.Party{*party("a", "a.2", "orders", oracle.Share, true)},
+			Holders: []oracle.Party{*party("a", "a.4", "orders", oracle.Share, true)},
 		}},
 		{"brief_held_running", unbounded, oracle.Event{
 			Kind: oracle.BriefHeldLock, Victim: writer, Hold: workload.HoldBrief, StepID: "writer.1",

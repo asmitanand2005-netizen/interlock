@@ -125,6 +125,21 @@ func FuzzEdges(f *testing.F) {
 				if e.Kind == BriefHeldLock && e.Hold != workload.HoldBrief {
 					t.Fatalf("brief held lock with hold %s", e.Hold)
 				}
+			case AppBlocked:
+				// The migration's request is queued, yet an app session's
+				// granted lock already conflicts with the victim, so the
+				// victim would wait anyway: never a finding.
+				if b.Granted || e.Kind.Finding() || len(e.Holders) == 0 {
+					t.Fatalf("app-blocked event %+v", e)
+				}
+				for _, h := range e.Holders {
+					if h.Session == workload.MigrationSession || h.Session == e.Victim.Session || !h.Granted ||
+						h.Relation != e.Victim.Relation || !Conflicts(h.Mode, e.Victim.Mode) ||
+						!slices.Contains(snap.Locks, lock(h.Session, h.Relation, h.Mode, true)) {
+						t.Fatalf("app-blocked holder %+v does not block victim %+v", h, e.Victim)
+					}
+				}
+				continue
 			default:
 				t.Fatalf("unexpected kind %s", e.Kind)
 			}
