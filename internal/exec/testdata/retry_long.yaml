@@ -1,0 +1,19 @@
+# A long-hold type change with one retry.
+name: type-change-with-retry
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 1
+  statements:
+    - sql: ALTER TABLE orders ALTER COLUMN total TYPE bigint
+      hold: long
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT
+assert:
+  - SELECT data_type = 'bigint' FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'total'
