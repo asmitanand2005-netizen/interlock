@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/asmitanand2005-netizen/interlock/internal/pg"
 	"github.com/asmitanand2005-netizen/interlock/internal/workload"
 )
@@ -355,5 +357,97 @@ func TestRunRejectsUnfinishedSchedule(t *testing.T) {
 	_, err := Run(ctx, srv, tpl, plan, []string{"report.1"}, Options{})
 	if err == nil || !strings.Contains(err.Error(), "before the workload finished") {
 		t.Fatalf("Run = %v", err)
+	}
+}
+
+// The review's reproduction: with the server busy, a cancel signal can land
+// a moment after pg_cancel_backend returns. The timeout step must still end
+// with the migration returned, every time. Sixteen queries burn the server's
+// CPU while 30 runs execute.
+func TestTimeoutStepUnderLoad(t *testing.T) {
+	if testing.Short() {
+		t.Skip("loads the database server")
+	}
+	ctx, srv, tpl, plan := fixture(t, "timeout")
+	stop := burnCPU(t, 16)
+	defer stop()
+
+	schedule := []string{"report.1", "report.2", "migration.1", "writer.1", workload.TimeoutStep, "report.3"}
+	var first string
+	for i := 0; i < 30; i++ {
+		trace, err := Run(ctx, srv, tpl, plan, schedule, Options{})
+		if err != nil {
+			t.Fatalf("run %d: %v", i, err)
+		}
+		step := trace.Steps[4]
+		if f, ok := step.Finish("migration.1"); !ok || !f.Timeout || step.Outcome != Failed {
+			t.Fatalf("run %d: timeout step did not end the migration's wait:\n%s", i, step)
+		}
+		if i == 0 {
+			first = trace.String()
+		} else if trace.String() != first {
+			t.Fatalf("run %d differs from run 0:\n%s\nvs\n%s", i, trace, first)
+		}
+	}
+}
+
+// burnCPU runs n long CPU-bound queries on the server until stop is called.
+func burnCPU(t *testing.T, n int) (stop func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{}, n)
+	for i := 0; i < n; i++ {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			conn, err := pgx.Connect(ctx, pg.DSN())
+			if err != nil {
+				return
+			}
+			defer conn.Close(context.Background())
+			for ctx.Err() == nil {
+				conn.Exec(ctx, "SELECT count(*) FROM generate_series(1, 20000000)")
+			}
+		}()
+	}
+	return func() {
+		cancel()
+		for i := 0; i < n; i++ {
+			<-done
+		}
+	}
+}
+
+// Close must work while a statement is still waiting for a lock: it drops
+// the run database with FORCE, which ends the waiting backend.
+func TestCloseWithStatementInFlight(t *testing.T) {
+	ctx, srv, tpl, plan := fixture(t, "queue_stall")
+	e, err := Start(ctx, srv, tpl, plan, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := e.db
+	for _, id := range []string{"report.1", "report.2", "migration.1", "writer.1"} {
+		if _, err := e.Step(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := time.Now()
+	if err := e.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("Close took %v", d)
+	}
+	conn, err := pgx.Connect(ctx, pg.DSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	var n int
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM pg_database WHERE datname = $1", db).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("run database %s still exists", db)
 	}
 }

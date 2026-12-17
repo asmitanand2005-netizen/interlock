@@ -157,6 +157,17 @@ func TestValidateErrors(t *testing.T) {
 			w.Migration.Statements = append(w.Migration.Statements, MigrationStmt{SQL: "DROP INDEX CONCURRENTLY i"})
 			w.Migration.Group = []int{1, 2}
 		}, "uses CONCURRENTLY"},
+		{"two statements in one", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"BEGIN", "SELECT 1; COMMIT"}}
+		}, "holds 2 statements"},
+		{"commit after a comment line", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"BEGIN", "SELECT 1", "-- end\nSELECT 2"}}
+		}, "open transaction"},
+		{"commit smuggled into migration", func(w *Workload) { w.Migration.Statements[0].SQL = "ALTER TABLE t ADD COLUMN b int; COMMIT" }, "holds 2 statements"},
+		{"only a comment", func(w *Workload) { w.Sessions["app"] = Session{Statements: []string{"-- nothing"}} }, "is empty"},
+		{"engine deadlock_timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"deadlock_timeout": "1s"} }, "set by the engine"},
+		{"zero lock_timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"lock_timeout": "0"} }, "positive duration"},
+		{"garbage lock_timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"lock_timeout": "2 sec"} }, "positive duration"},
 		{"negative retry", func(w *Workload) { w.Migration.Retry = -1 }, "retry"},
 		{"bad setting", func(w *Workload) { w.Migration.Settings = map[string]string{"x; DROP": "1"} }, "not a valid name"},
 		{"bad expect", func(w *Workload) { w.Expect = "maybe" }, "expect"},
@@ -205,6 +216,47 @@ func TestGuessHold(t *testing.T) {
 	for sql, want := range cases {
 		if got := GuessHold(sql); got != want {
 			t.Errorf("GuessHold(%q) = %s, want %s", sql, got, want)
+		}
+	}
+}
+
+// Comments and literals must not change what the loader sees.
+func TestScanSQL(t *testing.T) {
+	cases := []struct {
+		sql     string
+		keyword string
+		stmts   int
+		concur  bool
+	}{
+		{"COMMIT", "COMMIT", 1, false},
+		{"commit;", "COMMIT", 1, false},
+		{"/* done */ COMMIT", "COMMIT", 1, false},
+		{"/* a /* nested */ comment */ BEGIN", "BEGIN", 1, false},
+		{"-- note\nCOMMIT", "COMMIT", 1, false},
+		{"SELECT 'a;b' -- ; here\n", "SELECT", 1, false},
+		{"SELECT 'it''s; fine'", "SELECT", 1, false},
+		{`SELECT "odd;name" FROM t`, "SELECT", 1, false},
+		{"SELECT $$ ; $$, $tag$ ; $tag$", "SELECT", 1, false},
+		{"SELECT 1; SELECT 2", "SELECT", 2, false},
+		{"; ;", "", 0, false},
+		{"CREATE INDEX CONCURRENTLY i ON t (a)", "CREATE", 1, true},
+		{"CREATE INDEX i ON t (a) -- not concurrently", "CREATE", 1, false},
+		{"CREATE INDEX concurrently_idx ON t (a)", "CREATE", 1, false},
+		{"SELECT 'CONCURRENTLY'", "SELECT", 1, false},
+	}
+	for _, c := range cases {
+		_, n := scanSQL(c.sql)
+		if k := keyword(c.sql); k != c.keyword || n != c.stmts || IsConcurrently(c.sql) != c.concur {
+			t.Errorf("%q: keyword %q, %d statements, concurrently %v; want %q, %d, %v",
+				c.sql, k, n, IsConcurrently(c.sql), c.keyword, c.stmts, c.concur)
+		}
+	}
+}
+
+func TestValidLockTimeouts(t *testing.T) {
+	for _, v := range []string{"2s", "200ms", "1500", "0.5s", "1 min", "10min"} {
+		if !lockTimeoutRE.MatchString(v) {
+			t.Errorf("lock_timeout %q rejected", v)
 		}
 	}
 }

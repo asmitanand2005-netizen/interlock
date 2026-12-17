@@ -197,7 +197,8 @@ func (e *Executor) Step(ctx context.Context, id string) (StepResult, error) {
 	if e.broken != nil {
 		return StepResult{}, e.broken
 	}
-	var sent string // the statement this step is about
+	var sent string       // the statement this step is about
+	var early []Statement // statements collected before settle (the cancelled one)
 	if id == workload.TimeoutStep {
 		if !e.timeoutEnabled() {
 			return StepResult{}, fmt.Errorf("%w: %s (enabled: %v)", ErrNotEnabled, id, e.Enabled())
@@ -206,6 +207,21 @@ func (e *Executor) Step(ctx context.Context, id string) (StepResult, error) {
 		e.mig.cancelled = true
 		if err := pg.CancelBackend(ctx, e.monitor, e.mig.pid); err != nil {
 			return StepResult{}, e.fail(fmt.Errorf("cancel migration: %w", err))
+		}
+		// pg_cancel_backend only sends a signal and returns at once. Until the
+		// signal lands, pg_locks still shows the old wait, and settle would
+		// call that stable. So wait here for the cancelled statement itself
+		// to return. The run was settled, so the wait cannot end any other
+		// way than with 57014.
+		select {
+		case err := <-e.mig.res:
+			st, herr := e.handle(ctx, e.mig, err)
+			if herr != nil {
+				return StepResult{}, e.fail(herr)
+			}
+			early = append(early, st)
+		case <-time.After(e.opts.StepTimeout):
+			return StepResult{}, e.fail(fmt.Errorf("%w: cancelled migration did not return within %v", ErrEngine, e.opts.StepTimeout))
 		}
 	} else {
 		name, _, _ := strings.Cut(id, ".")
@@ -226,6 +242,8 @@ func (e *Executor) Step(ctx context.Context, id string) (StepResult, error) {
 	if err != nil {
 		return res, e.fail(fmt.Errorf("step %s: %w", id, err))
 	}
+	finished = append(early, finished...)
+	sort.Slice(finished, func(i, j int) bool { return finished[i].Step < finished[j].Step })
 	res.Finished, res.Cycle = finished, cycle
 	if f, ok := res.Finish(sent); ok {
 		res.Outcome = f.Outcome
@@ -333,7 +351,7 @@ func (e *Executor) settle(ctx context.Context) ([]Statement, []string, error) {
 				for _, b := range blockers[s.pid] {
 					other := e.byPID[b]
 					if other == nil {
-						return nil, nil, fmt.Errorf("%w: %s is blocked by backend %d, which is not part of the run (autovacuum on?)", ErrEngine, s.name, b)
+						return nil, nil, fmt.Errorf("%w: %s is blocked by backend %d, which is not part of the run (another client, or autovacuum left on)", ErrEngine, s.name, b)
 					}
 					graph[s.name] = append(graph[s.name], other.name)
 				}

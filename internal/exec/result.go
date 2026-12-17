@@ -73,11 +73,13 @@ func (r StepResult) String() string {
 	fmt.Fprintf(&b, "step %s: %s\n", r.Step, r.Outcome)
 	for _, f := range r.Finished {
 		fmt.Fprintf(&b, "  returned %s: %s", f.Step, f.Outcome)
-		if f.Code != "" {
-			fmt.Fprintf(&b, " %s", f.Code)
-		}
-		if f.Timeout {
+		switch {
+		case f.Timeout:
+			// A real 55P03 and a played 57014 are the same event, so they
+			// render the same way.
 			fmt.Fprintf(&b, " timeout")
+		case f.Code != "":
+			fmt.Fprintf(&b, " %s", f.Code)
 		}
 		if len(f.Skipped) > 0 {
 			fmt.Fprintf(&b, " skipped %v", f.Skipped)

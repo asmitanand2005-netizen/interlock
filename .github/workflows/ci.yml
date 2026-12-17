@@ -29,5 +29,19 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # Service containers cannot take server flags, so apply the same
+      # settings as docker-compose.yml's command line with ALTER SYSTEM.
+      # All three can change with a reload; no restart needed.
+      - name: Server settings (fsync, synchronous_commit, autovacuum off)
+        env:
+          PGPASSWORD: interlock
+        run: |
+          psql -h localhost -U interlock -d interlock -v ON_ERROR_STOP=1 \
+            -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET synchronous_commit = off" \
+            -c "ALTER SYSTEM SET autovacuum = off" \
+            -c "SELECT pg_reload_conf()"
       - run: go vet ./...
-      - run: go test ./...
+      # -race finds data races between the executor and its session
+      # goroutines. It needs cgo, which the Linux runner has.
+      - run: go test -race ./...

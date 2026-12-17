@@ -137,19 +137,30 @@ func (w *Workload) SessionNames() []string {
 
 var settingNameRE = regexp.MustCompile(`^[a-z_][a-z0-9_.]*$`)
 
+// lockTimeoutRE accepts a positive PostgreSQL duration: a number with an
+// optional unit (milliseconds when none). Zero would mean "no timeout", so a
+// fixture that sets it is rejected rather than read as the safe form.
+var lockTimeoutRE = regexp.MustCompile(`^0*[1-9][0-9]*(\.[0-9]+)?\s*(us|ms|s|min|h|d)?$|^0*\.[0-9]*[1-9][0-9]*\s*(us|ms|s|min|h|d)$`)
+
 func (m *Migration) validate() error {
 	if m.Retry < 0 {
 		return fmt.Errorf("migration.retry must be 0 or more")
 	}
-	for k := range m.Settings {
+	for k, v := range m.Settings {
 		if !settingNameRE.MatchString(k) {
 			return fmt.Errorf("migration setting %q is not a valid name", k)
+		}
+		if k == "deadlock_timeout" {
+			return fmt.Errorf("migration setting deadlock_timeout is set by the engine (50ms on every session)")
+		}
+		if k == "lock_timeout" && !lockTimeoutRE.MatchString(strings.TrimSpace(v)) {
+			return fmt.Errorf("migration lock_timeout %q: want a positive duration such as 2s or 500ms", v)
 		}
 	}
 	for i, s := range m.Statements {
 		n := i + 1
-		if strings.TrimSpace(s.SQL) == "" {
-			return fmt.Errorf("migration statement %d is empty", n)
+		if err := checkSingle(fmt.Sprintf("migration statement %d", n), s.SQL); err != nil {
+			return err
 		}
 		switch s.Hold {
 		case "", HoldBrief, HoldLong:
@@ -189,8 +200,8 @@ func checkTransactions(session string, stmts []string) error {
 	}
 	open := false
 	for i, s := range stmts {
-		if strings.TrimSpace(s) == "" {
-			return fmt.Errorf("session %s statement %d is empty", session, i+1)
+		if err := checkSingle(fmt.Sprintf("session %s statement %d", session, i+1), s); err != nil {
+			return err
 		}
 		switch keyword(s) {
 		case "BEGIN", "START":
@@ -211,25 +222,10 @@ func checkTransactions(session string, stmts []string) error {
 	return nil
 }
 
-// keyword returns the first word of a statement in upper case.
-func keyword(sql string) string {
-	f := strings.Fields(strings.TrimSpace(sql))
-	if len(f) == 0 {
-		return ""
-	}
-	return strings.ToUpper(strings.TrimSuffix(f[0], ";"))
-}
-
 func isTxnControl(k string) bool {
 	switch k {
 	case "BEGIN", "START", "COMMIT", "END", "ROLLBACK", "ABORT":
 		return true
 	}
 	return false
-}
-
-// IsConcurrently reports whether a statement uses CONCURRENTLY, which
-// PostgreSQL refuses to run inside a transaction block.
-func IsConcurrently(sql string) bool {
-	return strings.Contains(strings.ToUpper(sql), "CONCURRENTLY")
 }
