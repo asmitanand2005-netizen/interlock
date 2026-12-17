@@ -63,7 +63,7 @@ func BlockingPIDs(ctx context.Context, conn *pgx.Conn, pids []uint32) (map[uint3
 type Lock struct {
 	PID      uint32
 	LockType string // relation, transactionid, virtualxid, ...
-	Relation string // empty unless LockType is relation; schema-qualified outside public, so same-named tables stay apart
+	Relation string // empty unless LockType is relation; schema-qualified outside public (and outside temp schemas, whose number varies by backend), so same-named tables stay apart
 	Mode     string // e.g. AccessShareLock
 	Granted  bool
 }
@@ -78,7 +78,7 @@ func Locks(ctx context.Context, conn *pgx.Conn, pids []uint32) ([]Lock, error) {
 	defer cancel()
 	rows, err := conn.Query(ctx, `
 		SELECT l.pid, l.locktype,
-		       coalesce(CASE WHEN n.nspname = 'public' THEN c.relname ELSE n.nspname || '.' || c.relname END, ''),
+		       coalesce(CASE WHEN n.nspname = 'public' OR n.nspname LIKE 'pg\_temp\_%' THEN c.relname ELSE n.nspname || '.' || c.relname END, ''),
 		       l.mode, l.granted
 		FROM pg_locks l
 		LEFT JOIN pg_class c ON c.oid = l.relation AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())

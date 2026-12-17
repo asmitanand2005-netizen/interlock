@@ -192,8 +192,11 @@ func checkAssert(sql string) error {
 
 // AssertQuery is an assert ready to wrap in SELECT (...)::bool: comments
 // removed (a trailing line comment would swallow the closing parenthesis)
-// and a final semicolon dropped.
+// and final semicolons dropped.
 func AssertQuery(sql string) string {
 	s := strings.TrimSpace(WithoutComments(sql))
-	return strings.TrimSpace(strings.TrimSuffix(s, ";"))
+	for strings.HasSuffix(s, ";") {
+		s = strings.TrimSpace(strings.TrimSuffix(s, ";"))
+	}
+	return s
 }

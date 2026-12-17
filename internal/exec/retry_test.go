@@ -267,3 +267,48 @@ func TestCycleSeenBesideSlowStatement(t *testing.T) {
 		t.Fatalf("c.1 = %+v, want done in the same step\n%s", f, r)
 	}
 }
+
+// The existence check follows the migration's search_path: the index in
+// app already exists, so no cleanup step is queued and it survives.
+func TestConcurrentIndexRetryFollowsSearchPath(t *testing.T) {
+	ctx, srv, tpl, plan := fixture(t, "retry_cic_search_path")
+	e, err := Start(ctx, srv, tpl, plan, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { mustClose(t, e.Close(context.Background())) }()
+	for _, id := range []string{"vacuum.1", "vacuum.2", "migration.1", workload.TimeoutStep, "vacuum.3"} {
+		if _, err := e.Step(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := e.Enabled(), []string{"migration.1"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Enabled = %v, want %v (no cleanup)", got, want)
+	}
+	if r, err := e.Step(ctx, "migration.1"); err != nil || r.Outcome != Done {
+		t.Fatalf("retry: %v\n%s", err, r)
+	}
+	asserts, err := e.CheckAsserts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(asserts) != 1 || !asserts[0].Passed {
+		t.Fatalf("the original index was replaced: %+v", asserts)
+	}
+}
+
+// NOWAIT's 55P03 is a failure, not a timeout: no retry.
+func TestNowaitIsNotATimeout(t *testing.T) {
+	ctx, srv, tpl, plan := fixture(t, "nowait")
+	trace, err := Run(ctx, srv, tpl, plan, []string{"report.1", "report.2", "migration.1.begin", "migration.1", "report.3"}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ := trace.Steps[3].Finish("migration.1")
+	if f.Code != "55P03" || f.Timeout || f.Retry {
+		t.Fatalf("migration.1 = %+v, want a plain 55P03 failure", f)
+	}
+	if !reflect.DeepEqual(trace.MigrationIncomplete, []string{"migration.1"}) {
+		t.Fatalf("incomplete = %v", trace.MigrationIncomplete)
+	}
+}

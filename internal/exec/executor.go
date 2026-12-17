@@ -405,6 +405,12 @@ func (e *Executor) settle(ctx context.Context) ([]Statement, []string, error) {
 				}
 				for _, b := range blockers[s.pid] {
 					other := e.byPID[b]
+					if other == nil && !allWaiting {
+						// Only looking for cycles while something still runs:
+						// a passing outside holder is not fatal yet.
+						complete = false
+						continue
+					}
 					if other == nil {
 						return nil, nil, fmt.Errorf("%w: %s is blocked by backend %d, which is not part of the run (another client, or autovacuum left on)", ErrEngine, s.name, b)
 					}
@@ -461,9 +467,11 @@ func (e *Executor) handle(ctx context.Context, s *session, err error) (Statement
 		return r, fmt.Errorf("%w: %s: %w", ErrEngine, st.ID, err)
 	}
 	r.Outcome, r.Code, r.Message = Failed, pgErr.Code, pgErr.Message
-	// 55P03 is a timeout only when lock_timeout is what raised it; a NOWAIT
-	// raises the same code.
-	r.Timeout = (r.Code == codeLockNotAvailable && e.plan.LockTimeout != "") || (r.Code == codeQueryCanceled && cancelled)
+	// A 55P03 is the migration's lock_timeout only when the real timer runs;
+	// otherwise every session waits up to the engine's 1h, so a 55P03 comes
+	// from NOWAIT. (With the real timer the two cannot be told apart.)
+	realTimeout := r.Code == codeLockNotAvailable && s == e.mig && e.opts.RealLockTimeout && e.plan.LockTimeout != ""
+	r.Timeout = realTimeout || (r.Code == codeQueryCanceled && cancelled)
 	r.Deadlock = r.Code == codeDeadlock
 
 	if s.name != workload.MigrationSession {
@@ -496,7 +504,11 @@ func (e *Executor) handle(ctx context.Context, s *session, err error) (Statement
 }
 
 // noteIndex records whether the index a CREATE INDEX CONCURRENTLY step
-// builds exists before the step runs.
+// builds exists before the step runs. It asks on the migration's own
+// connection, so an unqualified name resolves through the migration's
+// search_path exactly as the CREATE and the cleanup's DROP will. The session
+// is idle here (no statement in flight), so its goroutine is not using the
+// connection.
 func (e *Executor) noteIndex(ctx context.Context, st workload.Step) error {
 	name := workload.ConcurrentIndex(st.SQL)
 	if name == "" {
@@ -505,7 +517,7 @@ func (e *Executor) noteIndex(ctx context.Context, st workload.Step) error {
 	qctx, cancel := pg.Bounded(ctx)
 	defer cancel()
 	var exists bool
-	if err := e.monitor.QueryRow(qctx, "SELECT to_regclass($1) IS NOT NULL", name).Scan(&exists); err != nil {
+	if err := e.mig.conn.QueryRow(qctx, "SELECT to_regclass($1) IS NOT NULL", name).Scan(&exists); err != nil {
 		return fmt.Errorf("%w: look up index %s: %w", ErrEngine, name, err)
 	}
 	e.indexExisted[st.Unit] = exists

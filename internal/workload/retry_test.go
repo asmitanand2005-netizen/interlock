@@ -88,6 +88,7 @@ func TestAsserts(t *testing.T) {
 		"SELECT true; -- the column is there": "SELECT true",
 		"SELECT 1 /* c */ ;\n":                "SELECT 1",
 		"SELECT ';'":                          "SELECT ';'",
+		"SELECT true; ;":                      "SELECT true",
 	} {
 		if got := AssertQuery(in); got != want {
 			t.Errorf("AssertQuery(%q) = %q, want %q", in, got, want)
