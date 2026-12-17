@@ -21,7 +21,7 @@ schedules and naming findings come next.
 make up           # start PostgreSQL 16 in Docker and wait until it is ready
 make test         # go test ./...
 make lint         # golangci-lint (same version as CI)
-make fuzz         # fuzz the YAML loader and SQL scanner, 2 minutes each
+make fuzz         # fuzz the YAML loader, SQL scanner and oracle, 2 minutes each
 make bench-reset  # time a database reset, FILE_COPY vs WAL_LOG
 make down         # stop it and delete its data
 ```
@@ -31,7 +31,10 @@ runs with `fsync`, `synchronous_commit` and `autovacuum` off: the data is
 disposable, and autovacuum would take table locks at unpredictable times.
 
 The tests connect to `postgres://interlock:interlock@localhost:5432/interlock`.
-Set `INTERLOCK_DSN` to use another server.
+Set `INTERLOCK_DSN` to use another server. The explanation's golden files
+are in `internal/explain/testdata/golden`; after an intended change to the
+text, rewrite them with `go test ./internal/explain -update` and review the
+diff.
 
 ## Layout
 
