@@ -1,4 +1,6 @@
-// Package oracle classifies a finished or blocked schedule: migration-induced stall, writes blocked by a granted migration lock, deadlock (40P01) or lock_timeout abort (55P03).
-//
-// Empty in M0. Built in M2.
+// Package oracle reads a schedule's trace and classifies what it saw: queue
+// stalls behind a waiting migration (unbounded, or bounded by lock_timeout),
+// app statements blocked by a lock the migration holds (long holds and brief
+// ones), deadlocks, lock_timeout aborts with their retries, and whether the
+// schedule passes. It works on snapshots only and never touches a database.
 package oracle
