@@ -477,7 +477,11 @@ func mustClose(t *testing.T, err error) {
 // them as connection defaults.
 func TestTimersAreSwitchedOff(t *testing.T) {
 	ctx, _, tpl, plan := fixture(t, "queue_stall")
-	srv, err := pg.Open(ctx, pg.DSN()+"&statement_timeout=1ms&idle_in_transaction_session_timeout=1ms&idle_session_timeout=1ms")
+	sep := "?"
+	if strings.Contains(pg.DSN(), "?") {
+		sep = "&"
+	}
+	srv, err := pg.Open(ctx, pg.DSN()+sep+"statement_timeout=1ms&idle_in_transaction_session_timeout=1ms&idle_session_timeout=1ms")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -513,4 +517,25 @@ func TestCloseTwiceAndWaitAfterError(t *testing.T) {
 	}
 	mustClose(t, e.Close(context.Background()))
 	mustClose(t, e.Close(context.Background()))
+}
+
+// A granted lock on an uncommitted relation that nobody waits for (the new
+// table's own toast table or index) takes no label; one that someone waits
+// for keeps one.
+func TestNamedLocksDropsUnwaitedUncommitted(t *testing.T) {
+	e := &Executor{byPID: map[uint32]*session{1: {name: "ddl"}, 2: {name: "app"}}}
+	got := e.namedLocks([]pg.Lock{
+		{PID: 1, LockType: "relation", Relation: "oid:900", Mode: "AccessExclusiveLock", Granted: true},
+		{PID: 1, LockType: "relation", Relation: "oid:901", Mode: "AccessExclusiveLock", Granted: true},
+		{PID: 1, LockType: "relation", Relation: "orders", Mode: "RowExclusiveLock", Granted: true},
+		{PID: 2, LockType: "relation", Relation: "oid:901", Mode: "AccessShareLock"},
+	})
+	want := []Lock{
+		{Session: "app", LockType: "relation", Relation: "uncommitted#1", Mode: "AccessShareLock"},
+		{Session: "ddl", LockType: "relation", Relation: "orders", Mode: "RowExclusiveLock", Granted: true},
+		{Session: "ddl", LockType: "relation", Relation: "uncommitted#1", Mode: "AccessExclusiveLock", Granted: true},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("namedLocks = %+v\nwant %+v", got, want)
+	}
 }

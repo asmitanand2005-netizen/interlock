@@ -67,6 +67,26 @@ func TestHeldLockWinsOverQueued(t *testing.T) {
 // b holds ACCESS EXCLUSIVE on customers; a and the migration hold locks on
 // orders and wait for customers; b then asks for orders. Two cycles, (a, b)
 // and (b, migration), and PostgreSQL may abort one statement in each.
+// A polled cycle none of whose sessions was aborted ended without an error
+// (PostgreSQL reordered a wait queue): it is not a deadlock, even in a step
+// where an unrelated cycle was broken by a 40P01.
+func TestSoftCycleBesideADeadlockIsNotAFinding(t *testing.T) {
+	plan := &workload.Plan{}
+	prev := step("a.3", exec.Snapshot{Sessions: []exec.SessionState{
+		{Name: "a", Pending: "a.3"}, {Name: "b", Last: "b.2"}, {Name: "migration", Pending: "migration.1"}, {Name: "c", Pending: "c.1"},
+	}})
+	aWait := lock("a", "customers", AccessShare, false)
+	bWait := lock("b", "orders", AccessExclusive, false)
+	r := step("b.3", exec.Snapshot{}, exec.Statement{Step: "b.3", Outcome: exec.Failed, Code: "40P01", Deadlock: true,
+		Cycle: []string{"a", "b"}, Waits: []exec.Lock{aWait, bWait}})
+	r.Cycles = [][]string{{"a", "b"}, {"c", "migration"}}
+	r.CycleLocks = []exec.Lock{aWait, bWait}
+	rep := Analyze(plan, &exec.Trace{Steps: []exec.StepResult{prev, r}})
+	if rep.Count(Deadlock) != 0 || rep.Count(AppDeadlock) != 1 {
+		t.Fatalf("events = %+v", rep.Events)
+	}
+}
+
 func TestTwoDeadlocksInOneStep(t *testing.T) {
 	plan := &workload.Plan{}
 	prev := step("a.3", exec.Snapshot{Sessions: []exec.SessionState{

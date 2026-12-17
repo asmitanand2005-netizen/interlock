@@ -532,6 +532,13 @@ func deadlocks(r exec.StepResult, prev exec.Snapshot) []Event {
 
 	var out []Event
 	for _, d := range all {
+		if len(d.victims) == 0 && !slices.ContainsFunc(victims, func(v exec.Statement) bool {
+			return slices.Contains(d.cycle, sessionOf(v.Step))
+		}) {
+			// No victim in this cycle: PostgreSQL ended it without an
+			// error, by reordering a wait queue (a soft cycle).
+			continue
+		}
 		e := Event{Kind: AppDeadlock, Cycle: slices.Clone(d.cycle), Victims: d.victims}
 		sort.Strings(e.Victims)
 		migVictim := slices.ContainsFunc(d.victims, func(s string) bool { return sessionOf(s) == workload.MigrationSession })

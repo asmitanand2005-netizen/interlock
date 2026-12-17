@@ -220,14 +220,18 @@ func transactionEffect(sql string) txnEffect {
 var noTransactionRE = regexp.MustCompile(`^(CREATE (UNIQUE )?INDEX CONCURRENTLY\b|DROP INDEX CONCURRENTLY\b|` +
 	`REINDEX\b.*\bCONCURRENTLY\b|REINDEX (\([^)]*\) )?(SCHEMA|DATABASE|SYSTEM)\b|` +
 	`ALTER TABLE\b.*\bDETACH PARTITION\b.*\bCONCURRENTLY\b|VACUUM\b|CLUSTER( VERBOSE| \([^)]*\))?$|` +
-	`(CREATE|DROP) (DATABASE|TABLESPACE)\b|ALTER SYSTEM\b)`)
+	`(CREATE|DROP) (DATABASE|TABLESPACE)\b|ALTER SYSTEM\b|DISCARD ALL$|ALTER DATABASE\b.*\bSET TABLESPACE\b)`)
+
+// reindexNotConcurrentlyRE is REINDEX with CONCURRENTLY switched off in its
+// options, which runs in a transaction like a plain REINDEX.
+var reindexNotConcurrentlyRE = regexp.MustCompile(`^REINDEX \([^)]*\bCONCURRENTLY (FALSE|OFF|0)\b[^)]*\) (TABLE|INDEX)\b`)
 
 // NoTransaction reports whether PostgreSQL refuses to run a statement
 // inside a transaction block (see noTransactionRE). Such a statement always
 // runs as one plain step. Comments and string literals are ignored.
 func NoTransaction(sql string) bool {
 	s := strings.TrimSpace(strings.TrimRight(Normalize(sql), "; "))
-	return noTransactionRE.MatchString(s)
+	return noTransactionRE.MatchString(s) && !reindexNotConcurrentlyRE.MatchString(s)
 }
 
 var (
@@ -238,8 +242,12 @@ var (
 
 // setsTimer reports whether a statement sets or resets a timer setting
 // (any name ending in _timeout) with SET, SET LOCAL, RESET, RESET ALL or
-// set_config. It returns the setting's name in lower case.
+// set_config, or resets every setting with DISCARD ALL. It returns the
+// setting's name in lower case.
 func setsTimer(sql string) (string, bool) {
+	if strings.HasPrefix(Normalize(sql), "DISCARD ALL") {
+		return "all", true
+	}
 	if m := setRE.FindStringSubmatch(Normalize(sql)); m != nil {
 		name := m[3] + m[4]
 		if name == "ALL" || strings.HasSuffix(name, "_TIMEOUT") {

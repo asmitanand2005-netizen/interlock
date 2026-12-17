@@ -119,8 +119,9 @@ type Executor struct {
 	// PostgreSQL broke it).
 	cycleLocks []Lock
 
-	broken error // set after an engine error; every later call fails
-	closed bool  // Close ran; a second Close does nothing
+	broken   error // set after an engine error; every later call fails
+	closed   bool  // Close ran; a second Close returns its error again
+	closeErr error // what the first Close returned
 	// uncommitted names relations the monitor cannot see yet (created in a
 	// transaction not yet committed, which pg.Locks names "oid:<n>"). Their
 	// oids differ from run to run, so each gets "uncommitted#<k>" in the
@@ -643,11 +644,11 @@ func (e *Executor) captureCycleLocks(ctx context.Context, cycle []string) error 
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrEngine, err)
 	}
-	for _, l := range e.namedLocks(locks) {
-		if !slices.Contains(e.cycleLocks, l) {
-			e.cycleLocks = append(e.cycleLocks, l)
-		}
-	}
+	// Captures of different cycles in one step may see a session at two
+	// moments; keep only its latest locks, so it never has two waits.
+	named := e.namedLocks(locks)
+	e.cycleLocks = slices.DeleteFunc(e.cycleLocks, func(l Lock) bool { return slices.Contains(cycle, l.Session) })
+	e.cycleLocks = append(e.cycleLocks, named...)
 	sortLocks(e.cycleLocks)
 	return nil
 }
@@ -668,6 +669,19 @@ func (e *Executor) relationName(rel string) string {
 }
 
 func (e *Executor) namedLocks(locks []pg.Lock) []Lock {
+	// A granted lock on an uncommitted relation matters only when someone
+	// waits for that relation; otherwise it is the creating transaction's
+	// own bookkeeping (its new table's toast table and indexes included),
+	// and is left out so it takes no label.
+	waited := map[string]bool{}
+	for _, l := range locks {
+		if !l.Granted {
+			waited[l.Relation] = true
+		}
+	}
+	locks = slices.DeleteFunc(slices.Clone(locks), func(l pg.Lock) bool {
+		return l.Granted && strings.HasPrefix(l.Relation, "oid:") && !waited[l.Relation]
+	})
 	// Sorted by oid first, so labels are handed out in creation order when
 	// several new relations appear in one snapshot.
 	sort.SliceStable(locks, func(i, j int) bool { return oidOf(locks[i].Relation) < oidOf(locks[j].Relation) })
@@ -803,10 +817,11 @@ func (e *Executor) Fingerprint(ctx context.Context) (string, error) {
 // after an engine error left statements in flight.
 func (e *Executor) Close(ctx context.Context) error {
 	if e.closed {
-		return nil
+		return e.closeErr
 	}
 	e.closed = true
 	err := e.tpl.DropRun(ctx, e.db)
+	defer func() { e.closeErr = err }()
 	for _, s := range e.order {
 		close(s.reqs)
 	}

@@ -41,7 +41,7 @@ func GuessHold(sql string) string {
 		return HoldLong // a validating constraint scans the table
 	case IsVolatileDefault(sql):
 		return HoldLong // a volatile default forces a rewrite
-	case addsColumn(s) && rewritingColumnRE.MatchString(s):
+	case addsRewritingColumn(s):
 		return HoldLong // fills every row, or builds an index
 	default:
 		return HoldBrief
@@ -69,34 +69,76 @@ var (
 // one: there "type" is the column.
 func IsTypeChange(sql string) bool {
 	for _, m := range typeChangeRE.FindAllStringSubmatch(Normalize(sql), -1) {
-		if m[1] == "" && m[2] == "COLUMN" {
-			continue // ALTER COLUMN TYPE ..., with COLUMN read as the name
+		if m[1] == "" && (m[2] == "COLUMN" || m[2] == "TABLE") {
+			// ALTER COLUMN type ... (a column named "type") or ALTER TABLE
+			// type ... (a table named "type").
+			continue
 		}
 		return true
 	}
 	return false
 }
 
-// addsColumn reports whether a normalized ALTER TABLE adds a column, with or
-// without the COLUMN keyword.
-func addsColumn(s string) bool {
-	for _, m := range addRE.FindAllStringSubmatch(s, -1) {
-		switch m[1] {
-		case "CONSTRAINT", "CHECK", "FOREIGN", "UNIQUE", "PRIMARY", "EXCLUDE":
-		default:
+// addedColumns returns the clauses of a normalized ALTER TABLE that add a
+// column, with or without the COLUMN keyword: each runs from its ADD to the
+// next comma outside parentheses. "ADD CONSTRAINT ..." and the like add a
+// constraint; "ALTER COLUMN c ADD GENERATED ... AS IDENTITY" changes an
+// existing column.
+func addedColumns(s string) []string {
+	var out []string
+	for _, m := range addRE.FindAllStringSubmatchIndex(s, -1) {
+		switch s[m[2]:m[3]] {
+		case "CONSTRAINT", "CHECK", "FOREIGN", "UNIQUE", "PRIMARY", "EXCLUDE", "GENERATED", "IDENTITY":
+			continue
+		}
+		out = append(out, clause(s[m[0]:]))
+	}
+	return out
+}
+
+// clause returns s up to its first comma outside parentheses.
+func clause(s string) string {
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case ',':
+			if depth == 0 {
+				return s[:i]
+			}
+		}
+	}
+	return s
+}
+
+func addsColumn(s string) bool { return len(addedColumns(s)) > 0 }
+
+// IsVolatileDefault reports whether sql adds a column whose own default is a
+// volatile function call, which makes PostgreSQL fill every row. A constant
+// default has been metadata only since PostgreSQL 11. (Serial types fill
+// every row too; GuessHold checks those separately.)
+func IsVolatileDefault(sql string) bool {
+	for _, c := range addedColumns(Normalize(sql)) {
+		if strings.Contains(c, "DEFAULT") && volatileRE.MatchString(c) {
 			return true
 		}
 	}
 	return false
 }
 
-// IsVolatileDefault reports whether sql adds a column whose default is a
-// volatile function call, or a serial type, both of which make PostgreSQL
-// fill every row. A constant default has been metadata only since
-// PostgreSQL 11.
-func IsVolatileDefault(sql string) bool {
-	s := Normalize(sql)
-	return addsColumn(s) && strings.Contains(s, "DEFAULT") && volatileRE.MatchString(s)
+// addsRewritingColumn reports whether an added column fills every row or
+// builds an index: a serial or identity column, GENERATED ... STORED, or an
+// inline PRIMARY KEY or UNIQUE.
+func addsRewritingColumn(s string) bool {
+	for _, c := range addedColumns(s) {
+		if rewritingColumnRE.MatchString(c) {
+			return true
+		}
+	}
+	return false
 }
 
 // Normalize upper-cases sql, drops its comments and the contents of its

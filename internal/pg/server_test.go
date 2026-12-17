@@ -170,9 +170,13 @@ func TestAdminReconnects(t *testing.T) {
 		t.Fatal("the test needs pgx to have closed the admin connection")
 	}
 	// The in-use lock lives on its own connection, so it held throughout:
-	// a cleanup could not have dropped this server's databases.
-	if _, ran, err := DropLeftovers(ctx, DSN()); err != nil || ran {
-		t.Fatalf("DropLeftovers ran while this server was open: ran %v, err %v", ran, err)
+	// a cleanup could not have dropped this server's databases. Checked on
+	// that connection's own pid, so another open Server proves nothing.
+	var held bool
+	if err := s.inUse.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory'
+		AND pid = pg_backend_pid() AND mode = 'ShareLock' AND granted
+		AND ((classid::bigint << 32) | objid::bigint) = $1)`, inUseLock).Scan(&held); err != nil || !held {
+		t.Fatalf("in-use lock held after the admin reconnect: %v, err %v", held, err)
 	}
 	tpl, err := s.NewTemplate(ctx, "CREATE TABLE t (id int)")
 	if err != nil {

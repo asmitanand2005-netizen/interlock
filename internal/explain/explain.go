@@ -176,8 +176,6 @@ func why(plan *workload.Plan, e oracle.Event) []string {
 		out := []string{"PostgreSQL breaks a deadlock with 40P01; which statements it aborts depends on timing, so only the cycle is compared."}
 		if len(e.Victims) > 0 {
 			out = append(out, victimsPrefix+strings.Join(e.Victims, ", ")+".")
-		} else if len(e.Cycle) > 0 {
-			out = append(out, victimsPrefix+"none in this cycle; it ended when another cycle's victim was aborted.")
 		}
 		switch {
 		case len(e.Cycle) == 0:

@@ -71,7 +71,9 @@ type Lock struct {
 // Locks returns the relation locks held or requested by pids on user tables
 // and indexes, plus every ungranted lock of any type. A relation created in
 // a transaction that has not committed is not in the monitor's pg_class
-// yet; its locks are kept, named "oid:<oid>", rather than dropped. conn must be connected
+// yet; its locks are kept, named "oid:<oid>", rather than dropped. A
+// waited-for relation outside this database (a shared catalog has database
+// 0) is named "db<database>:<oid>". conn must be connected
 // to the run database, since relation names are looked up in its pg_class.
 // System catalog locks are left out: DDL touches many of them and they are
 // not part of any story Interlock tells.
@@ -81,6 +83,8 @@ func Locks(ctx context.Context, conn *pgx.Conn, pids []uint32) ([]Lock, error) {
 	rows, err := conn.Query(ctx, `
 		SELECT l.pid, l.locktype,
 		       CASE WHEN l.locktype <> 'relation' THEN ''
+		            WHEN l.database <> (SELECT oid FROM pg_database WHERE datname = current_database())
+		                 THEN 'db' || l.database || ':' || l.relation
 		            WHEN c.oid IS NULL THEN 'oid:' || l.relation
 		            ELSE `+relationNameSQL+` END,
 		       l.mode, l.granted
