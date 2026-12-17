@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -120,6 +121,11 @@ type Executor struct {
 
 	broken error // set after an engine error; every later call fails
 	closed bool  // Close ran; a second Close does nothing
+	// uncommitted names relations the monitor cannot see yet (created in a
+	// transaction not yet committed, which pg.Locks names "oid:<n>"). Their
+	// oids differ from run to run, so each gets "uncommitted#<k>" in the
+	// order first seen, which a schedule makes the same every run.
+	uncommitted map[string]string
 }
 
 // Start creates a fresh run database from tpl and connects every session.
@@ -575,7 +581,7 @@ func (e *Executor) readDeadlock(ctx context.Context, r *Statement, detail string
 			// Named as pg.Locks names it, by oid when the monitor cannot see
 			// the relation (created in a transaction not yet committed).
 			if rel = rels[w.RelOID]; rel == "" {
-				rel = fmt.Sprintf("oid:%d", w.RelOID)
+				rel = e.relationName(fmt.Sprintf("oid:%d", w.RelOID))
 			}
 		}
 		r.Waits = append(r.Waits, Lock{Session: name(w.PID), LockType: w.LockType, Relation: rel, Mode: w.Mode})
@@ -646,11 +652,29 @@ func (e *Executor) captureCycleLocks(ctx context.Context, cycle []string) error 
 	return nil
 }
 
+// relationName turns pg's "oid:<n>" for an uncommitted relation into its
+// stable label; other names pass through.
+func (e *Executor) relationName(rel string) string {
+	if !strings.HasPrefix(rel, "oid:") {
+		return rel
+	}
+	if e.uncommitted == nil {
+		e.uncommitted = map[string]string{}
+	}
+	if _, ok := e.uncommitted[rel]; !ok {
+		e.uncommitted[rel] = fmt.Sprintf("uncommitted#%d", len(e.uncommitted)+1)
+	}
+	return e.uncommitted[rel]
+}
+
 func (e *Executor) namedLocks(locks []pg.Lock) []Lock {
+	// Sorted by oid first, so labels are handed out in creation order when
+	// several new relations appear in one snapshot.
+	sort.SliceStable(locks, func(i, j int) bool { return oidOf(locks[i].Relation) < oidOf(locks[j].Relation) })
 	out := make([]Lock, 0, len(locks))
 	for _, l := range locks {
 		out = append(out, Lock{
-			Session: e.byPID[l.PID].name, LockType: l.LockType, Relation: l.Relation, Mode: l.Mode, Granted: l.Granted,
+			Session: e.byPID[l.PID].name, LockType: l.LockType, Relation: e.relationName(l.Relation), Mode: l.Mode, Granted: l.Granted,
 		})
 	}
 	sortLocks(out)
@@ -813,4 +837,13 @@ func describe(ss []*session) string {
 		parts = append(parts, s.inflight.ID)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// oidOf returns n for "oid:<n>", and 0 for any other name.
+func oidOf(rel string) uint64 {
+	n, err := strconv.ParseUint(strings.TrimPrefix(rel, "oid:"), 10, 32)
+	if err != nil || !strings.HasPrefix(rel, "oid:") {
+		return 0
+	}
+	return n
 }
