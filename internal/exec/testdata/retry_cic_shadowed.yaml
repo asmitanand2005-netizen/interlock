@@ -4,6 +4,7 @@
 # index name resolves through the search_path; and the cleanup must drop
 # app's leftover, never public's index. The test runs this with search_path
 # "app, public" and "public, app".
+version: 1
 name: concurrent-index-shadowed
 setup: |
   CREATE SCHEMA app;

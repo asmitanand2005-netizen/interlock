@@ -1,5 +1,6 @@
 # Pattern 1's safe form: lock_timeout plus retry, with an assert that the
 # column really exists at the end.
+version: 1
 name: add-column-with-retry
 pattern: add-column-access-exclusive
 setup: |

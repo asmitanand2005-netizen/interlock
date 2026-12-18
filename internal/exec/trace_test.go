@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,11 +29,11 @@ func TestRunWritesJSONTrace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var tr Trace
-	if err := json.Unmarshal(data, &tr); err != nil {
+	tr, err := ReadTrace(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if tr.Workload != "add-column-behind-open-read" || !reflect.DeepEqual(tr.Schedule, schedule) || len(tr.Steps) != 5 {
+	if tr.Version != TraceVersion || tr.Workload != "add-column-behind-open-read" || !reflect.DeepEqual(tr.Schedule, schedule) || len(tr.Steps) != 5 {
 		t.Fatalf("trace header wrong: %s", data)
 	}
 	w := tr.Steps[3]
@@ -98,5 +99,37 @@ func TestCleanupAfterEngineError(t *testing.T) {
 	}
 	if dbs != 0 || backends != 0 {
 		t.Fatalf("after Close: %d run databases, %d backends left", dbs, backends)
+	}
+}
+
+// ReadTrace is strict: an unknown field or another version is an error.
+func TestReadTraceIsStrict(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"unknown": `{"version": 1, "workload": "w", "schedule": [], "steps": [], "colour": "red"}`,
+		"version": `{"version": 2, "workload": "w", "schedule": [], "steps": []}`,
+		"none":    `{"workload": "w", "schedule": [], "steps": []}`,
+	} {
+		path := filepath.Join(dir, name+".json")
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadTrace(path); err == nil {
+			t.Errorf("%s: ReadTrace accepted %s", name, body)
+		}
+	}
+}
+
+// A schedule with a step after the workload has finished is refused, and
+// the error names that first extra step.
+func TestStepAfterTheEnd(t *testing.T) {
+	ctx, srv, tpl, plan := fixture(t, "queue_stall")
+	schedule := []string{"report.1", "report.2", "migration.1", "writer.1", "report.3", "report.9", "writer.9"}
+	tr, err := Run(ctx, srv, tpl, plan, schedule, Options{})
+	if !errors.Is(err, ErrNotEnabled) || !strings.Contains(err.Error(), "report.9") {
+		t.Fatalf("err = %v, want ErrNotEnabled naming report.9", err)
+	}
+	if !slices.Equal(tr.Schedule, schedule) {
+		t.Fatalf("trace schedule %v", tr.Schedule)
 	}
 }

@@ -290,6 +290,34 @@ func DropLeftovers(ctx context.Context, dsn string) (dropped []string, ran bool,
 	return dropped, true, nil
 }
 
+// Leaks reports what Interlock left behind on the server: interlock_tpl_*
+// databases and connections named "interlock:...". It checks only when no
+// Server is open anywhere (the in-use lock is free), since an open one owns
+// such databases and connections; checked is false otherwise.
+func Leaks(ctx context.Context, dsn string) (databases []string, conns []string, checked bool, err error) {
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	s := &Server{cfg: cfg}
+	cctx, cancel := Bounded(ctx)
+	defer cancel()
+	if s.admin, err = pgx.ConnectConfig(cctx, cfg); err != nil {
+		return nil, nil, false, err
+	}
+	defer func() { _ = s.admin.Close(context.WithoutCancel(ctx)) }()
+	if err := s.admin.QueryRow(cctx, "SELECT pg_try_advisory_lock($1)", inUseLock).Scan(&checked); err != nil || !checked {
+		return nil, nil, false, err
+	}
+	if databases, err = s.databases(ctx, LeftoverPrefix); err != nil {
+		return nil, nil, true, err
+	}
+	conns, err = queryStrings(ctx, s.admin, `
+		SELECT coalesce(datname, '') || ' ' || application_name FROM pg_stat_activity
+		WHERE application_name LIKE 'interlock:%' AND pid <> pg_backend_pid() ORDER BY 1`)
+	return databases, conns, true, err
+}
+
 // TimeReset measures one reset: create a run database from the template and
 // drop it again. This is the cost paid once per explored schedule.
 func (t *Template) TimeReset(ctx context.Context, strategy Strategy) (time.Duration, error) {

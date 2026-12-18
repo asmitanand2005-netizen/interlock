@@ -1,5 +1,6 @@
 # Pattern 10's shape: two brief DDLs in one transaction keep ACCESS
 # EXCLUSIVE between them.
+version: 1
 name: two-ddls-one-transaction
 setup: |
   CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);

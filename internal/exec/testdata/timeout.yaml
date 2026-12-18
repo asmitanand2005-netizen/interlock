@@ -1,5 +1,6 @@
 # The example with the safe form's lock_timeout (200ms, so the real timer in
 # the comparison test fires quickly).
+version: 1
 name: add-column-with-lock-timeout
 pattern: add-column-access-exclusive
 setup: |

@@ -3,6 +3,7 @@
 # before it checks the name, so with another session holding that mode it
 # times out anyway. The retry must not drop the index: the real migration
 # never would.
+version: 1
 name: concurrent-index-already-there
 setup: |
   CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);

@@ -1,10 +1,12 @@
 package workload
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -27,8 +29,13 @@ const (
 	HoldGroup = "group"
 )
 
+// Version is the workload file format's version. Every file states it, so a
+// later format can change meaning without old files being misread.
+const Version = 1
+
 // Workload is one test case, exactly as written in the YAML file.
 type Workload struct {
+	Version       int                `yaml:"version"`
 	Name          string             `yaml:"name"`
 	Pattern       string             `yaml:"pattern"`
 	Setup         string             `yaml:"setup"`
@@ -59,7 +66,7 @@ type Session struct {
 	Statements []string `yaml:"statements"`
 }
 
-// Load reads and validates a workload file.
+// Load reads and validates a workload file. Errors read "path:line: ...".
 func Load(path string) (*Workload, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -67,21 +74,48 @@ func Load(path string) (*Workload, error) {
 	}
 	w, err := Parse(data)
 	if err != nil {
+		var le *LineError
+		if errors.As(err, &le) {
+			return nil, fmt.Errorf("%s:%d: %s", path, le.Line, le.Msg)
+		}
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return w, nil
 }
 
+// LineError is a workload error with the line it is about.
+type LineError struct {
+	Line int
+	Msg  string
+}
+
+func (e *LineError) Error() string { return fmt.Sprintf("line %d: %s", e.Line, e.Msg) }
+
+// yamlLineRE finds the line in a YAML decoding error.
+// With several errors only the first is kept, with its line.
+var yamlLineRE = regexp.MustCompile(`^yaml: (?:unmarshal errors:\n\s*)?line (\d+): ([^\n]*)`)
+
 // Parse decodes YAML and validates it. Unknown keys are an error, so a typo
-// such as "statments" fails loudly instead of being ignored.
+// such as "statments" fails loudly instead of being ignored. Errors carry
+// the line they are about (a *LineError) whenever it can be found.
 func Parse(data []byte) (*Workload, error) {
 	var w Workload
 	dec := yaml.NewDecoder(strings.NewReader(string(data)))
 	dec.KnownFields(true)
 	if err := dec.Decode(&w); err != nil {
+		if m := yamlLineRE.FindStringSubmatch(err.Error()); m != nil {
+			line, _ := strconv.Atoi(m[1])
+			return nil, &LineError{Line: line, Msg: m[2]}
+		}
 		return nil, fmt.Errorf("parse: %w", err)
 	}
 	if err := w.Validate(); err != nil {
+		var root yaml.Node
+		if yaml.Unmarshal(data, &root) == nil {
+			if line := locate(&root, err.Error()); line > 0 {
+				return nil, &LineError{Line: line, Msg: err.Error()}
+			}
+		}
 		return nil, err
 	}
 	return &w, nil
@@ -91,6 +125,13 @@ var sessionNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // Validate enforces the loader rules from the plan's workload format section.
 func (w *Workload) Validate() error {
+	switch w.Version {
+	case Version:
+	case 0:
+		return fmt.Errorf("version is required: add \"version: %d\" (the workload format's version)", Version)
+	default:
+		return fmt.Errorf("version %d: this interlock reads version %d", w.Version, Version)
+	}
 	if strings.TrimSpace(w.Name) == "" {
 		return fmt.Errorf("name is required")
 	}

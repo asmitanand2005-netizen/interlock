@@ -1,0 +1,179 @@
+// Command plantbugs checks that the tests catch deliberate bugs. For each
+// bug it copies the module to a temporary directory, makes one small edit,
+// checks the code still builds, and runs the tests that should notice: they
+// must fail. A bug the tests miss, or an edit that no longer applies, makes
+// the command exit 1.
+//
+// Run it from the module root with the database up: go run ./scripts/plantbugs
+package main
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// bug is one deliberate breakage: in file, old becomes new, and go test
+// -run run in pkg must then fail.
+type bug struct {
+	name, file, old, new, pkg, run string
+}
+
+var bugs = []bug{
+	// Oracle (M2 and the review fixes).
+	{"ACCESS SHARE conflicts with nothing", "internal/oracle/modes.go",
+		"AccessShare:          {AccessExclusive},", "AccessShare:          {},", "./internal/oracle", "."},
+	{"queued lock checked before a held one", "internal/oracle/oracle.go",
+		"case held != nil:", "case held != nil && queued == nil:", "./internal/oracle", "."},
+	{"app-held block read as a queue stall", "internal/oracle/oracle.go",
+		"stepOf); len(apps) > 0 {", "stepOf); false && len(apps) > 0 {", "./internal/oracle", "."},
+	{"bounded and unbounded stalls swapped", "internal/oracle/oracle.go",
+		"\t\t\tif bounded {", "\t\t\tif !bounded {", "./internal/oracle", "."},
+	{"a migration deadlock labelled app-only", "internal/oracle/oracle.go",
+		"\t\t\te.Kind = Deadlock", "\t\t\te.Kind = AppDeadlock", "./internal/oracle", "."},
+	// Executor and pg (M1 and the review fixes).
+	{"CREATE INDEX CONCURRENTLY retried without its cleanup", "internal/exec/executor.go",
+		"if c, ok := workload.CleanupStep(u, e.indexSchema[u.Unit]); ok &&", "if c, ok := workload.CleanupStep(u, e.indexSchema[u.Unit]); false && ok &&",
+		"./internal/exec", "TestConcurrentIndexRetryDropsInvalidIndex"},
+	{"only the first deadlock cycle kept", "internal/exec/cycle.go",
+		"\treturn out\n}", "\treturn out[:min(len(out), 1)]\n}", "./internal/exec", "TestFindCycles"},
+	{"real timers left on", "internal/pg/server.go",
+		`cfg.RuntimeParams[k] = "0"`, `_ = k`, "./internal/exec", "TestTimersAreSwitchedOff"},
+	{"locks on uncommitted tables dropped", "internal/pg/locks.go",
+		"(n.nspname IS NULL OR n.nspname NOT IN", "(n.nspname NOT IN", "./internal/pg", "TestLocksOnUncommittedTable"},
+	{"a run's database not dropped", "internal/exec/executor.go",
+		"err := e.tpl.DropRun(ctx, e.db)", "var err error", "./internal/explore", "TestSmallBudgetIsIncomplete"},
+	// Loader.
+	{"VACUUM allowed in a transaction", "internal/workload/sqltext.go",
+		`\bCONCURRENTLY\b|VACUUM\b|CLUSTER`, `\bCONCURRENTLY\b|CLUSTER`, "./internal/workload", "."},
+	{"SET of a timer accepted", "internal/workload/sqltext.go",
+		"func setsTimer(sql string) (string, bool) {", "func setsTimer(sql string) (string, bool) {\n\tif true {\n\t\treturn \"\", false\n\t}", "./internal/workload", "."},
+	{"col$a$ read as a dollar quote", "internal/workload/sqltext.go",
+		`tag != "" && (i == 0 || !identByte(sql[i-1]))`, `tag != ""`, "./internal/workload", "."},
+	{"workload version not required", "internal/workload/workload.go",
+		"\tcase 0:\n\t\treturn fmt.Errorf(\"version is required", "\tcase -1:\n\t\treturn fmt.Errorf(\"version is required", "./internal/workload", "."},
+	// Exploration (M3).
+	{"preemptions not counted", "internal/explore/dfs.go",
+		"\t\t\treturn 1\n", "\t\t\treturn 0\n", "./internal/explore", "TestDFS"},
+	{"replayed outcomes not compared", "internal/explore/dfs.go",
+		"} else if c.obs != obs {", "} else if false && c.obs != obs {", "./internal/explore", "TestDFS"},
+	{"replayed enabled sets not compared", "internal/explore/dfs.go",
+		"} else if !slices.Equal(n.enabled, enabled) {", "} else if false {", "./internal/explore", "TestDFS"},
+	{"budget ignored", "internal/explore/explore.go",
+		"\t\tif res.Runs == opts.Budget {", "\t\tif false {", "./internal/explore", "TestSmallBudgetIsIncomplete"},
+	{"giving up counted as fair", "internal/explore/explore.go",
+		"\t\tif !t.Retry {", "\t\tif false && !t.Retry {", "./internal/explore", "TestClassify"},
+	{"a stuck schedule passes", "internal/explore/explore.go",
+		"len(rep.Waiting) > 0 || rep.Stuck {", "len(rep.Waiting) > 0 {", "./internal/explore", "TestClassify"},
+	{"leaving a waiting migration costs a preemption", "internal/explore/dfs.go",
+		"\t\tif e != workload.TimeoutStep && sessionOf(e) == n.session {", "\t\tif sessionOf(e) == n.session {", "./internal/explore", "TestTimeoutCost"},
+	{"a step after the workload finished accepted", "internal/exec/run.go",
+		"if next == len(schedule) || len(enabled) == 0 {", "if next == len(schedule) {", "./internal/exec", "TestTraceWrittenOnError|TestStepAfterTheEnd"},
+	{"waiting sessions not a failure", "internal/explore/explore.go",
+		"len(rep.Findings()) > 0 || len(rep.Waiting) > 0 || rep.Stuck {", "len(rep.Findings()) > 0 || rep.Stuck {", "./internal/explore", "TestClassify"},
+	{"an incomplete search exits 0", "internal/cli/cli.go",
+		"\t\treturn ExitIncomplete, nil", "\t\treturn ExitPass, nil", "./internal/cli", "TestExitCodes/budget"},
+}
+
+func main() {
+	root, err := os.Getwd()
+	if err != nil {
+		fail(err)
+	}
+	missed := 0
+	for i, b := range bugs {
+		start := time.Now()
+		verdict, detail := plant(root, b)
+		if verdict != "caught" {
+			missed++
+		}
+		fmt.Printf("%2d %-8s %-55s %5.1fs %s\n", i+1, verdict, b.name, time.Since(start).Seconds(), detail)
+	}
+	fmt.Printf("%d of %d planted bugs caught\n", len(bugs)-missed, len(bugs))
+	if missed > 0 {
+		os.Exit(1)
+	}
+}
+
+// plant applies one bug to a copy of the module and runs its tests.
+func plant(root string, b bug) (verdict, detail string) {
+	dir, err := os.MkdirTemp("", "plantbugs")
+	if err != nil {
+		fail(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	if err := copyTree(root, dir); err != nil {
+		fail(err)
+	}
+	path := filepath.Join(dir, filepath.FromSlash(b.file))
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return "broken", err.Error()
+	}
+	if n := strings.Count(string(src), b.old); n != 1 {
+		return "broken", fmt.Sprintf("the edit matches %d places in %s", n, b.file)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(src), b.old, b.new, 1)), 0o644); err != nil {
+		fail(err)
+	}
+	if out, err := goCmd(dir, "vet", b.pkg); err != nil {
+		return "broken", "does not build: " + firstLine(out)
+	}
+	out, err := goCmd(dir, "test", "-count=1", "-run", b.run, b.pkg)
+	if err == nil {
+		return "MISSED", "tests passed"
+	}
+	return "caught", firstFailure(out)
+}
+
+func goCmd(dir string, args ...string) (string, error) {
+	cmd := exec.Command("go", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// copyTree copies the module, without .git.
+func copyTree(from, to string) error {
+	return filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(from, path)
+		if d.IsDir() && d.Name() == ".git" {
+			return filepath.SkipDir
+		}
+		dst := filepath.Join(to, rel)
+		if d.IsDir() {
+			return os.MkdirAll(dst, 0o755)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(dst, data, 0o644)
+	})
+}
+
+func firstFailure(out string) string {
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "--- FAIL") {
+			return strings.TrimSpace(l)
+		}
+	}
+	return firstLine(out)
+}
+
+func firstLine(s string) string {
+	l, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	return l
+}
+
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, "plantbugs:", err)
+	os.Exit(2)
+}

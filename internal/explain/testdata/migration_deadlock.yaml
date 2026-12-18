@@ -1,4 +1,5 @@
 # The migration's group locks t1 then t2; the app reads t2 then t1.
+version: 1
 name: migration-deadlock
 setup: |
   CREATE TABLE t1 (id int);
