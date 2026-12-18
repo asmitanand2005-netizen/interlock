@@ -2,7 +2,7 @@ package confirm
 
 import (
 	"context"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,7 +28,10 @@ func play(t *testing.T, file, schedule string) scene {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
-	w, err := workload.Load(filepath.Join("../../corpus", file+".yaml"))
+	if !strings.HasPrefix(file, "testdata/") {
+		file = "../../corpus/" + file
+	}
+	w, err := workload.Load(file + ".yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +68,7 @@ func play(t *testing.T, file, schedule string) scene {
 	return scene{ctx, srv, tpl, plan, &explore.Run{Schedule: trace.Schedule, Trace: trace, Report: oracle.Analyze(plan, trace)}}
 }
 
-// event returns the scene's only event of a kind.
+// event returns the scene's last event of a kind.
 func (s scene) event(t *testing.T, k oracle.Kind) oracle.Event {
 	t.Helper()
 	var found []oracle.Event
@@ -74,10 +77,10 @@ func (s scene) event(t *testing.T, k oracle.Kind) oracle.Event {
 			found = append(found, e)
 		}
 	}
-	if len(found) != 1 {
-		t.Fatalf("%d events of kind %s in %+v", len(found), k, s.run.Report.Events)
+	if len(found) == 0 {
+		t.Fatalf("no event of kind %s in %+v", k, s.run.Report.Events)
 	}
-	return found[0]
+	return found[len(found)-1]
 }
 
 func (s scene) intervene(t *testing.T, e oracle.Event, r remover) Result {
@@ -101,6 +104,9 @@ var stalls = []struct {
 	{"held while waiting", "stall/catalog/09_hold_one_wait_on_another",
 		"report.1 report.2 migration.group.begin migration.1 migration.2 writer.1", oracle.HeldLock},
 	{"deadlock", "stall/incident/03_autumn_collation_rollback", "api.1 api.2 migration.1.begin migration.1 api.3", oracle.Deadlock},
+	{"deadlock the migration closes", "testdata/deadlock_by_migration",
+		"app.1 app.2 migration.group.begin migration.1 app.3 migration.2", oracle.Deadlock},
+	{"two writers of one row", "testdata/hot_row", "migration.1.begin migration.1 first.1 first.2 second.1", oracle.HeldLock},
 }
 
 func TestFindingsAreConfirmed(t *testing.T) {
@@ -181,38 +187,88 @@ func TestReplayMustMatch(t *testing.T) {
 	}
 }
 
-func TestReleased(t *testing.T) {
-	ev := oracle.Event{Kind: oracle.QueueStall, Victim: &oracle.Party{Session: "writer", Step: "writer.1"}}
+// A deadlock that never happened is not confirmed, whichever step is named.
+func TestForgedDeadlockIsNotConfirmed(t *testing.T) {
+	s := play(t, stalls[0].file, stalls[0].schedule)
+	for i, r := range s.run.Trace.Steps {
+		forged := oracle.Event{Kind: oracle.Deadlock, Cycle: []string{"migration", "writer"}, Step: i, StepID: r.Step}
+		if res := s.intervene(t, forged, removeMigration); res.Confirmed {
+			t.Errorf("confirmed a deadlock at %s", r.Step)
+		}
+	}
+}
+
+// With a migration that only seems to be gone, the cycle closes all the same
+// and the second run must see it.
+func TestFinishCycleSeesADeadlock(t *testing.T) {
+	s := play(t, stalls[3].file, stalls[3].schedule)
+	ev := s.event(t, oracle.Deadlock)
+	x := experiment{srv: s.srv, tpl: s.tpl, plan: s.plan, steps: s.run.Trace.Steps, ev: ev}
+	err := x.onFresh(s.ctx, func(e *exec.Executor) error {
+		tr, why, _, err := x.replay(s.ctx, e, ev.Step)
+		if err != nil || why != "" {
+			t.Fatal(why, err)
+		}
+		ok, why, err := x.finishCycle(s.ctx, e, tr.Steps[ev.Step-1])
+		if ok || !strings.Contains(why, "aborted by a deadlock") {
+			t.Errorf("%v: %s", ok, why)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Only a difference at a deadlock is worth another try.
+func TestReplayTellsAnotherVictim(t *testing.T) {
+	s := play(t, stalls[3].file, stalls[3].schedule)
+	closing := s.event(t, oracle.Deadlock).Step
 	for _, c := range []struct {
-		name string
-		f    []exec.Statement
+		step int
 		want bool
+	}{{closing, true}, {0, false}} {
+		steps := slices.Clone(s.run.Trace.Steps)
+		steps[c.step].Outcome = "other"
+		x := experiment{srv: s.srv, tpl: s.tpl, plan: s.plan, steps: steps}
+		err := x.onFresh(s.ctx, func(e *exec.Executor) error {
+			_, why, other, err := x.replay(s.ctx, e, len(steps))
+			if why == "" || other != c.want {
+				t.Errorf("step %d: another victim %v, want %v (%s)", c.step, other, c.want, why)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestWentThrough(t *testing.T) {
+	for _, c := range []struct {
+		name, code string
+		want       bool
 	}{
-		{"finished", []exec.Statement{{Step: "writer.1", Outcome: exec.Done}}, true},
-		{"finished with its own error", []exec.Statement{{Step: "writer.1", Outcome: exec.Failed, Code: "23505"}}, true},
-		{"cancelled instead", []exec.Statement{{Step: "writer.1", Outcome: exec.Failed, Code: "57014"}}, false},
-		{"another statement finished", []exec.Statement{{Step: "reader.1", Outcome: exec.Done}}, false},
+		{"finished", "", true},
+		{"finished with its own error", "23505", true},
+		{"cancelled instead", "57014", false},
+		{"deadlocked instead", "40P01", false},
 	} {
-		if got, why := released(ev, exec.StepResult{Finished: c.f}); got != c.want {
+		if got, why := wentThrough(exec.Statement{Step: "writer.1", Code: c.code}, exec.Snapshot{}, nil); got != c.want {
 			t.Errorf("%s: %v (%s)", c.name, got, why)
 		}
 	}
 }
 
-func TestNoDeadlock(t *testing.T) {
-	ev := oracle.Event{Kind: oracle.Deadlock, Cycle: []string{"a", "migration"}}
-	waits := exec.Snapshot{Sessions: []exec.SessionState{{Name: "a", Pending: "a.3", BlockedBy: []string{"migration"}}}}
-	for _, c := range []struct {
-		name string
-		r    exec.StepResult
-		want bool
-	}{
-		{"gone", exec.StepResult{Finished: []exec.Statement{{Step: "a.3", Outcome: exec.Done}}}, true},
-		{"deadlock anyway", exec.StepResult{Finished: []exec.Statement{{Step: "a.3", Outcome: exec.Failed, Code: "40P01", Deadlock: true}}}, false},
-		{"still waits for the migration", exec.StepResult{Snapshot: waits}, false},
-	} {
-		if got, why := noDeadlock(ev, []exec.StepResult{c.r}); got != c.want {
-			t.Errorf("%s: %v (%s)", c.name, got, why)
-		}
+// Another app statement cancelled along with the migration spoils the
+// experiment, even though the victim went through.
+func TestOnlyMigrationRemoved(t *testing.T) {
+	after := exec.StepResult{Finished: []exec.Statement{{Step: "migration.1", Code: "57014"}}}
+	if why := onlyMigrationRemoved(exec.Snapshot{}, after); why != "" {
+		t.Error(why)
+	}
+	after.Finished = append(after.Finished, exec.Statement{Step: "reader.1", Code: "57014"})
+	if onlyMigrationRemoved(exec.Snapshot{}, after) == "" {
+		t.Error("a cancelled app statement went unseen")
 	}
 }

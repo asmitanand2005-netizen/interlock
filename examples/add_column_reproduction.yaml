@@ -9,7 +9,6 @@ schedule:
   - report.2
   - migration.1
   - writer.1
-  - report.3
 workload:
   version: 1
   name: add-column-unsafe

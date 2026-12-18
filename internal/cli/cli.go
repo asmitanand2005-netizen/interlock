@@ -8,6 +8,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -15,7 +18,6 @@ import (
 	"github.com/asmitanand2005-netizen/interlock/internal/confirm"
 	"github.com/asmitanand2005-netizen/interlock/internal/explain"
 	"github.com/asmitanand2005-netizen/interlock/internal/explore"
-	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
 	"github.com/asmitanand2005-netizen/interlock/internal/pg"
 	"github.com/asmitanand2005-netizen/interlock/internal/repro"
 	"github.com/asmitanand2005-netizen/interlock/internal/workload"
@@ -115,6 +117,15 @@ func explorePath(ctx context.Context, path, dsn string, maxK int, opts explore.O
 	if err != nil {
 		return ExitError, err
 	}
+	if reproPath != "" {
+		// Found out now, not after a long search.
+		if _, err := os.Lstat(reproPath); !errors.Is(err, fs.ErrNotExist) {
+			return ExitError, fmt.Errorf("-o %s: the file exists already (or cannot be checked); name a new one", reproPath)
+		}
+		if d, err := os.Stat(filepath.Dir(reproPath)); err != nil || !d.IsDir() {
+			return ExitError, fmt.Errorf("-o %s: its folder does not exist", reproPath)
+		}
+	}
 	return search(ctx, w, dsn, maxK, opts, reproPath, out)
 }
 
@@ -154,21 +165,28 @@ func search(ctx context.Context, w *workload.Workload, dsn string, maxK int, opt
 		steps += len(sp.Steps)
 	}
 	sayf(out, "workload %s: %d sessions, %d steps\n", w.Name, len(plan.Sessions), steps)
+	var findings confirm.Collector
+	opts.OnFail = findings.Add
 	res, err := explore.Explore(ctx, srv, tpl, plan, explore.NewDFS(maxK), opts)
 	if err != nil {
 		return ExitError, err
 	}
 	report(out, plan, res, maxK, opts)
-	if res.Failed > 0 {
-		// Written first: a confirmation that breaks must not cost the file.
-		if reproPath != "" {
-			if err := writeRepro(reproPath, plan, res.First, out); err != nil {
-				return ExitError, err
-			}
+	// Written first, but neither step may cost the other.
+	var werr error
+	if reproPath != "" {
+		werr = writeRepro(reproPath, plan, findings.Found, out)
+	}
+	for _, f := range findings.Found {
+		if f.Run != res.First {
+			sayf(out, "\nalso found by schedule %d: %s\n\n%s", f.Run.Number, strings.Join(f.Run.Schedule, " "), explain.Event(plan, f.Event))
 		}
-		if _, err := confirmAll(ctx, srv, tpl, plan, res.First, res.First.Report.Findings(), out); err != nil {
-			return ExitError, err
+		if _, err := confirmFinding(ctx, srv, tpl, plan, f, out); err != nil {
+			return ExitError, errors.Join(werr, err)
 		}
+	}
+	if werr != nil {
+		return ExitError, werr
 	}
 	switch {
 	case res.Failed > 0:
@@ -179,28 +197,22 @@ func search(ctx context.Context, w *workload.Workload, dsn string, maxK int, opt
 	return ExitPass, nil
 }
 
-// confirmAll confirms each finding of one schedule and prints the outcome,
-// also when it is not confirmed. It reports whether all were.
-func confirmAll(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.Plan, run *explore.Run, findings []oracle.Event, out io.Writer) (bool, error) {
-	all := true
-	for _, e := range findings {
-		r, err := confirm.Finding(ctx, srv, tpl, plan, run, e)
-		if err != nil {
-			return false, err
-		}
-		sayf(out, "%s: %s\n", e.Kind, r)
-		all = all && r.Confirmed
+// confirmFinding prints whether f was confirmed, and why not if it was not.
+func confirmFinding(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.Plan, f confirm.Found, out io.Writer) (bool, error) {
+	r, err := confirm.Finding(ctx, srv, tpl, plan, f.Run, f.Event)
+	if err != nil {
+		return false, err
 	}
-	return all, nil
+	sayf(out, "%s: %s\n", f.Event.Kind, r)
+	return r.Confirmed, nil
 }
 
-func writeRepro(path string, plan *workload.Plan, run *explore.Run, out io.Writer) error {
-	f := run.Report.Findings()
-	if len(f) == 0 {
-		sayf(out, "no reproduction file written: the schedule failed without a finding\n")
+func writeRepro(path string, plan *workload.Plan, found []confirm.Found, out io.Writer) error {
+	if len(found) == 0 {
+		sayf(out, "%s not written: no finding\n", path)
 		return nil
 	}
-	if err := repro.New(plan, run.Schedule, f[0]).Write(path); err != nil {
+	if err := repro.New(plan, found[0].Run.Schedule, found[0].Event).Write(path); err != nil {
 		return err
 	}
 	sayf(out, "wrote %s\n", path)

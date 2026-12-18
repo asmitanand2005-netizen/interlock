@@ -1,0 +1,20 @@
+# The assert fails in every schedule, so the first failing one has no finding;
+# a later one stalls.
+version: 1
+name: finding-not-first
+setup: |
+  CREATE TABLE orders (id int);
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders VALUES (1)
+assert:
+  - SELECT count(*) = 2 FROM orders

@@ -1,0 +1,27 @@
+# The migration's own step closes the cycle, so this replays a deadlock.
+version: 1
+finding:
+  kind: deadlock
+  mechanism: deadlock
+  signature: deadlock cycle=app,migration
+schedule: [app.1, app.2, migration.group.begin, migration.1, app.3, migration.2]
+workload:
+  version: 1
+  name: deadlock-by-migration
+  setup: |
+    CREATE TABLE a (id int);
+    CREATE TABLE b (id int);
+  migration:
+    statements:
+      - sql: ALTER TABLE a ADD COLUMN x int
+        hold: brief
+      - sql: ALTER TABLE b ADD COLUMN x int
+        hold: brief
+    group: [1, 2]
+  sessions:
+    app:
+      statements:
+        - BEGIN
+        - SELECT count(*) FROM b
+        - SELECT count(*) FROM a
+        - COMMIT

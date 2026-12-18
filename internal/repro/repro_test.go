@@ -1,6 +1,7 @@
 package repro
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -30,7 +31,7 @@ func TestRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		path := filepath.Join(t.TempDir(), "r.yaml")
-		if err := New(plan, []string{"writer.1"}, ev).Write(path); err != nil {
+		if err := New(plan, []string{"writer.1", "after.the.finding"}, ev).Write(path); err != nil {
 			t.Fatal(err)
 		}
 		f, err := Load(path)
@@ -39,6 +40,9 @@ func TestRoundTrip(t *testing.T) {
 		}
 		if f.Workload.Expect != "" || f.Workload.ExpectFinding != "" || f.Workload.Mechanism != "" {
 			t.Errorf("%s: a label was written", file)
+		}
+		if !reflect.DeepEqual(f.Schedule, []string{"writer.1"}) {
+			t.Errorf("%s: schedule %v does not stop at the finding", file, f.Schedule)
 		}
 		again, err := workload.Compile(&f.Workload)
 		if err != nil {
@@ -49,6 +53,28 @@ func TestRoundTrip(t *testing.T) {
 		}
 		if w.Expect == "" {
 			t.Errorf("%s: writing a file changed the workload it came from", file)
+		}
+	}
+}
+
+// Any SQL text survives except for white space in front of it, and a file is
+// never overwritten.
+func TestWriteKeepsTheText(t *testing.T) {
+	for _, sql := range []string{"\tSELECT 1;\nSELECT 2", "\nSELECT 1", "SELECT 'yes'\n\n", "no", "---", "SELECT 1 -- \\ \"x\" # y", "a\r\nb", "  x\n y\t"} {
+		w := &workload.Workload{Version: 1, Name: "x", Setup: sql, Assert: []string{}, Sessions: map[string]workload.Session{"a": {Statements: []string{"SELECT 1"}}},
+			Migration: workload.Migration{Settings: map[string]string{}, Group: []int{}, Statements: []workload.MigrationStmt{}}}
+		path := filepath.Join(t.TempDir(), "r.yaml")
+		f := New(&workload.Plan{Workload: w}, []string{"a.1"}, oracle.Event{Kind: oracle.QueueStall})
+		if err := f.Write(path); err != nil {
+			t.Errorf("%q: %v", sql, err)
+			continue
+		}
+		got, err := Load(path)
+		if err != nil || got.Workload.Setup != strings.TrimLeft(sql, " \t\r\n") {
+			t.Errorf("%q came back as %q, %v", sql, got.Workload.Setup, err)
+		}
+		if err := f.Write(path); !errors.Is(err, os.ErrExist) {
+			t.Errorf("a second write: %v", err)
 		}
 	}
 }

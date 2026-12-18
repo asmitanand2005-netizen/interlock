@@ -410,6 +410,11 @@ func TestRemoveMigration(t *testing.T) {
 			if f, ok := r.Finish(c.released); c.released != "" && (!ok || f.Outcome != Done) {
 				t.Errorf("%s was not released: %s", c.released, r)
 			}
+			for _, f := range r.Finished {
+				if f.Timeout || f.Retry {
+					t.Errorf("%s is recorded as a lock_timeout", f.Step)
+				}
+			}
 			if m := r.Snapshot.Session("migration"); m.Pending != "" || m.Tx != "idle" {
 				t.Errorf("migration = %+v", m)
 			}

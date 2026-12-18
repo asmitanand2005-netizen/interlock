@@ -126,21 +126,8 @@ func (r *Result) run(ctx context.Context, srv *pg.Server, maxK, budget int) (err
 	if err != nil {
 		return err
 	}
-	opts := explore.Options{Budget: budget}
-	type finding struct {
-		run *explore.Run
-		ev  oracle.Event
-	}
-	var findings []finding
-	seen := map[string]bool{}
-	opts.OnFail = func(run *explore.Run) {
-		for _, e := range run.Report.Findings() {
-			if !seen[e.Key()] {
-				seen[e.Key()] = true
-				findings = append(findings, finding{run, e})
-			}
-		}
-	}
+	var findings confirm.Collector
+	opts := explore.Options{Budget: budget, OnFail: findings.Add}
 	if w.Expect == "stall" {
 		opts.StopWhen = func(rep oracle.Report) bool {
 			r.Match = expected(w, rep)
@@ -150,8 +137,8 @@ func (r *Result) run(ctx context.Context, srv *pg.Server, maxK, budget int) (err
 	if r.Search, err = explore.Explore(ctx, srv, tpl, plan, explore.NewDFS(maxK), opts); err != nil {
 		return err
 	}
-	for _, f := range findings {
-		c, err := confirm.Finding(ctx, srv, tpl, plan, f.run, f.ev)
+	for _, f := range findings.Found {
+		c, err := confirm.Finding(ctx, srv, tpl, plan, f.Run, f.Event)
 		if err != nil {
 			return err
 		}

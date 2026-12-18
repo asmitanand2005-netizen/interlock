@@ -61,7 +61,8 @@ go run ./cmd/interlock explore -o stall.yaml examples/add_column_unsafe.yaml
 go run ./cmd/interlock replay stall.yaml
 ```
 
-`stall.yaml` holds the workload and the exact order of steps;
+`stall.yaml` holds the workload and the exact order of steps up to the stall.
+An existing file is never overwritten;
 `examples/add_column_reproduction.yaml` is one.
 
 To guard the fix, put the fixed migration in a workload, pin the search in it,
@@ -132,10 +133,12 @@ PostgreSQL scanned a table or wrote a new file. Small test tables are enough.
 steps up to the stall on a fresh database and takes the migration out: it
 cancels the migration's wait or rolls its transaction back. The finding is
 confirmed if the stuck app statement then finishes and every session that was
-not waiting is unchanged, locks included. For a deadlock, the migration is
-taken out just before the step that closed the circle, and no deadlock may
-follow. A finding that fails this is still reported, as not confirmed and
-with the reason.
+not waiting is unchanged, locks included. A deadlock takes two runs: one shows
+it again, and in the other the migration is taken out just before the step that
+closed the circle, and the app sessions must finish without it. A finding that fails this is still reported, as not confirmed and
+with the reason. That can be a true answer: an app statement queued behind the
+migration may need a row that another session has locked as well, and would
+have waited anyway.
 
 **What fails a schedule:**
 

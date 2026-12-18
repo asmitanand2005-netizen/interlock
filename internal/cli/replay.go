@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/asmitanand2005-netizen/interlock/internal/confirm"
 	"github.com/asmitanand2005-netizen/interlock/internal/exec"
 	"github.com/asmitanand2005-netizen/interlock/internal/explain"
 	"github.com/asmitanand2005-netizen/interlock/internal/explore"
@@ -46,14 +47,18 @@ func replayPath(ctx context.Context, path, dsn string, out io.Writer) (code int,
 		return ExitError, err
 	}
 	rep := oracle.Analyze(plan, trace)
-	say(out, explain.Text(plan, rep))
+	// The schedule stops at the finding, so there is no pass or fail to
+	// report, only whether the finding is there.
 	for _, e := range rep.Findings() {
-		if e.Key() != f.Finding.Signature {
+		sayln(out, explain.Event(plan, e))
+	}
+	for _, e := range rep.Findings() {
+		if e.Key() != f.Finding.Signature || string(e.Kind) != f.Finding.Kind || e.Mechanism() != f.Finding.Mechanism {
 			continue
 		}
 		sayln(out, "REPRODUCED: the recorded finding showed up again")
 		run := &explore.Run{Schedule: f.Schedule, Report: rep, Trace: trace}
-		ok, err := confirmAll(ctx, srv, tpl, plan, run, []oracle.Event{e}, out)
+		ok, err := confirmFinding(ctx, srv, tpl, plan, confirm.Found{Run: run, Event: e}, out)
 		if err != nil {
 			return ExitError, err
 		}

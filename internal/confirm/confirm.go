@@ -6,11 +6,12 @@
 // there again, and then takes away one thing: the migration. Its waiting
 // statement is cancelled, or its open transaction rolled back. If the
 // migration was the cause, the app statement that was stuck goes through
-// while every other session stays exactly as it was.
+// while every session that was not waiting stays exactly as it was.
 //
-// PostgreSQL has already broken a deadlock by the time it is reported, so
-// for one the migration is taken away just before the step that closed the
-// cycle. That step then runs, and no deadlock may follow.
+// PostgreSQL has already broken a deadlock by the time it is reported, so a
+// deadlock takes two runs: one shows it again, the other takes the migration
+// away just before the step that closed the cycle and lets the cycle's app
+// sessions finish.
 package confirm
 
 import (
@@ -57,66 +58,202 @@ func Finding(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *worklo
 	return intervene(ctx, srv, tpl, plan, run, ev, removeMigration)
 }
 
+// attempts bounds the replays of a schedule with a deadlock in it: which
+// statement PostgreSQL aborts depends on timing, so a replay can go another
+// way through no fault of the finding.
+const attempts = 5
+
 func intervene(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.Plan, run *explore.Run, ev oracle.Event, remove remover) (res Result, err error) {
-	res.Event = ev
-	upTo := ev.Step + 1
-	if ev.Kind == oracle.Deadlock {
-		upTo = ev.Step
-	}
-	if upTo < 1 || upTo > len(run.Trace.Steps) {
+	if ev.Step < 0 || ev.Step >= len(run.Trace.Steps) {
 		return res, fmt.Errorf("confirm %s: step %d is not in its schedule", ev.Kind, ev.Step)
 	}
-	e, err := exec.Start(ctx, srv, tpl, plan, exec.Options{})
+	x := experiment{srv: srv, tpl: tpl, plan: plan, steps: run.Trace.Steps, ev: ev, remove: remove}
+	for range attempts {
+		var other bool // another deadlock victim than in the recorded run
+		if ev.Kind == oracle.Deadlock {
+			res, other, err = x.deadlock(ctx)
+		} else {
+			res, other, err = x.stall(ctx)
+		}
+		if err != nil {
+			return res, fmt.Errorf("confirm %s: %w", ev.Kind, err)
+		}
+		if !other {
+			break
+		}
+	}
+	res.Event = ev
+	return res, nil
+}
+
+// experiment is one finding with what is needed to replay it.
+type experiment struct {
+	srv    *pg.Server
+	tpl    *pg.Template
+	plan   *workload.Plan
+	steps  []exec.StepResult
+	ev     oracle.Event
+	remove remover
+}
+
+// onFresh runs f against a fresh database.
+func (x experiment) onFresh(ctx context.Context, f func(*exec.Executor) error) (err error) {
+	e, err := exec.Start(ctx, x.srv, x.tpl, x.plan, exec.Options{})
 	if err != nil {
-		return res, err
+		return err
 	}
 	defer func() {
 		if cerr := e.Close(context.WithoutCancel(ctx)); cerr != nil && err == nil {
 			err = fmt.Errorf("close: %w", cerr)
 		}
 	}()
+	return f(e)
+}
 
-	replay := &exec.Trace{}
-	for i := 0; i < upTo; i++ {
-		want := &run.Trace.Steps[i]
+// replay plays the first n recorded steps and compares each with what it did
+// before. It returns why the replay differs, or "", and whether the
+// difference is at a deadlock, where another try may go the recorded way.
+func (x experiment) replay(ctx context.Context, e *exec.Executor, n int) (tr *exec.Trace, why string, other bool, err error) {
+	tr = &exec.Trace{}
+	for i := range x.steps[:n] {
+		want := &x.steps[i]
 		got, err := e.Step(ctx, want.Step)
 		if err != nil {
-			return res, fmt.Errorf("confirm %s: %w", ev.Kind, err)
+			return tr, "", false, err
 		}
-		replay.Steps = append(replay.Steps, got)
+		tr.Steps = append(tr.Steps, got)
 		if o, w := explore.Observe(&got), explore.Observe(want); o != w {
-			res.Why = fmt.Sprintf("the replay went another way at %s: %s, was %s", want.Step, o, w)
-			return res, nil
+			return tr, fmt.Sprintf("the replay went another way at %s: %s, was %s", want.Step, o, w), hasDeadlock(got) || hasDeadlock(*want), nil
 		}
 	}
-	last := replay.Steps[upTo-1]
-	if ev.Kind != oracle.Deadlock && !slices.ContainsFunc(oracle.Analyze(plan, replay).Events, func(x oracle.Event) bool { return x.Key() == ev.Key() }) {
-		res.Why = "the replay did not show the finding again"
-		return res, nil
-	}
+	return tr, "", false, nil
+}
 
-	after, err := remove(ctx, e, last)
-	if err != nil {
-		return res, fmt.Errorf("confirm %s: remove the migration: %w", ev.Kind, err)
-	}
-	if why := onlyMigrationRemoved(last.Snapshot, after); why != "" {
-		res.Why = why
-		return res, nil
-	}
-	if ev.Kind != oracle.Deadlock {
-		res.Confirmed, res.Why = released(ev, after)
-		return res, nil
-	}
-	closing := []exec.StepResult{after}
-	if id := run.Trace.Steps[ev.Step].Step; sessionOf(id) != workload.MigrationSession {
-		r, err := e.Step(ctx, id)
-		if err != nil {
-			return res, fmt.Errorf("confirm %s: %w", ev.Kind, err)
+func hasDeadlock(r exec.StepResult) bool {
+	return slices.ContainsFunc(r.Finished, func(f exec.Statement) bool { return f.Deadlock })
+}
+
+// shownAgain reports whether the replay shows the finding at the same step.
+func (x experiment) shownAgain(tr *exec.Trace) bool {
+	return slices.ContainsFunc(oracle.Analyze(x.plan, tr).Events, func(e oracle.Event) bool {
+		return e.Key() == x.ev.Key() && e.Step == x.ev.Step
+	})
+}
+
+const notShown = "the replay did not show the finding again"
+
+// stall replays up to the finding, takes the migration out and sees whether
+// the victim goes through.
+func (x experiment) stall(ctx context.Context) (res Result, other bool, err error) {
+	err = x.onFresh(ctx, func(e *exec.Executor) error {
+		tr, why, o, err := x.replay(ctx, e, x.ev.Step+1)
+		if err != nil || why != "" {
+			res.Why, other = why, o
+			return err
 		}
-		closing = append(closing, r)
+		if !x.shownAgain(tr) {
+			res.Why = notShown
+			return nil
+		}
+		last := tr.Steps[x.ev.Step]
+		after, err := x.remove(ctx, e, last)
+		if err != nil {
+			return err
+		}
+		if res.Why = onlyMigrationRemoved(last.Snapshot, after); res.Why != "" {
+			return nil
+		}
+		res.Confirmed, res.Why, err = x.released(ctx, e, last.Snapshot, after)
+		return err
+	})
+	return res, other, err
+}
+
+// deadlock needs two runs, because PostgreSQL has broken the cycle by the
+// time it is reported. The first shows that the closing step deadlocks with
+// the migration there. The second takes the migration out just before that
+// step and lets the app sessions of the cycle finish.
+func (x experiment) deadlock(ctx context.Context) (res Result, other bool, err error) {
+	err = x.onFresh(ctx, func(e *exec.Executor) error {
+		tr, why, o, err := x.replay(ctx, e, x.ev.Step)
+		if err != nil || why != "" {
+			res.Why, other = why, o
+			return err
+		}
+		// Its outcome is not compared: the victim may be another one.
+		closing, err := e.Step(ctx, x.steps[x.ev.Step].Step)
+		if err != nil {
+			return err
+		}
+		tr.Steps = append(tr.Steps, closing)
+		if !x.shownAgain(tr) {
+			res.Why = notShown
+		}
+		return nil
+	})
+	if err != nil || res.Why != "" {
+		return res, other, err
 	}
-	res.Confirmed, res.Why = noDeadlock(ev, closing)
-	return res, nil
+	err = x.onFresh(ctx, func(e *exec.Executor) error {
+		tr, why, o, err := x.replay(ctx, e, x.ev.Step)
+		if err != nil || why != "" {
+			res.Why, other = why, o
+			return err
+		}
+		var last exec.StepResult // nothing has run when the first step closes the cycle
+		if x.ev.Step > 0 {
+			last = tr.Steps[x.ev.Step-1]
+		}
+		after, err := x.remove(ctx, e, last)
+		if err != nil {
+			return err
+		}
+		if res.Why = onlyMigrationRemoved(last.Snapshot, after); res.Why != "" {
+			return nil
+		}
+		res.Confirmed, res.Why, err = x.finishCycle(ctx, e, after)
+		return err
+	})
+	return res, other, err
+}
+
+// finishCycle plays the closing step, if it is the app's, and then the rest
+// of the cycle's app sessions. Other app sessions run on only when the cycle
+// has to wait for one.
+func (x experiment) finishCycle(ctx context.Context, e *exec.Executor, r exec.StepResult) (bool, string, error) {
+	inCycle := func(id string) bool { return slices.Contains(x.ev.Cycle, sessionOf(id)) }
+	next := x.steps[x.ev.Step].Step
+	if sessionOf(next) == workload.MigrationSession {
+		next = ""
+	}
+	for {
+		for _, f := range r.Finished {
+			if f.Deadlock && inCycle(f.Step) {
+				return false, fmt.Sprintf("%s was aborted by a deadlock without the migration too", f.Step), nil
+			}
+		}
+		if next == "" {
+			waiting := slices.ContainsFunc(r.Snapshot.Sessions, func(s exec.SessionState) bool {
+				return s.Pending != "" && slices.Contains(x.ev.Cycle, s.Name)
+			})
+			enabled := e.Enabled()
+			switch i := slices.IndexFunc(enabled, inCycle); {
+			case i >= 0:
+				next = enabled[i]
+			case !waiting:
+				return true, fmt.Sprintf("with the migration there, %s closes the cycle; with the migration taken out just before it, the app sessions of the cycle ran to their end without a deadlock", x.ev.StepID), nil
+			case len(enabled) > 0:
+				next = enabled[0]
+			default:
+				return false, "the cycle's app sessions did not finish without the migration", nil
+			}
+		}
+		var err error
+		if r, err = e.Step(ctx, next); err != nil {
+			return false, "", err
+		}
+		next = ""
+	}
 }
 
 // onlyMigrationRemoved checks the intervention itself: the migration holds
@@ -125,6 +262,11 @@ func intervene(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *work
 func onlyMigrationRemoved(before exec.Snapshot, after exec.StepResult) string {
 	if m := after.Snapshot.Session(workload.MigrationSession); m.Pending != "" || m.Tx == "in-transaction" || m.Tx == "failed-transaction" {
 		return "the migration was still there after it should have been removed"
+	}
+	for _, f := range after.Finished {
+		if f.Code == "57014" && sessionOf(f.Step) != workload.MigrationSession {
+			return fmt.Sprintf("%s was cancelled along with the migration", f.Step)
+		}
 	}
 	for _, s := range before.Sessions {
 		if s.Name == workload.MigrationSession || s.Pending != "" {
@@ -147,47 +289,95 @@ func granted(s exec.Snapshot, session string) []exec.Lock {
 	return out
 }
 
-// released says whether the victim of a stall went through once the
-// migration was gone. A victim that was itself cancelled did not: that would
-// be the wrong statement taken away.
-func released(ev oracle.Event, after exec.StepResult) (bool, string) {
-	v := ev.Victim
-	f, ok := after.Finish(v.Step)
-	switch {
-	case !ok:
-		s := after.Snapshot.Session(v.Session)
-		return false, fmt.Sprintf("%s still waits without the migration, now for %s", v.Step, strings.Join(s.BlockedBy, " and "))
-	case f.Code == "57014" || f.Code == "40P01":
-		return false, fmt.Sprintf("%s was aborted (%s), not released", v.Step, f.Code)
+// released says whether the victim of a stall goes through once the
+// migration is gone. It may then wait for app sessions that were themselves
+// stuck behind the migration, for a row they both write: those are run on.
+// If anything else keeps it waiting, the migration was not what held it.
+func (x experiment) released(ctx context.Context, e *exec.Executor, before exec.Snapshot, r exec.StepResult) (bool, string, error) {
+	v := x.ev.Victim
+	var ran []string
+	for {
+		if f, ok := r.Finish(v.Step); ok {
+			ok, why := wentThrough(f, before, ran)
+			return ok, why, nil
+		}
+		next, why := runOn(v, before, r.Snapshot, e.Enabled())
+		if why != "" {
+			return false, why, nil
+		}
+		ran = append(ran, next)
+		var err error
+		if r, err = e.Step(ctx, next); err != nil {
+			return false, "", err
+		}
+	}
+}
+
+// runOn picks the next step of a session the victim now waits for, directly
+// or through others, or says why there is none.
+func runOn(v *oracle.Party, before, now exec.Snapshot, enabled []string) (step, why string) {
+	chain := []string{v.Session}
+	for i := 0; i < len(chain); i++ {
+		for _, b := range now.Session(chain[i]).BlockedBy {
+			if !slices.Contains(before.Session(b).BlockedBy, workload.MigrationSession) {
+				return "", fmt.Sprintf("%s still waits without the migration, now for %s", v.Step, b)
+			}
+			if !slices.Contains(chain, b) {
+				chain = append(chain, b)
+			}
+		}
+	}
+	for _, id := range enabled {
+		if s := sessionOf(id); s != v.Session && slices.Contains(chain, s) {
+			return id, ""
+		}
+	}
+	return "", fmt.Sprintf("%s still waits without the migration, and no session it waits for can go on", v.Step)
+}
+
+// wentThrough judges how the victim's statement ended. One that was itself
+// cancelled was not released: the wrong statement was taken away.
+func wentThrough(f exec.Statement, before exec.Snapshot, ran []string) (bool, string) {
+	if f.Code == "57014" || f.Code == "40P01" {
+		return false, fmt.Sprintf("%s was aborted (%s), not released", f.Step, f.Code)
 	}
 	how := "its transaction was rolled back"
-	if ev.Kind == oracle.QueueStall {
+	if before.Session(workload.MigrationSession).Pending != "" {
 		how = "its wait was cancelled"
 	}
 	end := "went through"
 	if f.Code != "" {
 		end = "stopped waiting (it ended with error " + f.Code + ")"
 	}
-	return true, fmt.Sprintf("with the migration taken out at this point (%s), %s %s; sessions that were not waiting stayed as they were", how, v.Step, end)
+	if len(ran) > 0 {
+		end += " after " + strings.Join(ran, ", ") + " of sessions that were stuck behind the migration too"
+	}
+	return true, fmt.Sprintf("with the migration taken out at this point (%s), %s %s; sessions that were not waiting stayed as they were", how, f.Step, end)
 }
 
-// noDeadlock says whether the cycle stayed open once the migration was gone:
-// nothing was aborted, and no session of the cycle waits for the migration.
-func noDeadlock(ev oracle.Event, steps []exec.StepResult) (bool, string) {
-	for _, r := range steps {
-		for _, f := range r.Finished {
-			if f.Deadlock {
-				return false, fmt.Sprintf("%s was aborted by a deadlock without the migration too", f.Step)
-			}
+// Collector gathers the different findings of a search, each with the first
+// failing schedule that showed it. Add is an explore.Options.OnFail.
+type Collector struct {
+	Found []Found
+	seen  map[string]bool
+}
+
+// Found is one finding and the schedule that showed it.
+type Found struct {
+	Run   *explore.Run
+	Event oracle.Event
+}
+
+func (c *Collector) Add(run *explore.Run) {
+	if c.seen == nil {
+		c.seen = map[string]bool{}
+	}
+	for _, e := range run.Report.Findings() {
+		if k := e.Key(); !c.seen[k] {
+			c.seen[k] = true
+			c.Found = append(c.Found, Found{run, e})
 		}
 	}
-	last := steps[len(steps)-1].Snapshot
-	for _, name := range ev.Cycle {
-		if name != workload.MigrationSession && slices.Contains(last.Session(name).BlockedBy, workload.MigrationSession) {
-			return false, fmt.Sprintf("%s still waits for the migration", name)
-		}
-	}
-	return true, fmt.Sprintf("with the migration taken out just before %s, no deadlock followed", ev.StepID)
 }
 
 func sessionOf(step string) string {
