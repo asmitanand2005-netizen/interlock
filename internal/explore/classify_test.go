@@ -47,6 +47,7 @@ sessions:
 		{"fair but incomplete", oracle.Report{Timeouts: []exec.Statement{retried}, Incomplete: []string{"migration.1"}}, Fail},
 		{"engine error while giving up", oracle.Report{Timeouts: gaveUp.Timeouts, Incomplete: gaveUp.Incomplete, Error: "connection lost"}, Fail},
 		{"stuck", oracle.Report{Stuck: true}, Fail},
+		{"stuck while giving up", oracle.Report{Stuck: true, Timeouts: gaveUp.Timeouts, Incomplete: gaveUp.Incomplete}, Fail},
 		{"stall", oracle.Report{Events: []oracle.Event{{Kind: oracle.QueueStall}}}, Fail},
 		{"stall while giving up", oracle.Report{Events: []oracle.Event{{Kind: oracle.HeldLock}}, Timeouts: gaveUp.Timeouts, Incomplete: gaveUp.Incomplete}, Fail},
 		{"left waiting", oracle.Report{Waiting: []string{"app"}}, Fail},

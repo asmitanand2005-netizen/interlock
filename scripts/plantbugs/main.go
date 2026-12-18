@@ -74,7 +74,7 @@ var bugs = []bug{
 	{"a step after the workload finished accepted", "internal/exec/run.go",
 		"if next == len(schedule) || len(enabled) == 0 {", "if next == len(schedule) {", "./internal/exec", "TestTraceWrittenOnError|TestStepAfterTheEnd"},
 	{"waiting sessions not a failure", "internal/explore/explore.go",
-		"if len(rep.Findings()) > 0 || len(rep.Waiting) > 0 {", "if len(rep.Findings()) > 0 {", "./internal/explore", "TestClassify"},
+		"len(rep.Findings()) > 0 || len(rep.Waiting) > 0 || rep.Stuck {", "len(rep.Findings()) > 0 || rep.Stuck {", "./internal/explore", "TestClassify"},
 	{"an incomplete search exits 0", "internal/cli/cli.go",
 		"\t\treturn ExitIncomplete, nil", "\t\treturn ExitPass, nil", "./internal/cli", "TestExitCodes/budget"},
 }
