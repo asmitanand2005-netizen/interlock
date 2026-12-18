@@ -122,3 +122,23 @@ func TestSmallBudgetIsIncomplete(t *testing.T) {
 		t.Fatalf("want an incomplete search after 2 runs: %+v", res)
 	}
 }
+
+// StopWhen keeps the search going past failures it is not looking for, and
+// never reorders it: the first failure is the one a plain search stops at.
+func TestStopWhen(t *testing.T) {
+	ctx, srv, tpl, plan := setup(t, "pattern1_unsafe")
+	plain, err := Explore(ctx, srv, tpl, plan, NewDFS(2), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.Stopped == nil || plain.Stopped != plain.First || plain.Stopped.Number != plain.Runs {
+		t.Fatalf("a plain search stops at its first failure: %+v", plain)
+	}
+	rest, err := Explore(ctx, srv, tpl, plan, NewDFS(2), Options{StopWhen: func(oracle.Report) bool { return false }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rest.First == nil || rest.First.Number != plain.First.Number || rest.Stopped != nil || !rest.Complete || rest.Runs <= plain.Runs {
+		t.Fatalf("a search for something else must go on to the end: %+v", rest)
+	}
+}

@@ -1,0 +1,128 @@
+package corpus
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/asmitanand2005-netizen/interlock/internal/explore"
+	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
+	"github.com/asmitanand2005-netizen/interlock/internal/pg"
+	"github.com/asmitanand2005-netizen/interlock/internal/workload"
+)
+
+// The corpus is exactly what the README and the evaluation say it is.
+func TestCorpusCounts(t *testing.T) {
+	cases, err := Load("../../corpus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	names := map[string]string{}
+	for _, c := range cases {
+		got[c.Workload.Expect+"/"+c.Group]++
+		if other := names[c.Workload.Name]; other != "" {
+			t.Errorf("%s and %s share the name %s", other, c.Path, c.Workload.Name)
+		}
+		names[c.Workload.Name] = c.Path
+		if (c.Group == "incident") != (c.Workload.Source != "") {
+			t.Errorf("%s: an incident case, and only that, links its source", c.Path)
+		}
+	}
+	want := map[string]int{"stall/catalog": 10, "stall/noisy": 10, "stall/incident": 3, "safe/forms": 10, "safe/negatives": 7}
+	for g, n := range want {
+		if got[g] != n {
+			t.Errorf("%s: %d workloads, want %d", g, got[g], n)
+		}
+	}
+	if len(cases) != 40 {
+		t.Errorf("%d workloads, want 40", len(cases))
+	}
+}
+
+func TestJudge(t *testing.T) {
+	stallCase := Case{Workload: &workload.Workload{Expect: "stall", ExpectFinding: "queue-stall", Mechanism: "queue-behind-read"}}
+	safeCase := Case{Workload: &workload.Workload{Expect: "safe"}}
+	queue := oracle.Event{Kind: oracle.QueueStall, Holders: []oracle.Party{{Mode: oracle.AccessShare, Granted: true}}}
+	failing := func(events ...oracle.Event) *explore.Run { return &explore.Run{Report: oracle.Report{Events: events}} }
+	for _, c := range []struct {
+		name string
+		r    Result
+		want Verdict
+	}{
+		{"stall found", Result{Case: stallCase, Match: &queue, Search: &explore.Result{Failed: 1}}, Found},
+		{"stall missed", Result{Case: stallCase, Search: &explore.Result{Complete: true}}, Missed},
+		{"only another finding", Result{Case: stallCase, Search: &explore.Result{Complete: true, Failed: 1, First: failing(oracle.Event{Kind: oracle.HeldLock})}}, Missed},
+		{"stall, budget ran out", Result{Case: stallCase, Search: &explore.Result{}}, Incomplete},
+		{"safe passes", Result{Case: safeCase, Search: &explore.Result{Complete: true}}, Passed},
+		{"safe, budget ran out", Result{Case: safeCase, Search: &explore.Result{}}, Incomplete},
+		{"false alarm", Result{Case: safeCase, Search: &explore.Result{Failed: 1, First: failing(queue)}}, FalseAlarm},
+		{"safe but an assert failed", Result{Case: safeCase, Search: &explore.Result{Failed: 1, First: failing()}}, Failed},
+		{"broken after a finding", Result{Case: stallCase, Match: &queue, Err: errors.New("lost"), Search: &explore.Result{}}, Error},
+		{"broken before the search", Result{Case: safeCase, Err: errors.New("setup")}, Error},
+	} {
+		if got := c.r.judge(); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+// A finding of the right kind by another mechanism is not the expected one.
+func TestExpectedNeedsTheMechanism(t *testing.T) {
+	w := &workload.Workload{Expect: "stall", ExpectFinding: "held-lock", Mechanism: "held-across-group"}
+	rep := oracle.Report{Events: []oracle.Event{{Kind: oracle.HeldLock, Hold: workload.HoldLong}}}
+	if expected(w, rep) != nil {
+		t.Error("a held-lock finding from a long statement matched held-across-group")
+	}
+	rep.Events = append(rep.Events, oracle.Event{Kind: oracle.HeldLock, Hold: workload.HoldGroup})
+	if expected(w, rep) == nil {
+		t.Error("the group's held lock was not matched")
+	}
+}
+
+func TestLoadRefusesUnlabelled(t *testing.T) {
+	const body = "version: 1\nname: x\nsessions:\n  a:\n    statements: [SELECT 1]\n"
+	for _, c := range []struct{ extra, want string }{
+		{"", "needs expect"},
+		{"expect: stall\n", "needs expect_finding"},
+		{"expect: stall\nexpect_finding: held-lock\n", "needs expect_finding and mechanism"},
+		{"expect: safe\n", ""},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "w.yaml"), []byte(body+c.extra), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Load(dir)
+		if (err == nil) != (c.want == "") || (err != nil && !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%q: err %v, want %q", c.extra, err, c.want)
+		}
+	}
+	if _, err := Load(t.TempDir()); err == nil {
+		t.Error("an empty folder must be an error, not zero failures")
+	}
+}
+
+// The engine runs with the measured hold: a file that states a long hold as
+// brief still yields the held-lock finding, and the disagreement is kept.
+func TestEvaluateMeasuresTheHold(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	srv, err := pg.Open(ctx, pg.DSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = srv.Close(context.Background()) }()
+	w, err := workload.Load("../../corpus/stall/catalog/03_create_index.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Migration.Statements[0].Hold = workload.HoldBrief
+	r := Evaluate(ctx, srv, Case{Path: "x", Group: "catalog", Workload: w}, 2, 1000)
+	if r.Verdict != Found || len(r.Holds) != 1 || !r.Holds[0].Disagrees() {
+		t.Errorf("verdict %s, holds %+v, err %v", r.Verdict, r.Holds, r.Err)
+	}
+}

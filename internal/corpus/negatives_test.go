@@ -77,7 +77,7 @@ func TestNegativesAreHard(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() {
-				if err := tpl.Drop(context.Background()); err != nil {
+				if err := tpl.Drop(context.WithoutCancel(ctx)); err != nil {
 					t.Error(err)
 				}
 			}()

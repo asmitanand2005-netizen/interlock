@@ -1,0 +1,13 @@
+version: 1
+name: alarm
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int);
+migration:
+  statements:
+    - sql: CREATE INDEX orders_user_id ON orders (user_id)
+      hold: long
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (user_id) VALUES (1)
+expect: safe

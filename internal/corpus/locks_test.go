@@ -72,7 +72,7 @@ func TestLockModes(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() {
-				if err := tpl.Drop(context.Background()); err != nil {
+				if err := tpl.Drop(context.WithoutCancel(ctx)); err != nil {
 					t.Error(err)
 				}
 			}()
@@ -80,13 +80,13 @@ func TestLockModes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer func() { _ = tpl.DropRun(context.Background(), db) }()
+			defer func() { _ = tpl.DropRun(context.WithoutCancel(ctx), db) }()
 			var conns [3]*pgx.Conn // migration, reader, monitor
 			for i := range conns {
 				if conns[i], err = srv.Connect(ctx, db, "interlock:locktest"); err != nil {
 					t.Fatal(err)
 				}
-				defer func() { _ = conns[i].Close(context.Background()) }()
+				defer func() { _ = conns[i].Close(context.WithoutCancel(ctx)) }()
 			}
 			for i, s := range c.Workload.Migration.Statements {
 				got := locksTaken(t, ctx, conns[0], conns[1], conns[2], s.SQL)

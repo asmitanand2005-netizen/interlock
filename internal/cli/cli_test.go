@@ -30,6 +30,14 @@ func TestExitCodes(t *testing.T) {
 		{"stall found", []string{"explore", "testdata/unsafe.yaml"}, ExitFindings, "FAIL: found at k=1"},
 		{"safe form passes", []string{"explore", "-all", "testdata/safe.yaml"}, ExitPass, "PASS: no failure in any schedule with at most 2 preemptions"},
 		{"budget too small", []string{"explore", "-budget", "2", "testdata/safe.yaml"}, ExitIncomplete, "INCOMPLETE"},
+		{"explore reports the holds", []string{"explore", "testdata/unsafe.yaml"}, ExitFindings, "hold: migration.1 brief (no scan and no rewrite)"},
+		{"corpus as expected", []string{"corpus", "testdata/corpus_ok"}, ExitPass, "stall/stall            1 of 1 as expected"},
+		{"corpus lists a hold that disagrees", []string{"corpus", "testdata/corpus_ok"}, ExitPass, "stall/index.yaml: migration.1 states hold: brief, measured long (scanned orders)"},
+		{"corpus false alarm", []string{"corpus", "testdata/corpus_wrong/alarm.yaml"}, ExitFindings, "FALSE ALARM"},
+		{"corpus miss", []string{"corpus", "testdata/corpus_wrong/miss.yaml"}, ExitFindings, "MISSED"},
+		{"corpus budget too small", []string{"corpus", "-budget", "1", "testdata/corpus_ok"}, ExitIncomplete, "NOT complete"},
+		{"corpus broken case", []string{"corpus", "testdata/corpus_broken"}, ExitError, ""},
+		{"corpus of nothing", []string{"corpus", "testdata/none"}, ExitError, "none"},
 		{"no command", nil, ExitError, "usage"},
 		{"unknown command", []string{"replay"}, ExitError, "usage"},
 		{"unknown flag", []string{"explore", "-x", "testdata/safe.yaml"}, ExitError, "-x"},
@@ -147,4 +155,15 @@ func TestServerDiesMidRun(t *testing.T) {
 		t.Fatalf("exit %v, want %d\nstdout:\n%s\nstderr:\n%s", r[0], ExitError, r[1], r[2])
 	}
 	t.Logf("stderr: %s", r[2])
+}
+
+// One broken workload makes the corpus exit 2, but the ones after it still
+// run, and their results are printed.
+func TestCorpusGoesOnAfterABrokenCase(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	code, out, errOut := run(ctx, "corpus", "testdata/corpus_broken")
+	if code != ExitError || !strings.Contains(out, "nosuchtype") || !strings.Contains(out, "passed") {
+		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	}
 }

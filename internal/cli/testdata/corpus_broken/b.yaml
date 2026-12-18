@@ -1,0 +1,13 @@
+version: 1
+name: b
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int);
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN note text
+      hold: brief
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (user_id) VALUES (1)
+expect: safe
