@@ -51,6 +51,14 @@ type Workload struct {
 	// on.
 	Source string   `yaml:"source,omitempty"`
 	Assert []string `yaml:"assert,omitempty"`
+	Check  *Check   `yaml:"check,omitempty"`
+}
+
+// Check pins the search that interlock check runs, so a regression check
+// covers the same schedules every time.
+type Check struct {
+	K      *int `yaml:"k"`      // largest preemption bound
+	Budget int  `yaml:"budget"` // most schedules to run
 }
 
 // Mechanisms are the ways a migration stalls the app that the corpus tells
@@ -185,6 +193,9 @@ func (w *Workload) Validate() error {
 	}
 	if w.Expect == "safe" && (w.ExpectFinding != "" || w.Mechanism != "") {
 		return fmt.Errorf("expect safe: a safe workload has no expect_finding or mechanism")
+	}
+	if c := w.Check; c != nil && (c.K == nil || *c.K < 0 || c.Budget < 1) {
+		return fmt.Errorf("check needs k (0 or more) and budget (1 or more)")
 	}
 	if w.Source != "" && !strings.HasPrefix(w.Source, "https://") {
 		return fmt.Errorf("source %q: want an https link", w.Source)

@@ -378,3 +378,51 @@ func TestNowaitIsNotATimeout(t *testing.T) {
 		t.Fatalf("incomplete = %v", trace.MigrationIncomplete)
 	}
 }
+
+// Taking the migration out is not a lock_timeout: it is never retried, its
+// later steps are gone, and the app goes on.
+func TestRemoveMigration(t *testing.T) {
+	for _, c := range []struct {
+		name, file string
+		steps      []string
+		released   string
+	}{
+		{"while it waits", "retry", []string{"report.1", "report.2", "migration.1", "writer.1"}, "writer.1"},
+		{"idle in its transaction", "group", []string{"migration.group.begin", "migration.1", "writer.1"}, "writer.1"},
+		{"before it starts", "group", nil, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx, srv, tpl, plan := fixture(t, c.file)
+			e, err := Start(ctx, srv, tpl, plan, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { mustClose(t, e.Close(context.Background())) }()
+			for _, id := range c.steps {
+				if _, err := e.Step(ctx, id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r, err := e.RemoveMigration(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if f, ok := r.Finish(c.released); c.released != "" && (!ok || f.Outcome != Done) {
+				t.Errorf("%s was not released: %s", c.released, r)
+			}
+			for _, f := range r.Finished {
+				if f.Timeout || f.Retry {
+					t.Errorf("%s is recorded as a lock_timeout", f.Step)
+				}
+			}
+			if m := r.Snapshot.Session("migration"); m.Pending != "" || m.Tx != "idle" {
+				t.Errorf("migration = %+v", m)
+			}
+			for _, id := range e.Enabled() {
+				if strings.HasPrefix(id, "migration.") {
+					t.Errorf("%s can still run", id)
+				}
+			}
+		})
+	}
+}

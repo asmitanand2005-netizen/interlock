@@ -29,8 +29,8 @@ func corpusPath(ctx context.Context, path, dsn string, maxK, budget int, out io.
 	defer func() { err = errors.Join(err, cleanupErr(srv.Close(context.WithoutCancel(ctx)))) }()
 
 	sayf(out, "%d workloads, k <= %d, at most %d schedules each\n\n", len(cases), maxK, budget)
-	const row = "%-44s %-38s %-38s %-11s %-3s %-24s %s\n"
-	sayf(out, row, "workload", "expected", "found", "verdict", "k", "schedules (per k)", "search")
+	const row = "%-44s %-38s %-38s %-11s %-3s %-24s %-10s %s\n"
+	sayf(out, row, "workload", "expected", "found", "verdict", "k", "schedules (per k)", "confirmed", "search")
 	start := time.Now()
 	var results []corpus.Result
 	for _, c := range cases {
@@ -43,9 +43,14 @@ func corpusPath(ctx context.Context, path, dsn string, maxK, budget int, out io.
 		if rerr != nil {
 			rel = c.Path
 		}
-		sayf(out, row, strings.TrimSuffix(filepath.ToSlash(rel), ".yaml"), c.Expected(), r.Saw(), r.Verdict, foundAt(r), schedules(r), searchState(r))
+		sayf(out, row, strings.TrimSuffix(filepath.ToSlash(rel), ".yaml"), c.Expected(), r.Saw(), r.Verdict, foundAt(r), schedules(r), confirmed(r), searchState(r))
 		if r.Err != nil {
 			sayf(out, "    %v\n", r.Err)
+		}
+		for _, c := range r.Confirmed {
+			if !c.Confirmed {
+				sayf(out, "    %s: %s\n", c.Event.Kind, c)
+			}
 		}
 	}
 	summary(out, results, time.Since(start))
@@ -54,7 +59,7 @@ func corpusPath(ctx context.Context, path, dsn string, maxK, budget int, out io.
 
 // corpusExit gives the corpus the same exit codes as explore. A stall that
 // was expected and found is a result that matches its label, so it exits 0;
-// a miss or a false alarm is 1. A broken run outranks both, and a search
+// a miss, a false alarm or an unconfirmed finding is 1. A broken run outranks both, and a search
 // that did not finish is never a pass.
 func corpusExit(results []corpus.Result) int {
 	code := ExitPass
@@ -66,7 +71,7 @@ func corpusExit(results []corpus.Result) int {
 			if code == ExitPass {
 				code = ExitIncomplete
 			}
-		case !r.Verdict.OK():
+		case !r.Verdict.OK() || !r.AllConfirmed():
 			code = ExitFindings
 		}
 	}
@@ -97,6 +102,20 @@ func schedules(r corpus.Result) string {
 	return fmt.Sprintf("%d (%s)", r.Search.Runs, strings.Join(per, "+"))
 }
 
+// confirmed counts the workload's different findings that were confirmed.
+func confirmed(r corpus.Result) string {
+	if len(r.Confirmed) == 0 {
+		return "-"
+	}
+	n := 0
+	for _, c := range r.Confirmed {
+		if c.Confirmed {
+			n++
+		}
+	}
+	return fmt.Sprintf("%d of %d", n, len(r.Confirmed))
+}
+
 func searchState(r corpus.Result) string {
 	switch {
 	case r.Search == nil || r.Err != nil:
@@ -122,7 +141,8 @@ func searchState(r corpus.Result) string {
 func summary(out io.Writer, results []corpus.Result, elapsed time.Duration) {
 	type count struct{ ok, all int }
 	var groups []string
-	perGroup, perMech := map[string]*count{}, map[string]*count{}
+	perGroup, perMech, perConfirm := map[string]*count{}, map[string]*count{}, map[string]*count{}
+	var total count
 	add := func(m map[string]*count, k string, ok bool) bool {
 		c, seen := m[k]
 		if !seen {
@@ -141,6 +161,13 @@ func summary(out io.Writer, results []corpus.Result, elapsed time.Duration) {
 		g := r.Case.Workload.Expect + "/" + r.Case.Group
 		if add(perGroup, g, r.Verdict.OK()) {
 			groups = append(groups, g)
+		}
+		for _, c := range r.Confirmed {
+			add(perConfirm, g, c.Confirmed)
+			total.all++
+			if c.Confirmed {
+				total.ok++
+			}
 		}
 		if m := r.Case.Workload.Mechanism; m != "" {
 			add(perMech, m, r.Verdict == corpus.Found)
@@ -170,6 +197,14 @@ func summary(out io.Writer, results []corpus.Result, elapsed time.Duration) {
 	for _, m := range workload.Mechanisms {
 		if c := perMech[m]; c != nil {
 			sayf(out, "  %-22s %d of %d found\n", m, c.ok, c.all)
+		}
+	}
+	if total.all > 0 {
+		sayf(out, "findings confirmed by taking the migration out: %d of %d\n", total.ok, total.all)
+		for _, g := range groups {
+			if c := perConfirm[g]; c != nil {
+				sayf(out, "  %-22s %d of %d\n", g, c.ok, c.all)
+			}
 		}
 	}
 	if safe > 0 {

@@ -26,7 +26,12 @@ STALL on table orders, seen after step writer.1
   writer needs only ROW EXCLUSIVE, but PostgreSQL grants locks in queue order and the migration's ACCESS EXCLUSIVE request is ahead of it.
   The migration has no lock_timeout, so the queue lasts until report ends its transaction.
   Fix: set lock_timeout on the migration and allow retries (lock_timeout and retry in the workload), or end report's transaction before migrating.
+...
+queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), writer.1 went through; sessions that were not waiting stayed as they were
 ```
+
+The last line is an experiment, not a guess: Interlock ran the same order
+again, took only the migration out, and the app went on.
 
 ## Try it
 
@@ -46,6 +51,34 @@ passes in every order tried:
 80 schedules run in 19.59s: 68 passed, 12 gave up safely, 0 failed
 PASS: no failure in any schedule with at most 2 preemptions; search complete (80 schedules)
 ```
+
+## Keep it from coming back
+
+Save the stall and replay it later:
+
+```
+go run ./cmd/interlock explore -o stall.yaml examples/add_column_unsafe.yaml
+go run ./cmd/interlock replay stall.yaml
+```
+
+`stall.yaml` holds the workload and the exact order of steps up to the stall.
+An existing file is never overwritten;
+`examples/add_column_reproduction.yaml` is one.
+
+To guard the fix, put the fixed migration in a workload, pin the search in it,
+and run `check` in CI:
+
+```yaml
+check: {k: 2, budget: 200}
+```
+
+```
+go run ./cmd/interlock check examples/add_column_safe.yaml
+```
+
+`check` searches again instead of replaying, because a fix changes the
+migration's steps. It fails if any order stalls, and also if the budget is
+too small for the search to complete.
 
 ## Write a workload
 
@@ -75,6 +108,7 @@ sessions:
 - `migration` also takes `settings` (such as `lock_timeout`), `retry`, and
   `group` for statements that share one transaction.
 - `assert` lists queries that must return true at the end.
+- `check` pins the search for `interlock check`.
 - Unknown keys are refused, and errors name the file and line.
 
 ## How it works
@@ -95,6 +129,17 @@ rewrite holds it for as long as the table is big. Interlock finds out which
 one a statement is by running it alone on a copy and checking whether
 PostgreSQL scanned a table or wrote a new file. Small test tables are enough.
 
+**Confirmed by experiment.** For each finding, Interlock replays the same
+steps up to the stall on a fresh database and takes the migration out: it
+cancels the migration's wait or rolls its transaction back. The finding is
+confirmed if the stuck app statement then finishes and every session that was
+not waiting is unchanged, locks included. A deadlock takes two runs: one shows
+it again, and in the other the migration is taken out just before the step that
+closed the circle, and the app sessions must finish without it. A finding that fails this is still reported, as not confirmed and
+with the reason. That can be a true answer: an app statement queued behind the
+migration may need a row that another session has locked as well, and would
+have waited anyway.
+
 **What fails a schedule:**
 
 | Result | Meaning |
@@ -110,12 +155,12 @@ safely".
 
 **Exit codes:**
 
-| Code | `explore` | `corpus` |
-| --- | --- | --- |
-| 0 | the search completed and every schedule passed | every result is the expected one |
-| 1 | a schedule failed | a stall was missed or a safe workload failed |
-| 2 | usage, setup or engine error, or interrupted | the same, for any workload |
-| 3 | the budget ran out first (`-budget`, 1000 schedules by default) | the same, for any workload |
+| Code | `explore`, `check` | `replay` | `corpus` |
+| --- | --- | --- | --- |
+| 0 | the search completed and every schedule passed | the finding showed up again and was confirmed | every result is the expected one |
+| 1 | a schedule failed | it did not | a stall was missed, a safe workload failed or a finding was not confirmed |
+| 2 | usage, setup or engine error, or interrupted | the same | the same, for any workload |
+| 3 | the budget ran out first (1000 schedules unless set) | | the same, for any workload |
 
 ## The corpus
 
@@ -131,7 +176,8 @@ safely".
 | `corpus/safe/negatives` | 7 cases that look like a stall but are not one |
 
 A stall counts as found only if Interlock reports the expected problem with
-the expected cause. This is a regression set: it shows that known cases still
+the expected cause. Every different finding on the way is put through the
+experiment above, and the totals are printed. This is a regression set: it shows that known cases still
 work, not how many real migrations Interlock would catch. Only 5 of the 17
 safe workloads make the app wait for the migration at all, so the other 12
 could not raise a false stall alarm.
@@ -174,6 +220,8 @@ to the explanation text, update the expected output with
 | `internal/explore` | chooses the schedules |
 | `internal/probe` | measures how long a statement holds its lock |
 | `internal/oracle` | classifies what a schedule showed |
+| `internal/confirm` | takes the migration out to confirm a finding |
 | `internal/explain` | writes the explanation |
+| `internal/repro` | reads and writes reproduction files |
 | `internal/corpus`, `scripts/gennoise` | scores the corpus and generates its noise |
 | `scripts/plantbugs` | the deliberate bugs |

@@ -97,8 +97,8 @@ type Event struct {
 
 // Key is the event's signature as text: kind, statement roles, relations and
 // modes. Two observations with the same key are the same event. Where in the
-// schedule it was seen is not part of it, and neither are a deadlock's
-// victims (PostgreSQL's choice of victim depends on timing).
+// schedule it was seen is not part of it. A deadlock is known by its sessions
+// alone: PostgreSQL's choice of victim depends on timing.
 func (e Event) Key() string {
 	var b strings.Builder
 	b.WriteString(string(e.Kind))

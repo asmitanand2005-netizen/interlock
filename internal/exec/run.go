@@ -25,7 +25,7 @@ type Trace struct {
 	Schedule    []string     `json:"schedule"`
 	Steps       []StepResult `json:"steps"`
 	Error       string       `json:"error,omitempty"`       // why the run stopped early, if it did
-	Fingerprint string       `json:"fingerprint,omitempty"` // database state after the last step
+	Fingerprint string       `json:"fingerprint,omitempty"` // database state once the workload finished
 	// MigrationIncomplete lists migration steps whose transaction failed for
 	// good (empty: the migration completed).
 	MigrationIncomplete []string `json:"migration_incomplete,omitempty"`
@@ -90,6 +90,17 @@ func ReadTrace(path string) (*Trace, error) {
 // schedule must finish the workload: every session sends every step and
 // nothing is left waiting.
 func Run(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.Plan, schedule []string, opts Options) (*Trace, error) {
+	trace, err := Replay(ctx, srv, tpl, plan, schedule, opts)
+	if err == nil && trace.Stuck {
+		err = fmt.Errorf("schedule ended before the workload finished (enabled: %v)", trace.EnabledAtEnd)
+	}
+	return trace, err
+}
+
+// Replay executes exactly the given steps on a fresh database and closes it.
+// Unlike Run it accepts a schedule that leaves the workload stuck, which is
+// how a stall that never resolves ends.
+func Replay(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.Plan, schedule []string, opts Options) (*Trace, error) {
 	next := 0
 	trace, err := RunWith(ctx, srv, tpl, plan, func(_ *StepResult, enabled []string) (string, error) {
 		if next == len(schedule) || len(enabled) == 0 {
@@ -105,9 +116,6 @@ func Run(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.P
 	if next < len(schedule) {
 		// Nothing was enabled any more, yet the schedule went on.
 		return trace, fmt.Errorf("%w: %s (enabled: [])", ErrNotEnabled, schedule[next])
-	}
-	if trace.Stuck {
-		return trace, fmt.Errorf("schedule ended before the workload finished (enabled: %v)", trace.EnabledAtEnd)
 	}
 	return trace, nil
 }
@@ -180,6 +188,11 @@ func RunWith(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *worklo
 		if trace.Asserts, err = e.CheckAsserts(ctx); err != nil {
 			return trace, err
 		}
+	}
+	if trace.Stuck {
+		// No final state to describe, and an open transaction may hold a lock
+		// that reading the tables would wait for.
+		return trace, nil
 	}
 	if trace.Fingerprint, err = e.Fingerprint(ctx); err != nil {
 		return trace, err

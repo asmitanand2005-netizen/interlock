@@ -82,6 +82,8 @@ type Options struct {
 	// evaluation uses it to look for one particular finding; it never
 	// changes the order in which schedules run.
 	StopWhen func(oracle.Report) bool
+	// OnFail, if set, is called for every failing schedule.
+	OnFail func(*Run)
 	// OnSchedule, if set, is called after each schedule with its steps and
 	// outcome.
 	OnSchedule func(schedule []string, o Outcome)
@@ -102,6 +104,7 @@ type Run struct {
 	Schedule    []string      `json:"schedule"`
 	Preemptions int           `json:"preemptions"`
 	Report      oracle.Report `json:"report"`
+	Trace       *exec.Trace   `json:"-"` // what each step observed
 }
 
 // Result is the outcome of an exploration.
@@ -186,7 +189,10 @@ func Explore(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *worklo
 			res.GaveUp++
 		case Fail:
 			res.Failed++
-			run := &Run{Number: res.Runs, Schedule: trace.Schedule, Preemptions: sched.Preemptions(), Report: rep}
+			run := &Run{Number: res.Runs, Schedule: trace.Schedule, Preemptions: sched.Preemptions(), Report: rep, Trace: trace}
+			if opts.OnFail != nil {
+				opts.OnFail(run)
+			}
 			if res.First == nil {
 				res.First = run
 				res.FirstFailAt = time.Since(start)
