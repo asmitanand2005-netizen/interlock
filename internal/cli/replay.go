@@ -58,11 +58,12 @@ func replayPath(ctx context.Context, path, dsn string, out io.Writer) (code int,
 		}
 		sayln(out, "REPRODUCED: the recorded finding showed up again")
 		run := &explore.Run{Schedule: f.Schedule, Report: rep, Trace: trace}
-		ok, err := confirmFinding(ctx, srv, tpl, plan, confirm.Found{Run: run, Event: e}, out)
+		r, err := confirm.Finding(ctx, srv, tpl, plan, run, e)
 		if err != nil {
 			return ExitError, err
 		}
-		if !ok {
+		sayf(out, "%s: %s\n", e.Kind, r)
+		if !r.Confirmed {
 			return ExitFindings, nil
 		}
 		return ExitPass, nil

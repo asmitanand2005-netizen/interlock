@@ -129,16 +129,18 @@ rewrite holds it for as long as the table is big. Interlock finds out which
 one a statement is by running it alone on a copy and checking whether
 PostgreSQL scanned a table or wrote a new file. Small test tables are enough.
 
-**Confirmed by experiment.** For each finding, Interlock replays the same
-steps up to the stall on a fresh database and takes the migration out: it
-cancels the migration's wait or rolls its transaction back. The finding is
-confirmed if the stuck app statement then finishes and every session that was
-not waiting is unchanged, locks included. A deadlock takes two runs: one shows
-it again, and in the other the migration is taken out just before the step that
-closed the circle, and the app sessions must finish without it. A finding that fails this is still reported, as not confirmed and
-with the reason. That can be a true answer: an app statement queued behind the
-migration may need a row that another session has locked as well, and would
-have waited anyway.
+**Confirmed by experiment.** For each finding, Interlock replays the same steps
+up to the stall on a fresh database and takes the migration out: it cancels the
+migration's wait or rolls its transaction back. The finding is confirmed if the
+stuck app statement then finishes and every session that was not waiting is
+unchanged, locks included. A deadlock takes two runs: one shows it again, and
+in the other the migration is taken out just before the step that closed the
+circle, and the app sessions must finish without it. A finding that fails this
+is still reported, as not confirmed and with the reason. That can be a true
+answer: an app statement queued behind the migration may need a row that
+another session has locked as well, and would have waited anyway. The search
+does not stop at such a finding: it goes on until one is confirmed, a schedule
+fails for another reason, or it is done.
 
 **What fails a schedule:**
 
@@ -158,7 +160,7 @@ safely".
 | Code | `explore`, `check` | `replay` | `corpus` |
 | --- | --- | --- | --- |
 | 0 | the search completed and every schedule passed | the finding showed up again and was confirmed | every result is the expected one |
-| 1 | a schedule failed | it did not | a stall was missed, a safe workload failed or a finding was not confirmed |
+| 1 | a schedule failed, also when its finding was not confirmed | it did not | a stall was missed, a safe workload failed or a finding was not confirmed |
 | 2 | usage, setup or engine error, or interrupted | the same | the same, for any workload |
 | 3 | the budget ran out first (1000 schedules unless set) | | the same, for any workload |
 
@@ -175,12 +177,12 @@ safely".
 | `corpus/safe/forms` | the same 10 patterns, written the safe way |
 | `corpus/safe/negatives` | 7 cases that look like a stall but are not one |
 
-A stall counts as found only if Interlock reports the expected problem with
-the expected cause. Every different finding on the way is put through the
-experiment above, and the totals are printed. This is a regression set: it shows that known cases still
-work, not how many real migrations Interlock would catch. Only 5 of the 17
-safe workloads make the app wait for the migration at all, so the other 12
-could not raise a false stall alarm.
+A stall counts as found only if Interlock reports the expected problem with the
+expected cause. Every different finding on the way is put through the
+experiment above, and the totals are printed. This is a regression set: it
+shows that known cases still work, not how many real migrations Interlock would
+catch. Only 5 of the 17 safe workloads make the app wait for the migration at
+all, so the other 12 could not raise a false stall alarm.
 
 ## Limits
 

@@ -134,7 +134,7 @@ func TestStopWhen(t *testing.T) {
 	if plain.Stopped == nil || plain.Stopped != plain.First || plain.Stopped.Number != plain.Runs {
 		t.Fatalf("a plain search stops at its first failure: %+v", plain)
 	}
-	rest, err := Explore(ctx, srv, tpl, plan, NewDFS(2), Options{StopWhen: func(oracle.Report) bool { return false }})
+	rest, err := Explore(ctx, srv, tpl, plan, NewDFS(2), Options{StopWhen: func(*Run) (bool, error) { return false, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}

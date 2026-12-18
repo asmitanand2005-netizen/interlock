@@ -126,25 +126,25 @@ func (r *Result) run(ctx context.Context, srv *pg.Server, maxK, budget int) (err
 	if err != nil {
 		return err
 	}
-	var findings confirm.Collector
-	opts := explore.Options{Budget: budget, OnFail: findings.Add}
-	if w.Expect == "stall" {
-		opts.StopWhen = func(rep oracle.Report) bool {
-			r.Match = expected(w, rep)
-			return r.Match != nil
-		}
-	}
-	if r.Search, err = explore.Explore(ctx, srv, tpl, plan, explore.NewDFS(maxK), opts); err != nil {
-		return err
-	}
+	findings := confirm.Collector{Confirm: func(run *explore.Run, e oracle.Event) (confirm.Result, error) {
+		return confirm.Finding(ctx, srv, tpl, plan, run, e)
+	}}
+	// A stall workload is searched until the expected finding is confirmed, a
+	// safe one until anything fails.
+	opts := explore.Options{Budget: budget, StopWhen: func(run *explore.Run) (bool, error) {
+		_, err := findings.Add(run)
+		return w.Expect == "safe" || expected(w, findings.Found, true) != nil, err
+	}}
+	r.Search, err = explore.Explore(ctx, srv, tpl, plan, explore.NewDFS(maxK), opts)
 	for _, f := range findings.Found {
-		c, err := confirm.Finding(ctx, srv, tpl, plan, f.Run, f.Event)
-		if err != nil {
-			return err
-		}
-		r.Confirmed = append(r.Confirmed, c)
+		r.Confirmed = append(r.Confirmed, f.Result)
 	}
-	return nil
+	if w.Expect == "stall" {
+		if r.Match = expected(w, findings.Found, true); r.Match == nil {
+			r.Match = expected(w, findings.Found, false)
+		}
+	}
+	return err
 }
 
 // AllConfirmed reports whether no finding was left unconfirmed.
@@ -152,10 +152,12 @@ func (r Result) AllConfirmed() bool {
 	return !slices.ContainsFunc(r.Confirmed, func(c confirm.Result) bool { return !c.Confirmed })
 }
 
-// expected returns the finding that matches w's label, or nil.
-func expected(w *workload.Workload, rep oracle.Report) *oracle.Event {
-	for _, e := range rep.Findings() {
-		if string(e.Kind) == w.ExpectFinding && e.Mechanism() == w.Mechanism {
+// expected returns the finding that matches w's label, or nil. With confirmed
+// it takes only one that was confirmed.
+func expected(w *workload.Workload, found []confirm.Found, confirmed bool) *oracle.Event {
+	for _, f := range found {
+		e := f.Result.Event
+		if (f.Result.Confirmed || !confirmed) && string(e.Kind) == w.ExpectFinding && e.Mechanism() == w.Mechanism {
 			return &e
 		}
 	}

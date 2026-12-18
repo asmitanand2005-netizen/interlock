@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/asmitanand2005-netizen/interlock/internal/confirm"
 	"github.com/asmitanand2005-netizen/interlock/internal/explore"
 	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
 	"github.com/asmitanand2005-netizen/interlock/internal/pg"
@@ -71,16 +72,20 @@ func TestJudge(t *testing.T) {
 	}
 }
 
-// A finding of the right kind by another mechanism is not the expected one.
+// A finding of the right kind by another mechanism is not the expected one,
+// and one that is not confirmed does not end the search.
 func TestExpectedNeedsTheMechanism(t *testing.T) {
 	w := &workload.Workload{Expect: "stall", ExpectFinding: "held-lock", Mechanism: "held-across-group"}
-	rep := oracle.Report{Events: []oracle.Event{{Kind: oracle.HeldLock, Hold: workload.HoldLong}}}
-	if expected(w, rep) != nil {
+	found := []confirm.Found{{Result: confirm.Result{Event: oracle.Event{Kind: oracle.HeldLock, Hold: workload.HoldLong}, Confirmed: true}}}
+	if expected(w, found, false) != nil {
 		t.Error("a held-lock finding from a long statement matched held-across-group")
 	}
-	rep.Events = append(rep.Events, oracle.Event{Kind: oracle.HeldLock, Hold: workload.HoldGroup})
-	if expected(w, rep) == nil {
+	found = append(found, confirm.Found{Result: confirm.Result{Event: oracle.Event{Kind: oracle.HeldLock, Hold: workload.HoldGroup}}})
+	if expected(w, found, false) == nil {
 		t.Error("the group's held lock was not matched")
+	}
+	if expected(w, found, true) != nil {
+		t.Error("an unconfirmed finding was taken as confirmed")
 	}
 }
 

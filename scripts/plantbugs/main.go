@@ -118,7 +118,7 @@ var bugs = []bug{
 	{"the noise session uses the migrated table", "internal/corpus/noise.go",
 		"_, inBase := base.Sessions[name]; inBase &&", "_ = base;", "./internal/corpus", "TestNoisyKeeps"},
 	{"the evaluation stops at any failure", "internal/explore/explore.go",
-		"(opts.StopWhen == nil || opts.StopWhen(rep))", "true", "./internal/explore", "TestStopWhen"},
+		"if stop && !opts.All {", "if !opts.All {", "./internal/explore", "TestStopWhen"},
 	// Confirmation, reproduction files and checks.
 	{"the migration is never taken out", "internal/exec/executor.go",
 		"if e.mig != nil {\n\t\tif e.mig.inflight != nil {\n\t\t\t// Not marked", "if false {\n\t\tif e.mig.inflight != nil {\n\t\t\t// Not marked", "./internal/confirm", "TestFindingsAreConfirmed"},
@@ -150,6 +150,14 @@ var bugs = []bug{
 		" || !r.AllConfirmed()", "", "./internal/cli", "TestCorpusUnconfirmed"},
 	{"a check ignores its own budget", "internal/cli/cli.go",
 		"explore.Options{Budget: w.Check.Budget}", "explore.Options{}", "./internal/cli", "TestExitCodes/check_with"},
+	{"an unconfirmed finding ends the search", "internal/cli/cli.go",
+		"return real, err", "return true, err", "./internal/cli", "TestExitCodes/explore_goes_on"},
+	{"an unconfirmed finding is never tested again", "internal/confirm/confirm.go",
+		"} else if c.Found[i].Result.Confirmed {\n\t\t\tconfirmed = true", "} else {\n\t\t\tconfirmed = confirmed || c.Found[i].Result.Confirmed", "./internal/confirm", "TestCollectorTests"},
+	{"an unconfirmed finding is not shown", "internal/cli/cli.go",
+		"for _, f := range findings.Found {", "for _, f := range findings.Found {\n\t\tif !f.Result.Confirmed {\n\t\t\tcontinue\n\t\t}", "./internal/cli", "TestExitCodes/explore_shows"},
+	{"the evaluation stops at an unconfirmed finding", "internal/corpus/corpus.go",
+		"(f.Result.Confirmed || !confirmed) && ", "", "./internal/corpus", "TestExpectedNeeds"},
 	{"replay accepts any finding", "internal/cli/replay.go",
 		"e.Key() != f.Finding.Signature || ", "", "./internal/cli", "TestExitCodes/replay_of"},
 }
