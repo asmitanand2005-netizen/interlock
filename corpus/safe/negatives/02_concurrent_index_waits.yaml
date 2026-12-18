@@ -1,6 +1,8 @@
-# Hard negative. CREATE INDEX CONCURRENTLY waits for the open read for as long
-# as it stays open, with no lock_timeout. No one waits for the migration: its
-# lock lets both reads and writes through.
+# Hard negative. CREATE INDEX CONCURRENTLY waits for the open report for as
+# long as it stays open, with no lock_timeout. No one waits for the migration:
+# its lock lets both reads and writes through. (The report is REPEATABLE READ
+# because the build waits for old snapshots, and an idle READ COMMITTED
+# transaction that only reads holds none.)
 version: 1
 name: concurrent-index-waits
 pattern: concurrent-index-waits
@@ -16,7 +18,7 @@ migration:
 sessions:
   report:
     statements:
-      - BEGIN
+      - BEGIN ISOLATION LEVEL REPEATABLE READ
       - SELECT count(*) FROM orders
       - COMMIT
   writer:
