@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,8 +44,18 @@ type Workload struct {
 	Sessions      map[string]Session `yaml:"sessions"`
 	Expect        string             `yaml:"expect"`         // ground truth, never read by the engine
 	ExpectFinding string             `yaml:"expect_finding"` // ground truth for evaluation, never read by the engine; uses the oracle's finding kinds
-	Assert        []string           `yaml:"assert"`
+	// Mechanism is how the expected stall comes about, for evaluation only
+	// (see Mechanisms).
+	Mechanism string `yaml:"mechanism"`
+	// Source links the public write-up an incident-derived case is modelled
+	// on.
+	Source string   `yaml:"source"`
+	Assert []string `yaml:"assert"`
 }
+
+// Mechanisms are the ways a migration stalls the app that the corpus tells
+// apart. The oracle names the same ones from what it saw.
+var Mechanisms = []string{"queue-behind-read", "queue-behind-write", "held-lock", "held-across-group", "deadlock"}
 
 // Migration is the migration session: DDL statements the engine wraps in
 // transactions itself.
@@ -169,6 +180,15 @@ func (w *Workload) Validate() error {
 	case "", "queue-stall", "held-lock", "deadlock":
 	default:
 		return fmt.Errorf("expect_finding %q: want queue-stall, held-lock or deadlock", w.ExpectFinding)
+	}
+	if w.Mechanism != "" && !slices.Contains(Mechanisms, w.Mechanism) {
+		return fmt.Errorf("mechanism %q: want one of %s", w.Mechanism, strings.Join(Mechanisms, ", "))
+	}
+	if w.Expect == "safe" && (w.ExpectFinding != "" || w.Mechanism != "") {
+		return fmt.Errorf("expect safe: a safe workload has no expect_finding or mechanism")
+	}
+	if w.Source != "" && !strings.HasPrefix(w.Source, "https://") {
+		return fmt.Errorf("source %q: want an https link", w.Source)
 	}
 	return nil
 }

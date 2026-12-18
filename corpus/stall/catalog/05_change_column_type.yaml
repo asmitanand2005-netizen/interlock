@@ -1,0 +1,22 @@
+# Pattern 5. numeric to bigint rewrites the table under ACCESS EXCLUSIVE.
+version: 1
+name: change-column-type-unsafe
+pattern: change-column-type
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+  INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE orders ALTER COLUMN total TYPE bigint
+      hold: long
+sessions:
+  checkout:
+    statements:
+      - BEGIN
+      - INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)
+      - COMMIT
+expect: stall
+expect_finding: held-lock
+mechanism: held-lock

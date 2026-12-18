@@ -1,0 +1,36 @@
+# Incident-derived. GoCardless dropped and recreated the foreign keys of some
+# empty, unused tables. The tables they reference were among the busiest, a
+# long-running read was open on one, and API queries piled up behind the
+# migration for about 15 seconds.
+#
+# What is modelled: that sequence, with names of our own. The post says adding
+# a foreign key took ACCESS EXCLUSIVE on both tables. PostgreSQL 16 takes
+# SHARE ROW EXCLUSIVE for that, which an open read does not block, so on this
+# version it is the DROP CONSTRAINT half, still ACCESS EXCLUSIVE on both
+# tables, that queues.
+version: 1
+name: gocardless-foreign-keys
+pattern: recreate-foreign-key
+source: https://gocardless.com/blog/zero-downtime-postgres-migrations-the-hard-parts/
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, email text);
+  CREATE TABLE invoices (id bigserial PRIMARY KEY, customer_id bigint CONSTRAINT old_customer_fk REFERENCES customers (id));
+  INSERT INTO customers (email) SELECT 'c' || g || '@example.com' FROM generate_series(1, 100) g;
+migration:
+  statements:
+    - sql: ALTER TABLE invoices DROP CONSTRAINT old_customer_fk
+      hold: brief
+    - sql: ALTER TABLE invoices ADD CONSTRAINT invoices_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id)
+      hold: long
+sessions:
+  api:
+    statements:
+      - SELECT email FROM customers WHERE id = 1
+  report:
+    statements:
+      - BEGIN
+      - SELECT DISTINCT email FROM customers
+      - COMMIT
+expect: stall
+expect_finding: queue-stall
+mechanism: queue-behind-read

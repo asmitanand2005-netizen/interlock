@@ -1,0 +1,29 @@
+# Hard negative. Three updates of one row: the editor holds it, the backfill
+# waits for it, and the fixer waits behind the backfill for its turn at the row
+# (a tuple lock). The fixer would wait for the editor without the migration
+# too. Row locks are outside what the oracle classifies, so this must be
+# recorded as unclassified, not as a finding.
+version: 1
+name: row-lock-wait
+pattern: row-lock-wait
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+  INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  statements:
+    - sql: UPDATE orders SET customer_id = 7 WHERE id = 5
+      hold: brief
+sessions:
+  editor:
+    statements:
+      - BEGIN
+      - UPDATE orders SET total = 50 WHERE id = 5
+      - COMMIT
+  fixer:
+    statements:
+      - UPDATE orders SET user_id = 5 WHERE id = 5
+expect: safe
+assert:
+  - SELECT customer_id = 7 AND total = 50 AND user_id = 5 FROM orders WHERE id = 5
