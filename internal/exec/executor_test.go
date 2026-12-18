@@ -42,7 +42,7 @@ func fixture(t *testing.T, name string) (context.Context, *pg.Server, *pg.Templa
 	return ctx, srv, tpl, plan
 }
 
-// M1 done criterion 1: the example stall reproduces 20 times out of 20.
+// The example stall reproduces 20 times out of 20.
 func TestQueueStallReproduces20Of20(t *testing.T) {
 	ctx, srv, tpl, plan := fixture(t, "queue_stall")
 	schedule := []string{"report.1", "report.2", "migration.1", "writer.1", "report.3"}
@@ -97,9 +97,8 @@ func checkQueueStall(t *testing.T, tr *Trace) {
 	}
 }
 
-// M1 done criterion 2: a CREATE INDEX visibly blocks an insert between its
-// DDL and COMMIT steps. Run 20 times too: the plan claims determinism for
-// this case as well.
+// A CREATE INDEX blocks an insert between its DDL and COMMIT steps, the same
+// way 20 times out of 20.
 func TestHeldIndexLockBlocksInsert(t *testing.T) {
 	ctx, srv, tpl, plan := fixture(t, "held_index")
 	schedule := []string{"migration.1.begin", "migration.1", "writer.1", "migration.1.commit"}
@@ -140,8 +139,8 @@ func TestHeldIndexLockBlocksInsert(t *testing.T) {
 	}
 }
 
-// M1 done criterion 3: a real 200 ms lock_timeout and the played
-// migration.timeout step (pg_cancel_backend) leave the same database state.
+// A real 200 ms lock_timeout and the played migration.timeout step
+// (pg_cancel_backend) leave the same database state.
 func TestTimeoutStepMatchesRealLockTimeout(t *testing.T) {
 	ctx, srv, tpl, plan := fixture(t, "timeout")
 
@@ -371,7 +370,7 @@ func TestRunRejectsUnfinishedSchedule(t *testing.T) {
 	}
 }
 
-// The review's reproduction: with the server busy, a cancel signal can land
+// With the server busy, a cancel signal can land
 // a moment after pg_cancel_backend returns. The timeout step must still end
 // with the migration returned, every time. Sixteen queries burn the server's
 // CPU while 30 runs execute.

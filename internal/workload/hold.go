@@ -7,11 +7,10 @@ import (
 
 // GuessHold guesses from the statement text whether a migration statement
 // holds its lock for an instant (brief) or for a scan, rewrite or build
-// (long). It is a fallback for hand-written workloads only: catalog fixtures
-// state hold explicitly, because the guess cannot see context. For example
-// SET NOT NULL skips its scan when a validated CHECK (col IS NOT NULL)
-// already exists, so the right answer there is brief, but this guess says
-// long.
+// (long). It is the last resort, for a statement that could not be measured
+// and whose file states no hold, because the text alone has no context: SET
+// NOT NULL skips its scan when a validated CHECK (col IS NOT NULL) exists,
+// yet the guess says long.
 func GuessHold(sql string) string {
 	s := Normalize(sql)
 	switch {

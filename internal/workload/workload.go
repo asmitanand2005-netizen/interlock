@@ -13,8 +13,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// MaxAppSessions is the cap from the plan: one migration session plus at
-// most three application sessions.
+// MaxAppSessions is the most application sessions a workload may have. The
+// number of schedules grows very fast with each one.
 const MaxAppSessions = 3
 
 // MigrationSession is the reserved name of the migration's session. Step IDs
@@ -69,7 +69,7 @@ type Migration struct {
 // MigrationStmt is one migration statement and how long it holds its lock.
 type MigrationStmt struct {
 	SQL  string `yaml:"sql"`
-	Hold string `yaml:"hold,omitempty"` // brief, long, or empty (the engine guesses)
+	Hold string `yaml:"hold,omitempty"` // brief or long: what the author expects, checked against the measured hold
 }
 
 // Session is one application session: a straight list of SQL statements.
@@ -102,8 +102,7 @@ type LineError struct {
 
 func (e *LineError) Error() string { return fmt.Sprintf("line %d: %s", e.Line, e.Msg) }
 
-// yamlLineRE finds the line in a YAML decoding error.
-// With several errors only the first is kept, with its line.
+// yamlLineRE finds the line in a YAML decoding error, the first of several.
 var yamlLineRE = regexp.MustCompile(`^yaml: (?:unmarshal errors:\n\s*)?line (\d+): ([^\n]*)`)
 
 // Parse decodes YAML and validates it. Unknown keys are an error, so a typo
@@ -134,7 +133,7 @@ func Parse(data []byte) (*Workload, error) {
 
 var sessionNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
-// Validate enforces the loader rules from the plan's workload format section.
+// Validate checks the loader's rules and returns the first one broken.
 func (w *Workload) Validate() error {
 	switch w.Version {
 	case Version:

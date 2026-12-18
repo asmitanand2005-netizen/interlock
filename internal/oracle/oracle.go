@@ -27,11 +27,8 @@ const (
 	// A finding.
 	HeldLock Kind = "held-lock"
 	// BriefHeldLock: a hold: brief statement's own lock blocks the app, and
-	// nothing can keep it held without bound: lock_timeout bounds each lock
-	// wait that keeps the statement (and so its lock) alive, or the
-	// statement is not waiting for anything. Counted and reported, not a
-	// finding. (A brief statement that waits with no lock_timeout keeps its
-	// lock as long as that wait lasts: a HeldLock.)
+	// the statement either waits for nothing or waits under lock_timeout, so
+	// the lock cannot last. Counted and reported, not a finding.
 	BriefHeldLock Kind = "brief-held-lock"
 	// Deadlock: PostgreSQL aborted a statement with 40P01 and the migration
 	// was part of the cycle. A finding.
@@ -65,9 +62,8 @@ type Party struct {
 	Granted  bool   `json:"granted"`
 }
 
-// Event is one classified observation. Victim, Blocker and Holders hold the
-// statement roles; together with Kind, Relation and the modes they make the
-// signature that later milestones compare (see Key).
+// Event is one classified observation. Its kind, statement roles, relations
+// and modes are its signature (see Key).
 type Event struct {
 	Kind Kind `json:"kind"`
 	// Victim is the waiting app statement, and Blocker the migration step
@@ -493,19 +489,16 @@ func sessionOf(step string) string {
 }
 
 // deadlocks turns a step in which PostgreSQL raised 40P01 into one event
-// per cycle. Its signature is the cycle. Several cycles can break in one
-// step (two sessions each deadlocked with a third), and PostgreSQL may abort
-// one statement per cycle, so every cycle and every victim is kept.
+// per cycle. Several cycles can break in one step (two sessions each
+// deadlocked with a third), and PostgreSQL may abort one statement per
+// cycle, so every cycle and every victim is kept.
 //
-// The cycles come from two places. Each victim's error names its cycle (its
-// DETAIL lists every process in it, see exec.Statement), so the cycle is
-// known even when no settle poll saw it. The polls add every cycle they saw,
-// which also covers a cycle that ended because another cycle's victim was
-// aborted, and a victim whose DETAIL could not be read (messages not in
-// English, say). Who waited for what comes from the locks the poll captured,
-// else from the DETAIL, with each waiting statement taken from the step that
-// closed the cycle or from the snapshot before it. A poll that read the
-// locks too late to see every wait counts as not having captured them.
+// The cycles come from two places. Each victim's error lists every process
+// in its cycle, so the cycle is known even when no poll saw it. The polls
+// add the cycles they saw: one that ended because another cycle's victim was
+// aborted, or whose victim's error could not be read (messages not in
+// English, say). Who waited for what comes from the polled locks when they
+// show every wait, else from the error.
 func deadlocks(r exec.StepResult, prev exec.Snapshot) []Event {
 	var victims []exec.Statement
 	for _, f := range r.Finished {

@@ -24,7 +24,7 @@ type bug struct {
 }
 
 var bugs = []bug{
-	// Oracle (M2 and the review fixes).
+	// Oracle.
 	{"ACCESS SHARE conflicts with nothing", "internal/oracle/modes.go",
 		"AccessShare:          {AccessExclusive},", "AccessShare:          {},", "./internal/oracle", "."},
 	{"queued lock checked before a held one", "internal/oracle/oracle.go",
@@ -35,7 +35,7 @@ var bugs = []bug{
 		"\t\t\tif bounded {", "\t\t\tif !bounded {", "./internal/oracle", "."},
 	{"a migration deadlock labelled app-only", "internal/oracle/oracle.go",
 		"\t\t\te.Kind = Deadlock", "\t\t\te.Kind = AppDeadlock", "./internal/oracle", "."},
-	// Executor and pg (M1 and the review fixes).
+	// Executor and pg.
 	{"CREATE INDEX CONCURRENTLY retried without its cleanup", "internal/exec/executor.go",
 		"if c, ok := workload.CleanupStep(u, e.indexSchema[u.Unit]); ok &&", "if c, ok := workload.CleanupStep(u, e.indexSchema[u.Unit]); false && ok &&",
 		"./internal/exec", "TestConcurrentIndexRetryDropsInvalidIndex"},
@@ -56,7 +56,7 @@ var bugs = []bug{
 		`tag != "" && (i == 0 || !identByte(sql[i-1]))`, `tag != ""`, "./internal/workload", "."},
 	{"workload version not required", "internal/workload/workload.go",
 		"\tcase 0:\n\t\treturn fmt.Errorf(\"version is required", "\tcase -1:\n\t\treturn fmt.Errorf(\"version is required", "./internal/workload", "."},
-	// Exploration (M3).
+	// Exploration.
 	{"preemptions not counted", "internal/explore/dfs.go",
 		"\t\t\treturn 1\n", "\t\t\treturn 0\n", "./internal/explore", "TestDFS"},
 	{"replayed outcomes not compared", "internal/explore/dfs.go",
@@ -77,7 +77,7 @@ var bugs = []bug{
 		"len(rep.Findings()) > 0 || len(rep.Waiting) > 0 || rep.Stuck {", "len(rep.Findings()) > 0 || rep.Stuck {", "./internal/explore", "TestClassify"},
 	{"an incomplete search exits 0", "internal/cli/cli.go",
 		"\t\treturn ExitIncomplete, nil", "\t\treturn ExitPass, nil", "./internal/cli", "TestExitCodes/budget"},
-	// Measured hold (M4a).
+	// Measured hold.
 	{"scans not seen", "internal/probe/probe.go",
 		"if a.seqScans > b.seqScans ||", "if false ||", "./internal/probe", "TestMeasure"},
 	{"rewrites not seen", "internal/probe/probe.go",
@@ -94,7 +94,7 @@ var bugs = []bug{
 		"return tx.Commit(ctx)", "return tx.Rollback(ctx)", "./internal/probe", "TestMeasureInOrder"},
 	{"the stated hold wins over the measured one", "internal/probe/probe.go",
 		"\tcase h.Measured != \"\":\n\t\treturn h.Measured\n", "", "./internal/corpus", "TestEvaluateMeasuresTheHold"},
-	// Corpus (M4a).
+	// Corpus and mechanisms.
 	{"a lock held throughout VACUUM FULL passes", "internal/probe/probe.go",
 		"if workload.LocksThroughout(s.SQL) {", "if false {", "./internal/cli", "TestExitCodes/a_lock"},
 	{"pattern 9 found by pattern 10's bug", "internal/oracle/oracle.go",

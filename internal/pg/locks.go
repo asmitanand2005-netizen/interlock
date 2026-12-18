@@ -73,10 +73,9 @@ type Lock struct {
 // a transaction that has not committed is not in the monitor's pg_class
 // yet; its locks are kept, named "oid:<oid>", rather than dropped. A
 // waited-for relation outside this database (a shared catalog has database
-// 0) is named "db<database>:<oid>". conn must be connected
-// to the run database, since relation names are looked up in its pg_class.
-// System catalog locks are left out: DDL touches many of them and they are
-// not part of any story Interlock tells.
+// 0) is named "db<database>:<oid>". conn must be connected to the run
+// database, since relation names are looked up in its pg_class. System
+// catalog locks are left out: DDL takes many, and none explains a stall.
 func Locks(ctx context.Context, conn *pgx.Conn, pids []uint32) ([]Lock, error) {
 	ctx, cancel := Bounded(ctx)
 	defer cancel()

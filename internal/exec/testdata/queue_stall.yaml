@@ -1,4 +1,4 @@
-# The plan's example: an open read, an ALTER queued behind it, and an insert
+# The classic stall: an open read, an ALTER queued behind it, and an insert
 # queued behind the ALTER.
 version: 1
 name: add-column-behind-open-read

@@ -37,8 +37,7 @@ func openTemplate(t testing.TB, setup string) (context.Context, *Server, *Templa
 	return ctx, s, tpl
 }
 
-// TestRunsStartFromTheTemplate checks the reset idea: a change in one run
-// database never shows up in the next one.
+// A change in one run database never shows up in the next one.
 func TestRunsStartFromTheTemplate(t *testing.T) {
 	ctx, s, tpl := openTemplate(t, testSetup)
 	var first string
@@ -74,8 +73,8 @@ func TestRunsStartFromTheTemplate(t *testing.T) {
 	}
 }
 
-// TestFingerprintSeesChanges checks that each kind of change alters the
-// fingerprint, so equal fingerprints really mean equal databases.
+// Each kind of change alters the fingerprint, so equal fingerprints mean
+// equal databases.
 func TestFingerprintSeesChanges(t *testing.T) {
 	ctx, s, tpl := openTemplate(t, testSetup)
 	changes := []string{

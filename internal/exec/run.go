@@ -16,10 +16,8 @@ import (
 // TraceVersion is the version of the trace format written by WriteJSON.
 const TraceVersion = 1
 
-// Trace is the record of one schedule run from start to finish. It is also
-// what Run writes as JSON when Options.TracePath is set: a run that diverged
-// or failed is debugged from it, and M2's explanation is built from the same
-// data.
+// Trace is the record of one schedule run from start to finish. The oracle
+// reads it, and Run writes it as JSON when Options.TracePath is set.
 type Trace struct {
 	// Version is the trace format's version (TraceVersion).
 	Version     int          `json:"version"`

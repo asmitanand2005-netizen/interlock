@@ -94,8 +94,7 @@ func existing(t *testing.T, ctx context.Context, dbs []string) []string {
 	return names
 }
 
-// Ctrl-C mid-run: exit 2, every connection closed, every database the run
-// created dropped.
+// Ctrl-C mid-run exits 2 and leaves no connection or database behind.
 func TestInterruptCleansUp(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

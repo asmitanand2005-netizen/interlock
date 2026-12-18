@@ -50,8 +50,7 @@ func Classify(plan *workload.Plan, rep oracle.Report) Outcome {
 // Fair reports whether every lock_timeout was retried. The engine retries a
 // timed-out unit until retry is used up (a CREATE INDEX CONCURRENTLY's
 // cleanup step counts against its unit too) and then gives up; the timeout
-// it gives up on is the one not retried. That is decided by the engine,
-// which knows the units, rather than counted again here.
+// it gives up on is the one not retried.
 func Fair(_ *workload.Plan, rep oracle.Report) bool {
 	for _, t := range rep.Timeouts {
 		if !t.Retry {

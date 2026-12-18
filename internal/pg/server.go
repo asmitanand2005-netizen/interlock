@@ -37,7 +37,7 @@ type Server struct {
 }
 
 // inUseLock is the advisory lock key that marks an open Server. Every
-// Server holds it shared on its admin connection; DropLeftovers takes it
+// Server holds it shared (see Server.inUse); DropLeftovers takes it
 // exclusively, so it only runs when no Server is open anywhere. PostgreSQL
 // releases it when the connection ends, so a killed process leaves nothing.
 const inUseLock int64 = 0x696e746c6b // "intlk"
@@ -200,8 +200,7 @@ func (t *Template) DropRun(ctx context.Context, name string) error {
 	return t.s.adminExec(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)")
 }
 
-// adminExec runs one CREATE or DROP DATABASE on the admin connection,
-// bounded by DatabaseTimeout.
+// adminExec runs one CREATE or DROP DATABASE, bounded by DatabaseTimeout.
 func (s *Server) adminExec(ctx context.Context, sql string) error {
 	ctx, cancel := context.WithTimeout(ctx, DatabaseTimeout)
 	defer cancel()

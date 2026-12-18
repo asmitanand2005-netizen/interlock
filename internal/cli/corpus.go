@@ -173,7 +173,7 @@ func summary(out io.Writer, results []corpus.Result, elapsed time.Duration) {
 		}
 	}
 	if safe > 0 {
-		// Every finding starts from an app statement that waits for the
+		// Every stall starts from an app statement that waits for the
 		// migration, so a control where none ever does cannot raise one.
 		sayf(out, "safe workloads where an app statement did wait for the migration: %d of %d\n", waited, safe)
 	}
