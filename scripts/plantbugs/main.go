@@ -99,6 +99,8 @@ var bugs = []bug{
 		"if workload.LocksThroughout(s.SQL) {", "if false {", "./internal/cli", "TestExitCodes/a_lock"},
 	{"pattern 9 found by pattern 10's bug", "internal/oracle/oracle.go",
 		"return h.Relation != e.Blocker.Relation", "return true", "./internal/oracle", "TestMechanism"},
+	{"cycle locks read too late are trusted", "internal/oracle/oracle.go",
+		"!allWait(d.cycle, d.waits)", "len(d.waits) == 0", "./internal/oracle", "TestDeadlockFromErrorDetail"},
 	{"a group's held lock named a plain one", "internal/oracle/oracle.go",
 		"if e.Hold == workload.HoldGroup {", "if false {", "./internal/oracle", "TestMechanism"},
 	{"any finding of the right kind counts as found", "internal/corpus/corpus.go",

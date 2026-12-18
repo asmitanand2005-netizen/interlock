@@ -286,6 +286,20 @@ func TestDeadlockFromErrorDetail(t *testing.T) {
 		t.Fatalf("polled and DETAIL signatures differ:\n%s\n%s", polled.Events[0].Key(), e.Key())
 	}
 
+	// A poll saw the cycle, but PostgreSQL broke it before the poll read its
+	// locks: one wait or both are gone, and the waits come from the DETAIL.
+	for _, late := range [][]exec.Lock{
+		{lock("migration", "b_t", AccessExclusive, true)},
+		{lock("a", "b_t", AccessExclusive, false), lock("migration", "b_t", AccessExclusive, true)},
+	} {
+		raced := closing
+		raced.Cycle, raced.CycleLocks = []string{"a", "migration"}, late
+		got := Analyze(plan, &exec.Trace{Steps: []exec.StepResult{prev, raced}}).Events
+		if len(got) != 1 || !reflect.DeepEqual(got[0].Waits, want) {
+			t.Errorf("cycle locks read late (%v): events %+v", late, got)
+		}
+	}
+
 	// Without the DETAIL and without a poll nothing names the cycle, and an
 	// app victim is all that is known: recorded, not a finding.
 	bare := closing
