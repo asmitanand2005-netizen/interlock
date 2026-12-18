@@ -595,12 +595,10 @@ func (e *Executor) readDeadlock(ctx context.Context, r *Statement, detail string
 // noteIndex records, before a CREATE INDEX CONCURRENTLY step runs, which
 // schema its index will live in and whether a relation of that name is
 // already there. PostgreSQL creates the index in its table's schema, so the
-// table is resolved first, on the migration's own connection (through the
-// migration's search_path, exactly as the CREATE resolves it), and the name
-// is then looked up in that schema alone. Looking the bare index name up
-// through the search_path instead could find a same-named index in another
-// schema. The session is idle here (no statement in flight), so its
-// goroutine is not using the connection.
+// table is resolved first, through the migration's own search_path, and the
+// name is looked up in that schema alone: the bare name could match an index
+// in another one. The session is idle here, so its goroutine is not using
+// the connection.
 func (e *Executor) noteIndex(ctx context.Context, st workload.Step) error {
 	t, ok := workload.ConcurrentIndex(st.SQL)
 	if !ok {
@@ -812,9 +810,9 @@ func (e *Executor) Fingerprint(ctx context.Context) (string, error) {
 	return pg.Fingerprint(ctx, e.monitor)
 }
 
-// Close drops the run database and stops every session. DROP DATABASE ...
-// WITH (FORCE) terminates any backend still waiting, so Close works even
-// after an engine error left statements in flight.
+// Close drops the run database and stops every session, even when an engine
+// error left statements in flight: DROP DATABASE ... WITH (FORCE) terminates
+// any backend still waiting.
 func (e *Executor) Close(ctx context.Context) error {
 	if e.closed {
 		return e.closeErr

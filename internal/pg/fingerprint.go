@@ -19,9 +19,8 @@ const userSchemas = `n.nspname NOT IN ('pg_catalog', 'information_schema')
 // columns, a view's definition, indexes (and whether each is valid),
 // constraints (and whether each is validated), triggers, row count and an
 // md5 of its rows; each sequence with its position; and each function and
-// procedure with its definition. Two databases with the same fingerprint have the same schema
-// and data. It lets a test say "these two ways of running leave the same
-// database behind" without listing what to compare by hand.
+// procedure with its definition. Two databases with the same fingerprint
+// have the same schema and data.
 //
 // Each catalog query is bounded by CallTimeout; reading a table's rows is
 // bounded by SetupTimeout, since a fixture may hold many rows.

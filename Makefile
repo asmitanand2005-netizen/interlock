@@ -31,9 +31,7 @@ bench-reset:
 lint:
 	golangci-lint run ./...
 
-# Fuzz the YAML loader, the SQL scanner and the oracle, 2 minutes each. On Windows the
-# fuzzer's progress line sometimes shows 0 execs/sec for a few seconds before
-# it continues; that is the fuzzer coordinating its workers, not a hang.
+# Fuzz the YAML loader, the SQL scanner and the oracle, 2 minutes per target.
 fuzz:
 	go test ./internal/workload -run '^$$' -fuzz=FuzzParse -fuzztime=2m
 	go test ./internal/workload -run '^$$' -fuzz=FuzzScanSQL -fuzztime=2m

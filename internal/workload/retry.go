@@ -100,9 +100,8 @@ func QuoteIdent(name string) string {
 // EXISTS of its index. schema is the schema the executor found the index's
 // table in; the index is then named exactly there. With schema "" (a
 // report that has no database to ask) the name is the one written in the
-// statement. The step has ID "<st.ID>.cleanup" and shares st's unit. The
-// executor queues it only when no relation of the index's name existed in
-// that schema before the failed attempt, so an index from setup is never
+// statement. The executor queues the step only when no relation of that name
+// existed before the failed attempt, so an index from setup is never
 // dropped.
 func CleanupStep(st Step, schema string) (Step, bool) {
 	t, ok := ConcurrentIndex(st.SQL)

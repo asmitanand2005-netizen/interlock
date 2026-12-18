@@ -16,9 +16,8 @@ import (
 
 // Main is a test package's TestMain: it drops the databases a killed test
 // run left behind (see pg.DropLeftovers), runs the tests, then checks they
-// leaked nothing (see leaks). When the
-// server is down it runs them anyway, so each test reports the connection
-// error itself.
+// leaked nothing (see leaks). When the server is down it runs them anyway,
+// so each test reports the connection error itself.
 func Main(m *testing.M) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	dropped, _, err := pg.DropLeftovers(ctx, pg.DSN())

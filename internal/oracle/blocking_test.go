@@ -64,9 +64,6 @@ func TestHeldLockWinsOverQueued(t *testing.T) {
 	}
 }
 
-// b holds ACCESS EXCLUSIVE on customers; a and the migration hold locks on
-// orders and wait for customers; b then asks for orders. Two cycles, (a, b)
-// and (b, migration), and PostgreSQL may abort one statement in each.
 // A polled cycle none of whose sessions was aborted ended without an error
 // (PostgreSQL reordered a wait queue): it is not a deadlock, even in a step
 // where an unrelated cycle was broken by a 40P01.
