@@ -77,6 +77,11 @@ type Options struct {
 	Budget int
 	// All runs every schedule instead of stopping at the first that fails.
 	All bool
+	// StopWhen, if set, decides which failing schedule ends the search; the
+	// others are counted and the search goes on. nil stops at the first. An
+	// evaluation uses it to look for one particular finding; it never
+	// changes the order in which schedules run.
+	StopWhen func(oracle.Report) bool
 	// OnSchedule, if set, is called after each schedule with its steps and
 	// outcome.
 	OnSchedule func(schedule []string, o Outcome)
@@ -93,6 +98,7 @@ type Bound struct {
 
 // Run is one schedule that failed, kept to explain and replay it.
 type Run struct {
+	Number      int           `json:"number"` // 1 for the first schedule run
 	Schedule    []string      `json:"schedule"`
 	Preemptions int           `json:"preemptions"`
 	Report      oracle.Report `json:"report"`
@@ -107,6 +113,7 @@ type Result struct {
 	Failed      int     `json:"failed"`
 	Complete    bool    `json:"complete"` // every schedule within the largest bound ran
 	First       *Run    `json:"first,omitempty"`
+	Stopped     *Run    `json:"stopped,omitempty"` // the failing schedule that ended the search, if one did
 	Elapsed     time.Duration
 	FirstFailAt time.Duration // time to the first failing schedule
 }
@@ -175,12 +182,16 @@ func Explore(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *worklo
 			res.GaveUp++
 		case Fail:
 			res.Failed++
+			run := &Run{Number: res.Runs, Schedule: trace.Schedule, Preemptions: sched.Preemptions(), Report: rep}
 			if res.First == nil {
-				res.First = &Run{Schedule: trace.Schedule, Preemptions: sched.Preemptions(), Report: rep}
+				res.First = run
 				res.FirstFailAt = time.Since(start)
 			}
+			if !opts.All && (opts.StopWhen == nil || opts.StopWhen(rep)) {
+				res.Stopped = run
+			}
 		}
-		if o == Fail && !opts.All {
+		if res.Stopped != nil {
 			break
 		}
 	}

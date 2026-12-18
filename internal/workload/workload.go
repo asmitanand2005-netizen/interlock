@@ -38,19 +38,19 @@ const Version = 1
 type Workload struct {
 	Version       int                `yaml:"version"`
 	Name          string             `yaml:"name"`
-	Pattern       string             `yaml:"pattern"`
-	Setup         string             `yaml:"setup"`
+	Pattern       string             `yaml:"pattern,omitempty"`
+	Setup         string             `yaml:"setup,omitempty"`
 	Migration     Migration          `yaml:"migration"`
 	Sessions      map[string]Session `yaml:"sessions"`
-	Expect        string             `yaml:"expect"`         // ground truth, never read by the engine
-	ExpectFinding string             `yaml:"expect_finding"` // ground truth for evaluation, never read by the engine; uses the oracle's finding kinds
+	Expect        string             `yaml:"expect,omitempty"`         // ground truth, never read by the engine
+	ExpectFinding string             `yaml:"expect_finding,omitempty"` // ground truth for evaluation, never read by the engine; uses the oracle's finding kinds
 	// Mechanism is how the expected stall comes about, for evaluation only
 	// (see Mechanisms).
-	Mechanism string `yaml:"mechanism"`
+	Mechanism string `yaml:"mechanism,omitempty"`
 	// Source links the public write-up an incident-derived case is modelled
 	// on.
-	Source string   `yaml:"source"`
-	Assert []string `yaml:"assert"`
+	Source string   `yaml:"source,omitempty"`
+	Assert []string `yaml:"assert,omitempty"`
 }
 
 // Mechanisms are the ways a migration stalls the app that the corpus tells
@@ -60,16 +60,16 @@ var Mechanisms = []string{"queue-behind-read", "queue-behind-write", "held-lock"
 // Migration is the migration session: DDL statements the engine wraps in
 // transactions itself.
 type Migration struct {
-	Settings   map[string]string `yaml:"settings"`
-	Retry      int               `yaml:"retry"`
+	Settings   map[string]string `yaml:"settings,omitempty"`
+	Retry      int               `yaml:"retry,omitempty"`
 	Statements []MigrationStmt   `yaml:"statements"`
-	Group      []int             `yaml:"group"` // 1-based statement numbers run in one transaction
+	Group      []int             `yaml:"group,omitempty"` // 1-based statement numbers run in one transaction
 }
 
 // MigrationStmt is one migration statement and how long it holds its lock.
 type MigrationStmt struct {
 	SQL  string `yaml:"sql"`
-	Hold string `yaml:"hold"` // brief, long, or empty (the engine guesses)
+	Hold string `yaml:"hold,omitempty"` // brief, long, or empty (the engine guesses)
 }
 
 // Session is one application session: a straight list of SQL statements.

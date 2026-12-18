@@ -1,0 +1,194 @@
+// Package corpus runs the labelled workloads under corpus/ and compares
+// what the search finds with what each file expects.
+//
+// The labels never reach the engine. It explores a workload exactly as
+// interlock explore does; the label only decides how long to keep looking
+// (until the expected finding shows up) and how to score the outcome.
+package corpus
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/asmitanand2005-netizen/interlock/internal/explore"
+	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
+	"github.com/asmitanand2005-netizen/interlock/internal/pg"
+	"github.com/asmitanand2005-netizen/interlock/internal/probe"
+	"github.com/asmitanand2005-netizen/interlock/internal/workload"
+)
+
+// Case is one corpus file.
+type Case struct {
+	Path string
+	// Group is the folder the file is in: catalog, incident or noisy for
+	// stalls, forms or negatives for safe controls.
+	Group    string
+	Workload *workload.Workload
+}
+
+// Load reads every .yaml file under path (or path itself), in path order.
+// Each one must state what it expects.
+func Load(path string) ([]Case, error) {
+	var cases []Case
+	err := filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(p) != ".yaml" {
+			return err
+		}
+		w, err := workload.Load(p)
+		if err != nil {
+			return err
+		}
+		switch {
+		case w.Expect == "":
+			return fmt.Errorf("%s: a corpus workload needs expect: stall or safe", p)
+		case w.Expect == "stall" && (w.ExpectFinding == "" || w.Mechanism == ""):
+			return fmt.Errorf("%s: expect: stall needs expect_finding and mechanism", p)
+		}
+		cases = append(cases, Case{Path: filepath.ToSlash(p), Group: filepath.Base(filepath.Dir(p)), Workload: w})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(cases) == 0 {
+		return nil, fmt.Errorf("no .yaml workloads under %s", path)
+	}
+	return cases, nil
+}
+
+// Verdict is how a result compares with the label.
+type Verdict string
+
+const (
+	// Found: a stall, with the expected finding by the expected mechanism.
+	Found Verdict = "found"
+	// Passed: a safe workload whose search completed with no failure.
+	Passed Verdict = "passed"
+	// Missed: the search of a stall completed without the expected finding.
+	Missed Verdict = "MISSED"
+	// FalseAlarm: a finding on a safe workload.
+	FalseAlarm Verdict = "FALSE ALARM"
+	// Failed: a schedule of a safe workload failed without a finding: it
+	// did not complete, or an assert was false.
+	Failed Verdict = "FAILED"
+	// Incomplete: the budget ran out first, so there is no answer.
+	Incomplete Verdict = "INCOMPLETE"
+	// Error: the run broke.
+	Error Verdict = "ERROR"
+)
+
+// OK reports whether the result is what the label says.
+func (v Verdict) OK() bool { return v == Found || v == Passed }
+
+// Result is one evaluated case.
+type Result struct {
+	Case    Case
+	Holds   []probe.Hold
+	Search  *explore.Result // nil when the run broke before the search
+	Match   *oracle.Event   // the expected finding, when found
+	Verdict Verdict
+	Err     error
+	Elapsed time.Duration
+}
+
+// Evaluate probes and explores one case. A broken run is a Result with
+// Verdict Error, so the cases after it still run.
+func Evaluate(ctx context.Context, srv *pg.Server, c Case, maxK, budget int) Result {
+	start := time.Now()
+	r := Result{Case: c}
+	r.Err = r.run(ctx, srv, maxK, budget)
+	r.Elapsed = time.Since(start)
+	r.Verdict = r.judge()
+	return r
+}
+
+func (r *Result) run(ctx context.Context, srv *pg.Server, maxK, budget int) (err error) {
+	w := r.Case.Workload
+	tpl, err := srv.NewTemplate(ctx, w.Setup)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, tpl.Drop(context.WithoutCancel(ctx))) }()
+	if r.Holds, err = probe.Measure(ctx, srv, tpl, w); err != nil {
+		return err
+	}
+	plan, err := workload.Compile(probe.Apply(w, r.Holds))
+	if err != nil {
+		return err
+	}
+	opts := explore.Options{Budget: budget}
+	if w.Expect == "stall" {
+		opts.StopWhen = func(rep oracle.Report) bool {
+			r.Match = expected(w, rep)
+			return r.Match != nil
+		}
+	}
+	r.Search, err = explore.Explore(ctx, srv, tpl, plan, explore.NewDFS(maxK), opts)
+	return err
+}
+
+// expected returns the finding that matches w's label, or nil.
+func expected(w *workload.Workload, rep oracle.Report) *oracle.Event {
+	for _, e := range rep.Findings() {
+		if string(e.Kind) == w.ExpectFinding && e.Mechanism() == w.Mechanism {
+			return &e
+		}
+	}
+	return nil
+}
+
+func (r *Result) judge() Verdict {
+	switch {
+	case r.Err != nil:
+		return Error
+	case r.Match != nil:
+		return Found
+	case r.Case.Workload.Expect == "safe" && r.Search.Failed > 0:
+		if len(r.Search.First.Report.Findings()) > 0 {
+			return FalseAlarm
+		}
+		return Failed
+	case !r.Search.Complete:
+		return Incomplete
+	case r.Case.Workload.Expect == "stall":
+		return Missed
+	}
+	return Passed
+}
+
+// Saw says in a few words what the first failing schedule showed: the
+// finding and its mechanism, or why it failed. "nothing" when none failed.
+func (r Result) Saw() string {
+	switch {
+	case r.Match != nil:
+		return describe(*r.Match)
+	case r.Search == nil || r.Search.First == nil:
+		return "nothing"
+	}
+	if f := r.Search.First.Report.Findings(); len(f) > 0 {
+		return describe(f[0])
+	}
+	return strings.Join(r.Search.First.Report.Failures(), "; ")
+}
+
+// Expected is the label in the same words as Saw.
+func (c Case) Expected() string {
+	if c.Workload.Expect == "safe" {
+		return "nothing"
+	}
+	return label(c.Workload.ExpectFinding, c.Workload.Mechanism)
+}
+
+func describe(e oracle.Event) string { return label(string(e.Kind), e.Mechanism()) }
+
+func label(kind, mechanism string) string {
+	if kind == mechanism {
+		return kind
+	}
+	return kind + " (" + mechanism + ")"
+}
