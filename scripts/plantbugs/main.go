@@ -131,7 +131,7 @@ var bugs = []bug{
 	{"the wrong session is cancelled", "internal/exec/executor.go",
 		"pg.CancelBackend(ctx, e.monitor, e.mig.pid)", "pg.CancelBackend(ctx, e.monitor, e.order[len(e.order)-1].pid)", "./internal/confirm", "TestFindingsAreConfirmed"},
 	{"taking out the wrong session confirms", "internal/confirm/confirm.go",
-		"onlyMigrationRemoved(last.Snapshot, after); why != \"\"", "onlyMigrationRemoved(last.Snapshot, after); false && why != \"\"", "./internal/confirm", "TestTakingOut"},
+		"if !reflect.DeepEqual(s, after.Snapshot.Session(s.Name)) || !reflect", "if false && !reflect", "./internal/confirm", "TestTakingOutTheHolder"},
 	{"a victim that still waits counts as released", "internal/confirm/confirm.go",
 		"if why != \"\" {\n\t\t\treturn false, why, nil", "if why != \"\" {\n\t\t\treturn true, why, nil", "./internal/confirm", "TestAppsOwnWaits"},
 	{"a cancelled victim counts as released", "internal/confirm/confirm.go",
@@ -151,7 +151,7 @@ var bugs = []bug{
 	{"a check ignores its own budget", "internal/cli/cli.go",
 		"explore.Options{Budget: w.Check.Budget}", "explore.Options{}", "./internal/cli", "TestExitCodes/check_with"},
 	{"replay accepts any finding", "internal/cli/replay.go",
-		"if e.Key() != f.Finding.Signature {", "if false {", "./internal/cli", "TestExitCodes/replay_of"},
+		"e.Key() != f.Finding.Signature || ", "", "./internal/cli", "TestExitCodes/replay_of"},
 }
 
 func main() {
