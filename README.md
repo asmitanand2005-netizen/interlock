@@ -5,7 +5,7 @@ transactions, finds the interleavings where the migration stalls live traffic
 (a DDL waiting in the lock queue with app queries piled up behind it), and
 turns each one into a small, replayable regression test.
 
-Status: milestones M1 to M3. The step executor runs a schedule one
+Status: milestones M1 to M3 and the corpus of M4. The step executor runs a schedule one
 statement at a time and records the lock state after every step; the oracle
 names what it saw (queue stall, held lock, deadlock, and the bounded forms
 that are not findings) and prints each one as a blocking chain; bounded
@@ -40,8 +40,54 @@ completion.
 | 2 | usage, setup or engine error, or interrupted |
 | 3 | the budget (`-budget`, default 1000 schedules) ran out first |
 
+### How long a lock is held
+
+A catalog change holds its lock for an instant; one that scans or rewrites a
+table holds it for as long as the table is big. Interlock measures which it
+is, instead of trusting the file or guessing from the SQL: before exploring,
+it runs each migration statement in order, alone, on a copy of the setup, and
+looks for a new relation file (a rewrite) and for higher scan counters. The
+result does not depend on how many rows the test data has. A `hold:` in the
+file is only a stated expectation, and `explore` and `corpus` report every
+one the measurement contradicts. A statement that fails when run alone
+cannot be measured; it falls back to the stated hold, then to a guess.
+
+Limits: time spent without reading a table (`pg_sleep`) is not seen,
+`TRUNCATE` of an empty table looks like a rewrite, and an `UPDATE` that
+reaches many rows through an index counts as a small batch.
+
 Workload files start with `version: 1`. Unknown keys are refused, and
 errors name the file and line.
+
+## The corpus
+
+```
+make corpus                                        # all 40 workloads
+go run ./cmd/interlock corpus corpus/stall/catalog # one group
+```
+
+`corpus` explores every workload in a folder and compares what it finds with
+the result its file expects.
+
+| Folder | Workloads |
+| --- | --- |
+| `corpus/stall/catalog` | 10 migration patterns in their unsafe form |
+| `corpus/stall/incident` | 3 cases modelled on public write-ups, each linked in its file |
+| `corpus/stall/noisy` | 10 generated variants: a catalog case with random unrelated statements added |
+| `corpus/safe/forms` | the same 10 patterns in their safe form |
+| `corpus/safe/negatives` | 7 cases that look like a stall but are not one |
+
+Each line shows the expected and the found result, the bound k where it was
+found, how many schedules ran at each k, and whether the search completed. A
+stall counts as found only when both the finding and its mechanism (queued
+behind a read or a write, held lock, held across a group, deadlock) are the
+expected ones; the search goes on past any other failure and reports it. The
+expected results never reach the search itself.
+
+It exits 0 when every result is the expected one, 1 on a miss or a false
+alarm, 2 when a workload could not be run, and 3 when a search ran out of
+budget. The noisy variants come from fixed seeds (`make noise` writes the
+same files again).
 
 ## Requirements
 
@@ -86,6 +132,8 @@ package, a check fails it if goroutines, `interlock_tpl_*` databases or
 | `internal/pg` | connections, template-database reset, lock snapshots |
 | `internal/exec` | step executor: one statement per step, settles on lock state |
 | `internal/explore` | bounded DFS and the random baseline |
+| `internal/probe` | measures how long each migration statement holds its lock |
+| `internal/corpus` | runs the corpus against its labels; the noise generator |
 | `internal/oracle` | stall, deadlock and timeout classification |
 | `internal/reduce` | delta debugging with signature matching |
 | `internal/explain` | blocking chain text and replay files |

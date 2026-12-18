@@ -126,3 +126,29 @@ func TestEvaluateMeasuresTheHold(t *testing.T) {
 		t.Errorf("verdict %s, holds %+v, err %v", r.Verdict, r.Holds, r.Err)
 	}
 }
+
+// Why pattern 2's safe form sets the default before its backfill: the other
+// way round, a row inserted between the last batch and SET DEFAULT stays
+// NULL. Nothing stalls; only the assert in a completed schedule shows it.
+func TestBackfillBeforeDefaultLosesARow(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	srv, err := pg.Open(ctx, pg.DSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = srv.Close(context.Background()) }()
+	w, err := workload.Load("../../corpus/safe/forms/02_add_column_volatile_default.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := w.Migration.Statements
+	if !strings.Contains(s[1].SQL, "SET DEFAULT") {
+		t.Fatalf("statement 2 is %q, want SET DEFAULT", s[1].SQL)
+	}
+	w.Migration.Statements = []workload.MigrationStmt{s[0], s[2], s[3], s[1]}
+	r := Evaluate(ctx, srv, Case{Path: "x", Group: "forms", Workload: w}, 2, 1000)
+	if r.Verdict != Failed || !strings.Contains(r.Saw(), "created_at IS NULL") {
+		t.Errorf("verdict %s (%s), want the NULL assert to fail; err %v", r.Verdict, r.Saw(), r.Err)
+	}
+}
