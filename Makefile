@@ -1,5 +1,3 @@
-# Interlock make targets. Later milestones add eval, demo and regress.
-
 .PHONY: up down test vet bench-reset lint fuzz plant corpus noise test-long
 
 # Start PostgreSQL 16 and wait until it accepts connections.

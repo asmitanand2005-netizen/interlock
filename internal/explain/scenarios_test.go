@@ -45,7 +45,7 @@ func run(t *testing.T, name string, schedule []string) (*workload.Plan, oracle.R
 	return plan, oracle.Analyze(plan, tr)
 }
 
-// M2 done criterion: pattern 1's unsafe form is a finding, with its chain.
+// Pattern 1's unsafe form is a finding, with its chain.
 func TestPattern1UnsafeIsAFinding(t *testing.T) {
 	plan, rep := run(t, "pattern1_unsafe",
 		[]string{"report.1", "report.2", "migration.1", "writer.1", "report.3"})
@@ -59,8 +59,8 @@ func TestPattern1UnsafeIsAFinding(t *testing.T) {
 	golden(t, "pattern1_unsafe", Text(plan, rep))
 }
 
-// M2 done criterion: the lock_timeout form is recorded as a bounded stall,
-// times out, is retried and completes; no finding, and it passes.
+// Pattern 1's lock_timeout form is recorded as a bounded stall, times out,
+// is retried and completes; no finding, and it passes.
 func TestPattern1SafeIsBoundedAndCompletesAfterRetry(t *testing.T) {
 	plan, rep := run(t, "pattern1_safe", []string{
 		"report.1", "report.2", "migration.1", "writer.1", workload.TimeoutStep, "report.3", "migration.1",
@@ -138,8 +138,7 @@ func withoutVictims(text string) string {
 	return strings.Join(out, "")
 }
 
-// The repro from the review: the holder's SHARE lock blocks the writer
-// whether or not the migration is queued, so this is an app block, not a
+// The holder's SHARE lock blocks the writer whether or not the migration is queued, so this is an app block, not a
 // queue stall, and the schedule passes once the holder commits.
 func TestAppHeldLockIsNotAStall(t *testing.T) {
 	plan, rep := run(t, "app_blocked", []string{"holder.1", "holder.2", "migration.1", "writer.1", "holder.3"})
@@ -242,8 +241,7 @@ func TestMigrationDeadlockUnseenByPoll(t *testing.T) {
 	t.Logf("%d of 3 runs had no polled cycle before it was removed", unseen)
 }
 
-// M1's held-lock fixture through the oracle: the CREATE INDEX holds SHARE
-// between its DDL and COMMIT steps.
+// A CREATE INDEX holds SHARE between its DDL and COMMIT steps.
 func TestHeldIndexChain(t *testing.T) {
 	ctx, plan, e := open(t, filepath.Join("..", "exec", "testdata", "held_index.yaml"))
 	tr := steps(t, ctx, e, "migration.1.begin", "migration.1", "writer.1", "migration.1.commit")

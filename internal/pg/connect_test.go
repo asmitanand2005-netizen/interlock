@@ -8,8 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// TestConnect is the M0 smoke test: it proves Go can reach PostgreSQL 16
-// and run one query. If it fails, start the database with `make up`.
+// TestConnect is the smoke test: the server answers and is PostgreSQL 16.
 func TestConnect(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -24,7 +23,7 @@ func TestConnect(t *testing.T) {
 	if err := conn.QueryRow(ctx, "SELECT current_setting('server_version_num')::int").Scan(&version); err != nil {
 		t.Fatalf("query: %v", err)
 	}
-	// server_version_num is e.g. 160004 for 16.4; the plan pins version 16.
+	// server_version_num is e.g. 160004 for 16.4.
 	if version/10000 != 16 {
 		t.Fatalf("server_version_num = %d, want PostgreSQL 16", version)
 	}

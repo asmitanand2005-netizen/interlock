@@ -65,9 +65,8 @@ type Party struct {
 	Granted  bool   `json:"granted"`
 }
 
-// Event is one classified observation. Victim, Blocker and Holders hold the
-// statement roles; together with Kind, Relation and the modes they make the
-// signature that later milestones compare (see Key).
+// Event is one classified observation. Its kind, statement roles, relations
+// and modes are its signature (see Key).
 type Event struct {
 	Kind Kind `json:"kind"`
 	// Victim is the waiting app statement, and Blocker the migration step

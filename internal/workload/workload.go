@@ -13,8 +13,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// MaxAppSessions is the cap from the plan: one migration session plus at
-// most three application sessions.
+// MaxAppSessions is the most application sessions a workload may have. The
+// number of schedules grows very fast with each one.
 const MaxAppSessions = 3
 
 // MigrationSession is the reserved name of the migration's session. Step IDs
@@ -134,7 +134,7 @@ func Parse(data []byte) (*Workload, error) {
 
 var sessionNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
-// Validate enforces the loader rules from the plan's workload format section.
+// Validate checks the loader's rules and returns the first one broken.
 func (w *Workload) Validate() error {
 	switch w.Version {
 	case Version:
