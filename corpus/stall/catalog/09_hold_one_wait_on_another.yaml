@@ -27,4 +27,4 @@ sessions:
       - INSERT INTO orders (user_id, customer_id, total) VALUES (2, 2, 20)
 expect: stall
 expect_finding: held-lock
-mechanism: held-across-group
+mechanism: held-while-waiting
