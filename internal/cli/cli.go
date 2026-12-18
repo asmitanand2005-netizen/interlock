@@ -42,7 +42,9 @@ explore runs the workload's schedules with bounded depth-first search, with
 preemption bound k = 0, 1, ... up to -k, and applies the pass policy. Each
 finding is then tested: its schedule runs again and the migration is taken
 out, which must release the app. The search stops at the first one this
-confirms. With -o that finding is also written to a reproduction file.
+confirms, or at a schedule that fails for another reason. One that is not
+confirmed is reported, exits 1 and does not stop it, so such a search can run
+to its budget. With -o one finding is also written to a reproduction file.
 check does the same search with the k and budget written in the workload file
 (check: {k: 2, budget: 200}). It is meant for CI.
 replay runs the one schedule in a reproduction file.
@@ -79,8 +81,8 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fs.IntVar(&budget, "budget", budget, "most schedules to run (for corpus: per workload)")
 	}
 	if cmd == "explore" {
-		fs.BoolVar(&all, "all", false, "run every schedule instead of stopping at the first failure")
-		fs.StringVar(&reproPath, "o", "", "write the first confirmed finding to this reproduction file")
+		fs.BoolVar(&all, "all", false, "run every schedule instead of stopping at the first confirmed finding or other failure")
+		fs.StringVar(&reproPath, "o", "", "write the first confirmed finding (or the first, if none is confirmed) to this reproduction file")
 	}
 	dsn := fs.String("dsn", pg.DSN(), "PostgreSQL connection string (default from INTERLOCK_DSN)")
 	if err := fs.Parse(args[1:]); err != nil {
@@ -170,28 +172,36 @@ func search(ctx context.Context, w *workload.Workload, dsn string, maxK int, opt
 		return confirm.Finding(ctx, srv, tpl, plan, run, e)
 	}}
 	// A finding that is not confirmed does not end the search: the app would
-	// have waited anyway, and a real stall may come later. Any other failure
-	// ends it.
+	// have waited anyway, and a real stall may come later. A schedule that
+	// would fail without its findings too does end it.
 	var shown *explore.Run // the failing schedule to explain
 	opts.StopWhen = func(run *explore.Run) (bool, error) {
 		confirmed, err := findings.Add(run)
-		real := confirmed || len(run.Report.Failures()) > len(run.Report.Findings())
+		rest := run.Report
+		rest.Events = nil
+		real := confirmed || explore.Classify(plan, rest) == explore.Fail
 		if real && shown == nil {
 			shown = run
 		}
 		return real, err
 	}
 	res, err := explore.Explore(ctx, srv, tpl, plan, explore.NewDFS(maxK), opts)
+	return conclude(out, plan, res, findings.Found, shown, maxK, opts, reproPath, err)
+}
+
+// conclude prints the search's result, saves the reproduction file and picks
+// the exit code. What was found is printed even when the search then broke
+// with err.
+func conclude(out io.Writer, plan *workload.Plan, res *explore.Result, found []confirm.Found, shown *explore.Run, maxK int, opts explore.Options, reproPath string, err error) (int, error) {
 	if err != nil && (res == nil || res.Failed == 0) {
 		return ExitError, err
 	}
-	// What was found is printed and saved even when the search then broke.
 	if shown == nil {
 		shown = res.First
 	}
 	report(out, plan, res, shown, maxK, opts, err != nil)
 	confirmed := 0
-	slices.SortStableFunc(findings.Found, func(a, b confirm.Found) int {
+	slices.SortStableFunc(found, func(a, b confirm.Found) int {
 		switch {
 		case a.Run == shown && b.Run != shown:
 			return -1
@@ -200,7 +210,7 @@ func search(ctx context.Context, w *workload.Workload, dsn string, maxK int, opt
 		}
 		return 0
 	})
-	for _, f := range findings.Found {
+	for _, f := range found {
 		if f.Run != shown {
 			sayf(out, "\nalso found by schedule %d: %s\n\n%s", f.Run.Number, strings.Join(f.Run.Schedule, " "), explain.Event(plan, f.Result.Event))
 		}
@@ -209,11 +219,12 @@ func search(ctx context.Context, w *workload.Workload, dsn string, maxK int, opt
 			confirmed++
 		}
 	}
-	if n := len(findings.Found); n > 0 && confirmed == 0 {
+	if n := len(found); n > 0 && confirmed == 0 && err == nil {
 		sayf(out, "\nNo finding was confirmed (%d not confirmed): the migration was not shown to be the cause.\n", n)
 	}
-	if reproPath != "" {
-		err = errors.Join(err, writeRepro(reproPath, plan, findings.Found, out))
+	// After an error an unconfirmed finding may simply not have been tested.
+	if reproPath != "" && (err == nil || confirmed > 0) {
+		err = errors.Join(err, writeRepro(reproPath, plan, found, out))
 	}
 	if err != nil {
 		return ExitError, err

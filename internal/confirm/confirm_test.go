@@ -272,12 +272,12 @@ func TestCollectorTestsAnUnconfirmedFindingAgain(t *testing.T) {
 	}
 }
 
-// A finding whose test broke is still there to report.
+// When a test breaks, every finding of the schedule is still there to report.
 func TestCollectorKeepsAFindingItCouldNotTest(t *testing.T) {
 	broken := errors.New("lost")
 	c := Collector{Confirm: func(*explore.Run, oracle.Event) (Result, error) { return Result{}, broken }}
-	_, err := c.Add(&explore.Run{Report: oracle.Report{Events: []oracle.Event{{Kind: oracle.QueueStall}}}})
-	if !errors.Is(err, broken) || len(c.Found) != 1 || c.Found[0].Result.Confirmed || c.Found[0].Result.Event.Kind != oracle.QueueStall {
+	_, err := c.Add(&explore.Run{Report: oracle.Report{Events: []oracle.Event{{Kind: oracle.QueueStall}, {Kind: oracle.HeldLock}}}})
+	if !errors.Is(err, broken) || len(c.Found) != 2 || c.Found[0].Result.Confirmed || c.Found[0].Result.Event.Kind != oracle.QueueStall {
 		t.Errorf("%v, %+v", err, c.Found)
 	}
 }

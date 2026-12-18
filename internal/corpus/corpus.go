@@ -3,7 +3,7 @@
 //
 // The labels never reach the engine. It explores a workload exactly as
 // interlock explore does; the label only decides how long to keep looking
-// (until the expected finding shows up) and how to score the outcome.
+// (until the expected finding is confirmed) and how to score the outcome.
 package corpus
 
 import (

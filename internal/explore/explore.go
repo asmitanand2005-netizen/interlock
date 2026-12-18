@@ -75,7 +75,7 @@ type Options struct {
 	// Budget is the most schedules to run; the search is incomplete when it
 	// runs out first. 0 means 1000.
 	Budget int
-	// All runs every schedule instead of stopping at the first that fails.
+	// All runs every schedule instead of stopping at a failing one.
 	All bool
 	// StopWhen, if set, is called for every failing schedule and decides
 	// whether it ends the search; the others are counted and the search goes
@@ -121,7 +121,7 @@ type Result struct {
 }
 
 // Explore runs schedules chosen by sched until it has none left, the budget
-// runs out, or (unless opts.All) a schedule fails. An engine error, a
+// runs out, or (unless opts.All) a failing schedule ends it: see StopWhen. An engine error, a
 // divergence or a cancelled ctx ends it with an error.
 func Explore(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.Plan, sched Scheduler, opts Options) (*Result, error) {
 	if opts.Budget <= 0 {

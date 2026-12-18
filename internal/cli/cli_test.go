@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/asmitanand2005-netizen/interlock/internal/confirm"
 	"github.com/asmitanand2005-netizen/interlock/internal/corpus"
+	"github.com/asmitanand2005-netizen/interlock/internal/explore"
 	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
 	"github.com/asmitanand2005-netizen/interlock/internal/pg"
 	"github.com/asmitanand2005-netizen/interlock/internal/workload"
@@ -234,5 +236,61 @@ func TestCorpusUnconfirmedFinding(t *testing.T) {
 	summary(&out, []corpus.Result{r}, 0)
 	if !strings.Contains(out.String(), "taking the migration out: 1 of 2") {
 		t.Errorf("summary:\n%s", out.String())
+	}
+}
+
+// The explained schedule and the saved one are the confirmed finding's, not
+// the first failing one's.
+func TestSavesTheConfirmedFinding(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r.yaml")
+	code, out, errOut := run(context.Background(), "explore", "-o", path, "testdata/stall_after_row_wait.yaml")
+	if code != ExitFindings || !strings.Contains(out, "\nschedule: batch.1 batch.2 migration.1 fixer.1 viewer.1") {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	if code, out, errOut = run(context.Background(), "replay", path); code != ExitPass {
+		t.Errorf("replay: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+// A failed assert ends the search, although no finding was confirmed.
+func TestOtherFailureEndsTheSearch(t *testing.T) {
+	data, err := os.ReadFile("testdata/only_row_wait.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "w.yaml")
+	if err := os.WriteFile(path, append(data, "assert:\n  - SELECT false\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := run(context.Background(), "explore", path); code != ExitFindings || !strings.Contains(out, "\n1 schedules run") {
+		t.Errorf("exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+// An error during a test must not lose the finding, call it unconfirmed as a
+// result, or save it.
+func TestConcludeAfterAnError(t *testing.T) {
+	w, err := workload.Load("testdata/only_row_wait.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := workload.Compile(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := oracle.Event{Kind: oracle.Deadlock, Cycle: []string{"batch", "migration"}}
+	first := &explore.Run{Number: 1, Schedule: []string{"batch.1"}, Report: oracle.Report{Events: []oracle.Event{e}}}
+	found := []confirm.Found{{Run: first, Result: confirm.Result{Event: e, Why: "the experiment did not finish"}}}
+	path := filepath.Join(t.TempDir(), "r.yaml")
+	var out bytes.Buffer
+	code, err := conclude(&out, plan, &explore.Result{Runs: 1, Failed: 1, First: first}, found, nil, 2, explore.Options{}, path, context.Canceled)
+	if code != ExitError || !errors.Is(err, context.Canceled) {
+		t.Errorf("exit %d, %v", code, err)
+	}
+	if !strings.Contains(out.String(), "the experiment did not finish") || strings.Contains(out.String(), "No finding was confirmed") {
+		t.Errorf("output:\n%s", out.String())
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a finding that was not tested was saved (%v)", err)
 	}
 }

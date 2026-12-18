@@ -377,23 +377,27 @@ type Found struct {
 // not part of what tells two findings apart, so the next schedule may show
 // the same one without that row in the way.
 func (c *Collector) Add(run *explore.Run) (confirmed bool, err error) {
+	at := func(e oracle.Event) int {
+		return slices.IndexFunc(c.Found, func(f Found) bool { return f.Result.Event.Key() == e.Key() })
+	}
+	// All are noted before any is tested, so an error loses none.
 	for _, e := range run.Report.Findings() {
-		i := slices.IndexFunc(c.Found, func(f Found) bool { return f.Result.Event.Key() == e.Key() })
-		if i < 0 {
-			i = len(c.Found)
+		if at(e) < 0 {
 			c.Found = append(c.Found, Found{run, Result{Event: e, Why: "the experiment did not finish"}})
-		} else if c.Found[i].Result.Confirmed {
-			confirmed = true
-			continue
 		}
-		r, err := c.Confirm(run, e)
-		if err != nil {
-			return confirmed, err
+	}
+	for _, e := range run.Report.Findings() {
+		f := &c.Found[at(e)]
+		if !f.Result.Confirmed {
+			r, err := c.Confirm(run, e)
+			if err != nil {
+				return confirmed, err
+			}
+			if r.Confirmed || f.Run == run {
+				*f = Found{run, r}
+			}
 		}
-		if r.Confirmed || c.Found[i].Run == run {
-			c.Found[i] = Found{run, r}
-		}
-		confirmed = confirmed || r.Confirmed
+		confirmed = confirmed || f.Result.Confirmed
 	}
 	return confirmed, nil
 }

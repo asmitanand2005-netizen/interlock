@@ -132,6 +132,30 @@ func TestEvaluateMeasuresTheHold(t *testing.T) {
 	}
 }
 
+// The expected finding comes up first where the app would have waited anyway.
+// The evaluation goes on to the schedule that confirms the stall.
+func TestEvaluateSearchesPastAnUnconfirmedFinding(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	srv, err := pg.Open(ctx, pg.DSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = srv.Close(context.Background()) }()
+	w, err := workload.Load("../cli/testdata/stall_after_row_wait.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Expect, w.ExpectFinding, w.Mechanism = "stall", "queue-stall", "queue-behind-write"
+	r := Evaluate(ctx, srv, Case{Path: "x", Group: "catalog", Workload: w}, 2, 1000)
+	if r.Verdict != Found || r.Search.Stopped == nil || r.Search.Stopped == r.Search.First || r.Match.Victim.Session != "viewer" {
+		t.Errorf("verdict %s, stopped %+v, match %+v, err %v", r.Verdict, r.Search.Stopped, r.Match, r.Err)
+	}
+	if len(r.Confirmed) != 2 || r.AllConfirmed() {
+		t.Errorf("the unconfirmed finding is not reported: %+v", r.Confirmed)
+	}
+}
+
 // Why pattern 2's safe form sets the default before its backfill: the other
 // way round, a row inserted between the last batch and SET DEFAULT stays
 // NULL. Nothing stalls; only the assert in a completed schedule shows it.
