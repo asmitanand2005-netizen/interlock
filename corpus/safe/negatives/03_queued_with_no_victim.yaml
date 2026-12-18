@@ -1,0 +1,24 @@
+# Hard negative. The migration of pattern 1 waits behind an open read with no
+# lock_timeout, but no other session needs the table: a wait, not a stall of
+# the app.
+version: 1
+name: queued-with-no-victim
+pattern: queued-with-no-victim
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+  INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+      hold: brief
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT
+expect: safe
+assert:
+  - 'SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = ''orders'' AND column_name = ''status'''

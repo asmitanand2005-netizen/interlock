@@ -61,6 +61,14 @@ jobs:
       # queries, which would slow the other packages' tests.
       - run: go test -race -count=3 -skip TestTimeoutStepUnderLoad ./...
       - run: go test -race -count=1 -run TestTimeoutStepUnderLoad ./internal/exec
+      # Three of the corpus's five groups against their labels: 23 of the 40
+      # workloads. The hard negatives and the noisy variants take longer and
+      # run locally (make corpus); the tests above still play one schedule
+      # of every hard negative and check the noisy files are reproducible.
+      - run: go build -o interlock-ci ./cmd/interlock
+      - run: ./interlock-ci corpus corpus/stall/catalog
+      - run: ./interlock-ci corpus corpus/stall/incident
+      - run: ./interlock-ci corpus corpus/safe/forms
       # A short fuzzing pass over the YAML loader, the SQL scanner and the
       # oracle on every run; longer runs are local (make fuzz).
       - run: go test -run '^$' -fuzz=FuzzParse -fuzztime=20s ./internal/workload

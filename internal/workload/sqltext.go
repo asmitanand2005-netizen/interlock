@@ -235,6 +235,35 @@ func NoTransaction(sql string) bool {
 }
 
 var (
+	vacuumFullRE   = regexp.MustCompile(`^VACUUM\b.*\bFULL\b`)
+	fullOffRE      = regexp.MustCompile(`\bFULL (FALSE|OFF|0)\b`)
+	concurrentlyRE = regexp.MustCompile(`\bCONCURRENTLY\b`)
+	notConcurrRE   = regexp.MustCompile(`\bCONCURRENTLY (FALSE|OFF|0)\b`)
+)
+
+// LocksThroughout reports whether a statement holds a lock that blocks the
+// app for as long as it works, and yet runs only outside a transaction:
+// VACUUM FULL, CLUSTER with no table, and REINDEX of a schema, database or
+// system without CONCURRENTLY. The engine can pause a migration between
+// two statements but not inside one, so it cannot play an app statement
+// against that lock, and no search over such a workload means anything.
+func LocksThroughout(sql string) bool {
+	if !NoTransaction(sql) {
+		return false
+	}
+	s := Normalize(sql)
+	switch {
+	case strings.HasPrefix(s, "VACUUM"):
+		return vacuumFullRE.MatchString(s) && !fullOffRE.MatchString(s)
+	case strings.HasPrefix(s, "CLUSTER"):
+		return true
+	case strings.HasPrefix(s, "REINDEX"):
+		return !concurrentlyRE.MatchString(s) || notConcurrRE.MatchString(s)
+	}
+	return false
+}
+
+var (
 	setRE = regexp.MustCompile(`^(SET( SESSION| LOCAL)? ([A-Z_][A-Z0-9_.$]*)|RESET ([A-Z_][A-Z0-9_.$]*))`)
 	// set_config('..._timeout', ...) inside any statement; literals kept.
 	setConfigRE = regexp.MustCompile(`SET_CONFIG\s*\(\s*'([A-Z0-9_.$]*_TIMEOUT)'`)

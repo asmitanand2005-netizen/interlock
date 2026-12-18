@@ -1,0 +1,30 @@
+# Hard negative. CREATE INDEX CONCURRENTLY waits for the open report for as
+# long as it stays open, with no lock_timeout. No one waits for the migration:
+# its lock lets both reads and writes through. (The report is REPEATABLE READ
+# because the build waits for old snapshots, and an idle READ COMMITTED
+# transaction that only reads holds none.)
+version: 1
+name: concurrent-index-waits
+pattern: concurrent-index-waits
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+  INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  statements:
+    - sql: CREATE INDEX CONCURRENTLY orders_user_id ON orders (user_id)
+      hold: brief
+sessions:
+  report:
+    statements:
+      - BEGIN ISOLATION LEVEL REPEATABLE READ
+      - SELECT count(*) FROM orders
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, customer_id, total) VALUES (2, 2, 20)
+expect: safe
+assert:
+  - 'SELECT indisvalid FROM pg_index WHERE indexrelid = ''orders_user_id''::regclass'
+  - SELECT count(*) = 1001 FROM orders

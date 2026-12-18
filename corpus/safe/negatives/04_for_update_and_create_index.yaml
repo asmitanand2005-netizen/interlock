@@ -1,0 +1,28 @@
+# Hard negative. SELECT ... FOR UPDATE takes ROW SHARE, which does not
+# conflict with CREATE INDEX's SHARE: only writes wait for an index build.
+version: 1
+name: for-update-and-create-index
+pattern: for-update-and-create-index
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+  INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  statements:
+    - sql: CREATE INDEX orders_user_id ON orders (user_id)
+      hold: long
+sessions:
+  picker:
+    statements:
+      - BEGIN
+      - SELECT id FROM orders WHERE id = 5 FOR UPDATE
+      - COMMIT
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT
+expect: safe
+assert:
+  - 'SELECT indisvalid FROM pg_index WHERE indexrelid = ''orders_user_id''::regclass'

@@ -1,0 +1,37 @@
+# Incident-derived. Autumn changed the collation of foreign key columns,
+# queries slowed down, and the ALTER TABLE that was to undo it kept ending in
+# deadlocks with the queries that were still running.
+#
+# What is modelled: the undo of one column the post names. Two things are our
+# assumptions, and the deadlock needs both. The post calls it a foreign key
+# column without saying a constraint is declared; ours is, so changing it
+# locks the referencing table, then the referenced one, each with ACCESS
+# EXCLUSIVE. And the post does not show the queries; ours reads the two
+# tables in the other order, in one transaction.
+version: 1
+name: autumn-collation-rollback
+pattern: change-column-type
+source: https://useautumn.com/blog/post-mortem-database-outage-caused-by-collation-migration-locking-conflict
+setup: |
+  CREATE TABLE customers (internal_id text COLLATE "C" PRIMARY KEY, name text);
+  CREATE TABLE customer_entitlements (
+    id bigserial PRIMARY KEY,
+    internal_customer_id text COLLATE "C" REFERENCES customers (internal_id)
+  );
+  CREATE INDEX entitlements_customer ON customer_entitlements (internal_customer_id);
+  INSERT INTO customers SELECT 'cus_' || g, 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO customer_entitlements (internal_customer_id) SELECT 'cus_' || 1 + g % 100 FROM generate_series(1, 300) g;
+migration:
+  statements:
+    - sql: 'ALTER TABLE customer_entitlements ALTER COLUMN internal_customer_id TYPE text COLLATE "default"'
+      hold: long
+sessions:
+  api:
+    statements:
+      - BEGIN
+      - 'SELECT name FROM customers WHERE internal_id = ''cus_1'''
+      - 'SELECT count(*) FROM customer_entitlements WHERE internal_customer_id = ''cus_1'''
+      - COMMIT
+expect: stall
+expect_finding: deadlock
+mechanism: deadlock

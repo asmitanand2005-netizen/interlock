@@ -1,0 +1,28 @@
+# Pattern 1, safe form: lock_timeout ends the wait, and the migration retries.
+version: 1
+name: add-column-safe
+pattern: add-column
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+  INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 3
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+      hold: brief
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, customer_id, total) VALUES (2, 2, 20)
+expect: safe
+assert:
+  - 'SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = ''orders'' AND column_name = ''status'''
+  - SELECT count(*) = 1001 FROM orders

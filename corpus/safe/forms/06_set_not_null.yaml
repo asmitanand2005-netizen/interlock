@@ -1,0 +1,33 @@
+# Pattern 6, safe form: the scan happens in VALIDATE CONSTRAINT, under a lock
+# that lets writes through. SET NOT NULL then trusts the validated CHECK and
+# skips its own scan, which is why its hold is brief here and only here.
+version: 1
+name: set-not-null-safe
+pattern: set-not-null
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+  INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 3
+  statements:
+    - sql: ALTER TABLE orders ADD CONSTRAINT orders_user_id_set CHECK (user_id IS NOT NULL) NOT VALID
+      hold: brief
+    - sql: ALTER TABLE orders VALIDATE CONSTRAINT orders_user_id_set
+      hold: long
+    - sql: ALTER TABLE orders ALTER COLUMN user_id SET NOT NULL
+      hold: brief
+    - sql: ALTER TABLE orders DROP CONSTRAINT orders_user_id_set
+      hold: brief
+sessions:
+  checkout:
+    statements:
+      - BEGIN
+      - INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)
+      - COMMIT
+expect: safe
+assert:
+  - 'SELECT is_nullable = ''NO'' FROM information_schema.columns WHERE table_name = ''orders'' AND column_name = ''user_id'''
+  - SELECT count(*) = 1001 FROM orders

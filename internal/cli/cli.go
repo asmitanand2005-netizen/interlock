@@ -27,12 +27,16 @@ const (
 )
 
 const usage = `usage: interlock explore [flags] workload.yaml
+       interlock corpus [flags] dir
 
-Explores the workload's schedules with bounded depth-first search, with
+explore runs the workload's schedules with bounded depth-first search, with
 preemption bound k = 0, 1, ... up to -k, and applies the pass policy.
+corpus does the same for every workload under dir and compares what it
+finds with what each file expects.
 
 Exit codes: 0 pass (search complete), 1 findings, 2 usage, setup or engine
-error, 3 search incomplete.
+error, 3 search incomplete. For corpus, 0 means every result is the expected
+one and 1 that some stall was missed or some safe workload failed.
 
 Flags:
 `
@@ -41,19 +45,23 @@ Flags:
 // the exit code. ctx is cancelled on Ctrl-C; every run's database is
 // dropped on the way out.
 func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "explore" {
+	if len(args) == 0 || (args[0] != "explore" && args[0] != "corpus") {
 		say(stderr, usage)
 		return ExitError
 	}
-	fs := flag.NewFlagSet("explore", flag.ContinueOnError)
+	cmd := args[0]
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
 		say(stderr, usage)
 		fs.PrintDefaults()
 	}
 	maxK := fs.Int("k", 2, "largest preemption bound")
-	budget := fs.Int("budget", 1000, "most schedules to run")
-	all := fs.Bool("all", false, "run every schedule instead of stopping at the first failure")
+	budget := fs.Int("budget", 1000, "most schedules to run (for corpus: per workload)")
+	all := new(bool)
+	if cmd == "explore" {
+		all = fs.Bool("all", false, "run every schedule instead of stopping at the first failure")
+	}
 	dsn := fs.String("dsn", pg.DSN(), "PostgreSQL connection string (default from INTERLOCK_DSN)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return ExitError
@@ -62,7 +70,13 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fs.Usage()
 		return ExitError
 	}
-	code, err := explorePath(ctx, fs.Arg(0), *dsn, *maxK, explore.Options{Budget: *budget, All: *all}, stdout)
+	var code int
+	var err error
+	if cmd == "corpus" {
+		code, err = corpusPath(ctx, fs.Arg(0), *dsn, *maxK, *budget, stdout)
+	} else {
+		code, err = explorePath(ctx, fs.Arg(0), *dsn, *maxK, explore.Options{Budget: *budget, All: *all}, stdout)
+	}
 	if err != nil {
 		if ctx.Err() != nil && !errors.Is(err, errCleanup) {
 			sayln(stderr, "interlock: interrupted; the run's databases were dropped")
@@ -79,10 +93,6 @@ func explorePath(ctx context.Context, path, dsn string, maxK int, opts explore.O
 	if err != nil {
 		return ExitError, err
 	}
-	plan, err := workload.Compile(w)
-	if err != nil {
-		return ExitError, err
-	}
 	srv, err := pg.Open(ctx, dsn)
 	if err != nil {
 		return ExitError, err
@@ -96,6 +106,10 @@ func explorePath(ctx context.Context, path, dsn string, maxK int, opts explore.O
 	}
 	defer func() { err = errors.Join(err, cleanupErr(tpl.Drop(cleanup))) }()
 
+	plan, err := probed(ctx, srv, tpl, w, out)
+	if err != nil {
+		return ExitError, err
+	}
 	steps := 0
 	for _, sp := range plan.Sessions {
 		steps += len(sp.Steps)

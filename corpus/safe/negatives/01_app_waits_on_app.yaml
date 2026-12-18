@@ -1,0 +1,31 @@
+# Hard negative. The auditor waits for the closer's lock on audit while a
+# CREATE INDEX holds SHARE on orders, a table the auditor is reading. There is
+# a wait and a held DDL lock at the same time, but one does not cause the other.
+version: 1
+name: app-waits-on-app
+pattern: app-waits-on-app
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+  CREATE TABLE audit (id bigserial PRIMARY KEY, note text);
+  INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  statements:
+    - sql: CREATE INDEX orders_user_id ON orders (user_id)
+      hold: long
+sessions:
+  auditor:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - 'INSERT INTO audit (note) VALUES (''counted'')'
+      - COMMIT
+  closer:
+    statements:
+      - BEGIN
+      - LOCK TABLE audit IN EXCLUSIVE MODE
+      - COMMIT
+expect: safe
+assert:
+  - 'SELECT indisvalid FROM pg_index WHERE indexrelid = ''orders_user_id''::regclass'

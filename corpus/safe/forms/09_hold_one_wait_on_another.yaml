@@ -1,0 +1,31 @@
+# Pattern 9, safe form: one transaction per table, each with lock_timeout.
+version: 1
+name: hold-one-wait-on-another-safe
+pattern: hold-one-wait-on-another
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+  INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 3
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN region text
+      hold: brief
+    - sql: ALTER TABLE customers ADD COLUMN region text
+      hold: brief
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM customers
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, customer_id, total) VALUES (2, 2, 20)
+expect: safe
+assert:
+  - 'SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = ''orders'' AND column_name = ''region'''
+  - 'SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = ''customers'' AND column_name = ''region'''
+  - SELECT count(*) = 1001 FROM orders

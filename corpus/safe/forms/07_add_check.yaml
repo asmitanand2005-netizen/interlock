@@ -1,0 +1,28 @@
+# Pattern 7, safe form: NOT VALID skips the scan (but still needs the strong
+# lock, hence lock_timeout); VALIDATE scans under a lock that lets writes through.
+version: 1
+name: add-check-safe
+pattern: add-check
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+  INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 3
+  statements:
+    - sql: ALTER TABLE orders ADD CONSTRAINT orders_total_positive CHECK (total >= 0) NOT VALID
+      hold: brief
+    - sql: ALTER TABLE orders VALIDATE CONSTRAINT orders_total_positive
+      hold: long
+sessions:
+  checkout:
+    statements:
+      - BEGIN
+      - INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)
+      - COMMIT
+expect: safe
+assert:
+  - 'SELECT convalidated FROM pg_constraint WHERE conname = ''orders_total_positive'''
+  - SELECT count(*) = 1001 FROM orders

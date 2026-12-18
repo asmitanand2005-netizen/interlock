@@ -1,0 +1,31 @@
+# Pattern 8, safe form: NOT VALID with lock_timeout, then VALIDATE, which locks
+# the child with SHARE UPDATE EXCLUSIVE and the parent with ROW SHARE.
+version: 1
+name: add-foreign-key-safe
+pattern: add-foreign-key
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+  INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 3
+  statements:
+    - sql: ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID
+      hold: brief
+    - sql: ALTER TABLE orders VALIDATE CONSTRAINT orders_customer_fk
+      hold: long
+sessions:
+  checkout:
+    statements:
+      - BEGIN
+      - INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, customer_id, total) VALUES (2, 2, 20)
+expect: safe
+assert:
+  - 'SELECT convalidated FROM pg_constraint WHERE conname = ''orders_customer_fk'''
+  - SELECT count(*) = 1002 FROM orders

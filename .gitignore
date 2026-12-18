@@ -2,3 +2,5 @@
 /interlock.exe
 *.test
 *.out
+
+/interlock-ci

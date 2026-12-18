@@ -1,0 +1,26 @@
+# Pattern 10. Each change is instant, but in one transaction the first one's
+# ACCESS EXCLUSIVE is held until the second has finished and committed.
+version: 1
+name: two-ddls-one-transaction-unsafe
+pattern: two-ddls-one-transaction
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+  INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN region text
+      hold: brief
+    - sql: ALTER TABLE orders ADD COLUMN channel text
+      hold: brief
+  group: [1, 2]
+sessions:
+  checkout:
+    statements:
+      - BEGIN
+      - INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)
+      - COMMIT
+expect: stall
+expect_finding: held-lock
+mechanism: held-across-group

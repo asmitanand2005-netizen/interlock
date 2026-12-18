@@ -1,0 +1,38 @@
+# Incident-derived. Background workers lock a row of malware_analyses with
+# SELECT ... FOR UPDATE and keep the transaction open during a slow call to
+# another service. A migration adding two jsonb columns and their indexes
+# waited behind them, and the submission API's inserts queued behind it until
+# the API stopped responding.
+#
+# What is modelled: the post's table, its four migration statements, the
+# worker's transaction and the API's insert.
+version: 1
+name: safedep-add-column
+pattern: add-column
+source: https://root.sigsegv.in/posts/postgresql-locking-trap/
+setup: |
+  CREATE TABLE malware_analyses (id bigserial PRIMARY KEY, external_id text UNIQUE, is_malware boolean);
+  INSERT INTO malware_analyses (external_id) SELECT 'job-' || g FROM generate_series(1, 100) g;
+migration:
+  statements:
+    - sql: ALTER TABLE malware_analyses ADD COLUMN publishers jsonb
+      hold: brief
+    - sql: ALTER TABLE malware_analyses ADD COLUMN downloads jsonb
+      hold: brief
+    - sql: CREATE INDEX idx_malware_analyses_publishers ON malware_analyses USING gin (publishers)
+      hold: long
+    - sql: CREATE INDEX idx_malware_analyses_downloads ON malware_analyses USING gin (downloads)
+      hold: long
+sessions:
+  api:
+    statements:
+      - 'INSERT INTO malware_analyses (external_id) VALUES (''job-new'') ON CONFLICT DO NOTHING'
+  worker:
+    statements:
+      - BEGIN
+      - 'SELECT id FROM malware_analyses WHERE external_id = ''job-1'' FOR UPDATE NOWAIT'
+      - 'UPDATE malware_analyses SET is_malware = false WHERE external_id = ''job-1'''
+      - COMMIT
+expect: stall
+expect_finding: queue-stall
+mechanism: queue-behind-read

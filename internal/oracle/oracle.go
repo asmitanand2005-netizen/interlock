@@ -130,6 +130,37 @@ func (e Event) Key() string {
 	return b.String()
 }
 
+// Mechanism names how a finding came about, with the names the corpus uses
+// (workload.Mechanisms), or "" for an event that is not a finding. A queue
+// stall is told apart by the strongest lock the migration waits behind: one
+// a write takes, or one a read takes (SELECT ... FOR UPDATE included). A
+// held lock is told apart by what keeps it held: a wait for another table
+// (held-while-waiting), the rest of its group, or its own statement.
+func (e Event) Mechanism() string {
+	switch e.Kind {
+	case QueueStall:
+		for _, h := range e.Holders {
+			if h.Granted && strength(h.Mode) >= strength(RowExclusive) {
+				return "queue-behind-write"
+			}
+		}
+		return "queue-behind-read"
+	case HeldLock:
+		if e.MigrationWaiting && e.Blocker != nil && slices.ContainsFunc(e.Holders, func(h Party) bool {
+			return h.Relation != e.Blocker.Relation
+		}) {
+			return "held-while-waiting"
+		}
+		if e.Hold == workload.HoldGroup {
+			return "held-across-group"
+		}
+		return "held-lock"
+	case Deadlock:
+		return "deadlock"
+	}
+	return ""
+}
+
 // AcquiredBy names the step that took a granted relation lock; it returns
 // "" when it does not know.
 type AcquiredBy func(session, relation, mode string) string
@@ -473,7 +504,8 @@ func sessionOf(step string) string {
 // aborted, and a victim whose DETAIL could not be read (messages not in
 // English, say). Who waited for what comes from the locks the poll captured,
 // else from the DETAIL, with each waiting statement taken from the step that
-// closed the cycle or from the snapshot before it.
+// closed the cycle or from the snapshot before it. A poll that read the
+// locks too late to see every wait counts as not having captured them.
 func deadlocks(r exec.StepResult, prev exec.Snapshot) []Event {
 	var victims []exec.Statement
 	for _, f := range r.Finished {
@@ -527,7 +559,9 @@ func deadlocks(r exec.StepResult, prev exec.Snapshot) []Event {
 			d = &found{cycle: c}
 			all = append(all, d)
 		}
-		if len(d.waits) == 0 {
+		if len(v.Waits) > 0 && !allWait(d.cycle, d.waits) {
+			// Not polled, or polled too late: the locks are read just after
+			// the cycle is seen, and PostgreSQL may break it in between.
 			d.waits = v.Waits
 		}
 		d.victims = append(d.victims, v.Step)
@@ -562,6 +596,16 @@ func deadlocks(r exec.StepResult, prev exec.Snapshot) []Event {
 		out = append(out, e)
 	}
 	return out
+}
+
+// allWait reports whether the locks hold a wait for every session in a cycle.
+func allWait(cycle []string, locks []exec.Lock) bool {
+	for _, s := range cycle {
+		if !slices.ContainsFunc(locks, func(l exec.Lock) bool { return l.Session == s && !l.Granted }) {
+			return false
+		}
+	}
+	return len(cycle) > 0
 }
 
 // Findings returns the events that count against the migration.
