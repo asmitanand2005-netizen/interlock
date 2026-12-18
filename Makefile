@@ -1,6 +1,6 @@
 # Interlock make targets. Later milestones add eval, demo and regress.
 
-.PHONY: up down test vet bench-reset lint fuzz plant corpus noise
+.PHONY: up down test vet bench-reset lint fuzz plant corpus noise test-long
 
 # Start PostgreSQL 16 and wait until it accepts connections.
 up:
@@ -15,6 +15,10 @@ down:
 # Run every Go test. Needs the database from `make up`.
 test:
 	go test ./...
+
+# The same, plus the tests that take several minutes each.
+test-long:
+	INTERLOCK_LONG=1 go test -timeout 60m ./...
 
 vet:
 	go vet ./...
