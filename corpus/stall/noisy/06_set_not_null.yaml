@@ -19,12 +19,12 @@ sessions:
   checkout:
     statements:
       - BEGIN
-      - SELECT count(*) FROM orders WHERE user_id = 3
-      - SELECT value FROM noise_settings WHERE name = 'limit'
-      - SELECT value FROM noise_settings WHERE name = 'limit'
-      - INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)
       - SELECT count(*) FROM noise_events
       - INSERT INTO noise_events (note) VALUES ('seen')
+      - INSERT INTO noise_events (note) VALUES ('seen')
+      - INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)
+      - SELECT count(*) FROM noise_events
+      - SELECT count(*) FROM noise_events
       - COMMIT
       - SELECT count(*) FROM orders WHERE user_id = 3
 expect: stall

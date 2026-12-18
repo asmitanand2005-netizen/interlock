@@ -24,7 +24,7 @@ sessions:
   report:
     statements:
       - BEGIN
-      - SELECT max(id) FROM orders
+      - SELECT count(*) FROM noise_events
       - SELECT count(*) FROM customers
       - INSERT INTO noise_events (note) VALUES ('seen')
       - COMMIT

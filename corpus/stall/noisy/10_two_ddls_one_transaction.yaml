@@ -27,8 +27,8 @@ sessions:
       - INSERT INTO noise_settings VALUES ('page', 2)
       - SELECT max(id) FROM orders
       - BEGIN
-      - INSERT INTO noise_settings VALUES ('page', 2)
       - SELECT value FROM noise_settings WHERE name = 'limit'
+      - INSERT INTO noise_settings VALUES ('page', 2)
       - INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)
       - COMMIT
       - INSERT INTO noise_settings VALUES ('page', 2)

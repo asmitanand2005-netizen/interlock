@@ -25,9 +25,9 @@ sessions:
   noise:
     statements:
       - BEGIN
-      - SELECT count(*) FROM orders WHERE user_id = 3
-      - SELECT count(*) FROM orders WHERE user_id = 3
-      - SELECT count(*) FROM orders WHERE user_id = 3
+      - INSERT INTO noise_events (note) VALUES ('seen')
+      - SELECT count(*) FROM noise_events
+      - INSERT INTO noise_settings VALUES ('page', 2)
       - COMMIT
 expect: stall
 expect_finding: held-lock

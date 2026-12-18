@@ -18,17 +18,17 @@ migration:
 sessions:
   noise:
     statements:
-      - SELECT max(id) FROM orders
-      - INSERT INTO orders (user_id, customer_id, total) VALUES (9, 9, 90)
-      - INSERT INTO orders (user_id, customer_id, total) VALUES (9, 9, 90)
+      - SELECT count(*) FROM noise_events
+      - SELECT count(*) FROM noise_events
+      - INSERT INTO noise_settings VALUES ('page', 2)
       - INSERT INTO noise_settings VALUES ('page', 2)
       - BEGIN
-      - SELECT count(*) FROM noise_events
+      - INSERT INTO noise_events (note) VALUES ('seen')
       - COMMIT
   report:
     statements:
       - BEGIN
-      - SELECT max(id) FROM orders
+      - INSERT INTO noise_events (note) VALUES ('seen')
       - SELECT value FROM noise_settings WHERE name = 'limit'
       - SELECT count(*) FROM orders
       - COMMIT

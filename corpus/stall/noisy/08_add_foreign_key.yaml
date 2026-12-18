@@ -22,10 +22,10 @@ sessions:
       - SELECT max(id) FROM orders
       - INSERT INTO noise_settings VALUES ('page', 2)
       - BEGIN
+      - SELECT count(*) FROM noise_events
       - INSERT INTO noise_settings VALUES ('page', 2)
-      - SELECT count(*) FROM orders WHERE user_id = 3
       - INSERT INTO noise_events (note) VALUES ('seen')
-      - INSERT INTO noise_events (note) VALUES ('seen')
+      - SELECT value FROM noise_settings WHERE name = 'limit'
       - INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)
       - COMMIT
   writer:

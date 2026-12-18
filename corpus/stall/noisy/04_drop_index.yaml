@@ -19,11 +19,11 @@ migration:
 sessions:
   noise:
     statements:
-      - SELECT count(*) FROM orders WHERE user_id = 3
-      - BEGIN
-      - SELECT count(*) FROM orders WHERE user_id = 3
-      - COMMIT
       - SELECT count(*) FROM noise_events
+      - BEGIN
+      - INSERT INTO noise_events (note) VALUES ('seen')
+      - COMMIT
+      - SELECT value FROM noise_settings WHERE name = 'limit'
   report:
     statements:
       - BEGIN

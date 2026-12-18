@@ -19,17 +19,17 @@ sessions:
   checkout:
     statements:
       - BEGIN
-      - SELECT max(id) FROM orders
-      - SELECT count(*) FROM orders WHERE user_id = 3
-      - SELECT count(*) FROM orders WHERE user_id = 3
+      - INSERT INTO noise_events (note) VALUES ('seen')
+      - INSERT INTO noise_settings VALUES ('page', 2)
+      - INSERT INTO noise_settings VALUES ('page', 2)
       - INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)
-      - SELECT count(*) FROM orders WHERE user_id = 3
+      - SELECT value FROM noise_settings WHERE name = 'limit'
       - COMMIT
   noise:
     statements:
       - BEGIN
-      - INSERT INTO noise_events (note) VALUES ('seen')
-      - SELECT max(id) FROM orders
+      - SELECT count(*) FROM noise_events
+      - SELECT value FROM noise_settings WHERE name = 'limit'
       - COMMIT
 expect: stall
 expect_finding: held-lock
