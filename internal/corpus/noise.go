@@ -49,21 +49,21 @@ INSERT INTO noise_events (note) SELECT 'event ' || g FROM generate_series(1, 50)
 INSERT INTO noise_settings VALUES ('limit', 10), ('offset', 0);
 `
 
-// noiseAnywhere may go into any gap: statements on unrelated tables, and
-// reads of the migrated table.
+// noiseAnywhere may go into any gap: statements on unrelated tables.
 var noiseAnywhere = []string{
 	"SELECT count(*) FROM noise_events",
 	"SELECT value FROM noise_settings WHERE name = 'limit'",
 	"INSERT INTO noise_events (note) VALUES ('seen')",
 	"INSERT INTO noise_settings VALUES ('page', 2)",
-	"SELECT max(id) FROM orders",
-	"SELECT count(*) FROM orders WHERE user_id = 3",
 }
 
-// noiseOutside is for gaps outside a transaction: a write to the migrated
-// table. Inside one it would keep its lock and turn a reader that holds up
-// the migration into a writer, which is a different bug.
+// noiseOutside uses the migrated table. It goes only into gaps outside a
+// transaction, where it keeps no lock once it returns, and only into
+// sessions the base case has: an open reader or one more session on that
+// table could stall in ways the base case cannot, which is a different bug.
 var noiseOutside = []string{
+	"SELECT max(id) FROM orders",
+	"SELECT count(*) FROM orders WHERE user_id = 3",
 	"INSERT INTO orders (user_id, customer_id, total) VALUES (9, 9, 90)",
 }
 
@@ -105,7 +105,7 @@ func Noisy(base *workload.Workload, seed uint64) (*workload.Workload, error) {
 				continue
 			}
 			pool := noiseAnywhere
-			if !inTransaction(stmts[:at]) {
+			if _, inBase := base.Sessions[name]; inBase && !inTransaction(stmts[:at]) {
 				pool = slices.Concat(noiseAnywhere, noiseOutside)
 			}
 			w.Sessions[name] = workload.Session{Statements: slices.Insert(stmts, at, pick(pool))}

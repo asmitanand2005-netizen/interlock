@@ -26,7 +26,7 @@ migration:
       hold: brief
     - sql: UPDATE orders SET total_new = total WHERE total_new IS NULL AND id BETWEEN 1 AND 500
       hold: brief
-    - sql: UPDATE orders SET total_new = total WHERE total_new IS NULL AND id > 500
+    - sql: UPDATE orders SET total_new = total WHERE total_new IS NULL AND id BETWEEN 501 AND 1500
       hold: brief
     - sql: |
         DO $$

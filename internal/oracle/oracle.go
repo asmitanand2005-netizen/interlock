@@ -133,7 +133,9 @@ func (e Event) Key() string {
 // Mechanism names how a finding came about, with the names the corpus uses
 // (workload.Mechanisms), or "" for an event that is not a finding. A queue
 // stall is told apart by the strongest lock the migration waits behind: one
-// a write takes, or one a read takes (SELECT ... FOR UPDATE included).
+// a write takes, or one a read takes (SELECT ... FOR UPDATE included). A
+// held lock is told apart by what keeps it held: a wait for another table
+// (held-while-waiting), the rest of its group, or its own statement.
 func (e Event) Mechanism() string {
 	switch e.Kind {
 	case QueueStall:
@@ -144,6 +146,11 @@ func (e Event) Mechanism() string {
 		}
 		return "queue-behind-read"
 	case HeldLock:
+		if e.MigrationWaiting && e.Blocker != nil && slices.ContainsFunc(e.Holders, func(h Party) bool {
+			return h.Relation != e.Blocker.Relation
+		}) {
+			return "held-while-waiting"
+		}
 		if e.Hold == workload.HoldGroup {
 			return "held-across-group"
 		}

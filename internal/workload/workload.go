@@ -55,7 +55,7 @@ type Workload struct {
 
 // Mechanisms are the ways a migration stalls the app that the corpus tells
 // apart. The oracle names the same ones from what it saw.
-var Mechanisms = []string{"queue-behind-read", "queue-behind-write", "held-lock", "held-across-group", "deadlock"}
+var Mechanisms = []string{"queue-behind-read", "queue-behind-write", "held-lock", "held-while-waiting", "held-across-group", "deadlock"}
 
 // Migration is the migration session: DDL statements the engine wraps in
 // transactions itself.

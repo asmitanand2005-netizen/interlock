@@ -2,11 +2,12 @@
 # queries slowed down, and the ALTER TABLE that was to undo it kept ending in
 # deadlocks with the queries that were still running.
 #
-# What is modelled: the undo of one column the post names. Changing a column
-# that has a foreign key locks the referencing table, then the referenced one,
-# each with ACCESS EXCLUSIVE. The post does not show the queries; ours reads
-# the two tables in the other order, in one transaction, which is enough for
-# a deadlock.
+# What is modelled: the undo of one column the post names. Two things are our
+# assumptions, and the deadlock needs both. The post calls it a foreign key
+# column without saying a constraint is declared; ours is, so changing it
+# locks the referencing table, then the referenced one, each with ACCESS
+# EXCLUSIVE. And the post does not show the queries; ours reads the two
+# tables in the other order, in one transaction.
 version: 1
 name: autumn-collation-rollback
 pattern: change-column-type

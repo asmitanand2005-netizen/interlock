@@ -19,6 +19,7 @@ CREATE INDEX orders_customer ON orders (customer_id);
 	rows = `
 INSERT INTO customers (name) SELECT 'c' FROM generate_series(1, 50);
 INSERT INTO orders (user_id, customer_id, total) SELECT g, 1 + g % 50, g FROM generate_series(1, 200) g;
+ANALYZE;
 `
 )
 
@@ -64,7 +65,6 @@ func TestMeasure(t *testing.T) {
 	const brief, long = workload.HoldBrief, workload.HoldLong
 	cases := []struct {
 		name, sql, want, why string
-		empty                string // want on empty tables, when it differs
 	}{
 		{name: "nullable column", sql: "ALTER TABLE orders ADD COLUMN x text", want: brief, why: "no scan and no rewrite"},
 		{name: "constant default", sql: "ALTER TABLE orders ADD COLUMN x int DEFAULT 5", want: brief},
@@ -81,7 +81,7 @@ func TestMeasure(t *testing.T) {
 		{name: "create index concurrently", sql: "CREATE INDEX CONCURRENTLY i ON orders (user_id)", want: brief, why: "outside a transaction"},
 		{name: "drop index", sql: "DROP INDEX orders_customer", want: brief},
 		{name: "cluster", sql: "CLUSTER orders USING orders_customer", want: long, why: "rewrote orders"},
-		{name: "truncate", sql: "TRUNCATE orders", want: brief, why: "emptied orders", empty: long},
+		{name: "truncate", sql: "TRUNCATE orders", want: brief, why: "without reading it"},
 		{name: "lock table", sql: "LOCK TABLE orders", want: brief},
 		{name: "whole-table update", sql: "UPDATE orders SET user_id = 1", want: long, why: "scanned orders"},
 		{name: "update by primary key", sql: "UPDATE orders SET user_id = 1 WHERE id BETWEEN 1 AND 10", want: brief},
@@ -93,14 +93,29 @@ func TestMeasure(t *testing.T) {
 			if h.Measured != c.want || !strings.Contains(h.Why, c.why) {
 				t.Errorf("with rows: %s (%s), want %s (%s)", h.Measured, h.Why, c.want, c.why)
 			}
-			want := c.want
-			if c.empty != "" {
-				want = c.empty
-			}
-			if h := measure(t, tables, nil, sql(c.sql)...)[0]; h.Measured != want {
-				t.Errorf("on empty tables: %s (%s), want %s", h.Measured, h.Why, want)
+			if h := measure(t, tables, nil, sql(c.sql)...)[0]; h.Measured != c.want {
+				t.Errorf("on empty tables: %s (%s), want %s", h.Measured, h.Why, c.want)
 			}
 		})
+	}
+}
+
+// A table whose rows are all dead is rewritten into an empty file without a
+// row being read, which must not pass for a TRUNCATE.
+func TestRewriteOfDeadRows(t *testing.T) {
+	h := measure(t, tables+rows+"DELETE FROM orders;", nil, sql("ALTER TABLE orders ALTER COLUMN total TYPE bigint")...)[0]
+	if h.Measured != workload.HoldLong {
+		t.Errorf("%s (%s), want long", h.Measured, h.Why)
+	}
+}
+
+// Moving an index to another tablespace copies its file and reads no table.
+// (Judged from made-up counters: a tablespace belongs to the whole server.)
+func TestIndexCopyIsARewrite(t *testing.T) {
+	before := map[uint32]relation{1: {name: "orders", filenode: 10}, 2: {name: "orders_pkey", filenode: 11}}
+	after := map[uint32]relation{1: {name: "orders", filenode: 10}, 2: {name: "orders_pkey", filenode: 12}}
+	if hold, why := judge("ALTER INDEX orders_pkey SET TABLESPACE fast", before, after); hold != workload.HoldLong {
+		t.Errorf("%s (%s), want long", hold, why)
 	}
 }
 

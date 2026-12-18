@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/asmitanand2005-netizen/interlock/internal/exec"
@@ -111,7 +112,8 @@ type Result struct {
 	Passed      int     `json:"passed"`
 	GaveUp      int     `json:"gave_up_safely"`
 	Failed      int     `json:"failed"`
-	Complete    bool    `json:"complete"` // every schedule within the largest bound ran
+	AppWaited   int     `json:"app_waited"` // schedules in which some app statement waited for the migration
+	Complete    bool    `json:"complete"`   // every schedule within the largest bound ran
 	First       *Run    `json:"first,omitempty"`
 	Stopped     *Run    `json:"stopped,omitempty"` // the failing schedule that ended the search, if one did
 	Elapsed     time.Duration
@@ -170,6 +172,9 @@ func Explore(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *worklo
 		}
 		rep := oracle.Analyze(plan, trace)
 		o := Classify(plan, rep)
+		if slices.ContainsFunc(rep.Events, func(e oracle.Event) bool { return e.Victim != nil }) {
+			res.AppWaited++
+		}
 		sched.End(o)
 		bound(sched.Preemptions()).Schedules++
 		if opts.OnSchedule != nil {

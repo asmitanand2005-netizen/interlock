@@ -1,0 +1,11 @@
+version: 1
+name: vacuum-full
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int);
+migration:
+  statements:
+    - sql: VACUUM FULL orders
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (user_id) VALUES (1)

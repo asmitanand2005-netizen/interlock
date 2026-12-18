@@ -31,6 +31,8 @@ func TestExitCodes(t *testing.T) {
 		{"safe form passes", []string{"explore", "-all", "testdata/safe.yaml"}, ExitPass, "PASS: no failure in any schedule with at most 2 preemptions"},
 		{"budget too small", []string{"explore", "-budget", "2", "testdata/safe.yaml"}, ExitIncomplete, "INCOMPLETE"},
 		{"explore reports the holds", []string{"explore", "testdata/unsafe.yaml"}, ExitFindings, "hold: migration.1 brief (no scan and no rewrite)"},
+		{"a lock the engine cannot pause in", []string{"explore", "testdata/vacuum_full.yaml"}, ExitError, "cannot be explored"},
+		{"corpus counts controls that could alarm", []string{"corpus", "testdata/corpus_ok"}, ExitPass, "an app statement did wait for the migration: 0 of 1"},
 		{"corpus as expected", []string{"corpus", "testdata/corpus_ok"}, ExitPass, "stall/stall            1 of 1 as expected"},
 		{"corpus lists a hold that disagrees", []string{"corpus", "testdata/corpus_ok"}, ExitPass, "stall/index.yaml: migration.1 states hold: brief, measured long (scanned orders)"},
 		{"corpus false alarm", []string{"corpus", "testdata/corpus_wrong/alarm.yaml"}, ExitFindings, "FALSE ALARM"},

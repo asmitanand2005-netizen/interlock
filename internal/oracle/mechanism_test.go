@@ -27,6 +27,10 @@ func TestMechanism(t *testing.T) {
 		{"long statement", Event{Kind: HeldLock, Hold: workload.HoldLong}, "held-lock"},
 		{"brief statement stuck", Event{Kind: HeldLock, Hold: workload.HoldBrief}, "held-lock"},
 		{"group", Event{Kind: HeldLock, Hold: workload.HoldGroup}, "held-across-group"},
+		{"group waiting for another table", Event{Kind: HeldLock, Hold: workload.HoldGroup, MigrationWaiting: true,
+			Blocker: &Party{Relation: "orders"}, Holders: []Party{{Relation: "customers", Mode: AccessShare, Granted: true}}}, "held-while-waiting"},
+		{"group waiting on the same table", Event{Kind: HeldLock, Hold: workload.HoldGroup, MigrationWaiting: true,
+			Blocker: &Party{Relation: "orders"}, Holders: []Party{{Relation: "orders", Mode: AccessShare, Granted: true}}}, "held-across-group"},
 		{"deadlock", Event{Kind: Deadlock}, "deadlock"},
 		{"not a finding", Event{Kind: BoundedStall, Holders: holder(AccessShare)}, ""},
 	} {

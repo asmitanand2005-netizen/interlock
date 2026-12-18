@@ -417,3 +417,24 @@ func TestValidLockTimeouts(t *testing.T) {
 		}
 	}
 }
+
+func TestLocksThroughout(t *testing.T) {
+	for sql, want := range map[string]bool{
+		"VACUUM FULL orders":                         true,
+		"vacuum (analyze, full) orders":              true,
+		"VACUUM (FULL off) orders":                   false,
+		"VACUUM orders":                              false,
+		"CLUSTER":                                    true,
+		"CLUSTER orders USING orders_pkey":           false, // runs in a transaction: hold long
+		"REINDEX SCHEMA public":                      true,
+		"REINDEX SCHEMA CONCURRENTLY public":         false,
+		"REINDEX (CONCURRENTLY false) SCHEMA public": true,
+		"REINDEX TABLE orders":                       false,
+		"CREATE INDEX CONCURRENTLY i ON orders (id)": false,
+		"DROP INDEX CONCURRENTLY i":                  false,
+	} {
+		if got := LocksThroughout(sql); got != want {
+			t.Errorf("%s: %v, want %v", sql, got, want)
+		}
+	}
+}

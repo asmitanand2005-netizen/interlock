@@ -12,6 +12,7 @@ import (
 
 	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
 	"github.com/asmitanand2005-netizen/interlock/internal/pg"
+	"github.com/asmitanand2005-netizen/interlock/internal/probe"
 	"github.com/asmitanand2005-netizen/interlock/internal/workload"
 )
 
@@ -50,7 +51,7 @@ var locks = map[string]map[string]string{
 
 // Every lock the corpus reasons about, read from pg_locks on a live server.
 // A statement with no entry fails, so none goes unchecked.
-func TestLockModes(t *testing.T) {
+func TestLockModesAndHolds(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	srv, err := pg.Open(ctx, pg.DSN())
@@ -81,6 +82,17 @@ func TestLockModes(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = tpl.DropRun(context.WithoutCancel(ctx), db) }()
+			// The stated holds are expectations; every one must be measured
+			// and agree.
+			holds, err := probe.Measure(ctx, srv, tpl, c.Workload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, h := range holds {
+				if h.Measured == "" || h.Disagrees() {
+					t.Errorf("migration.%d states hold: %s, measured %q (%s)", h.Statement, h.Stated, h.Measured, h.Why)
+				}
+			}
 			var conns [3]*pgx.Conn // migration, reader, monitor
 			for i := range conns {
 				if conns[i], err = srv.Connect(ctx, db, "interlock:locktest"); err != nil {

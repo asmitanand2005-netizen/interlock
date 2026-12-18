@@ -30,7 +30,7 @@ sessions:
   worker:
     statements:
       - BEGIN
-      - 'SELECT id FROM malware_analyses WHERE external_id = ''job-1'' FOR UPDATE'
+      - 'SELECT id FROM malware_analyses WHERE external_id = ''job-1'' FOR UPDATE NOWAIT'
       - 'UPDATE malware_analyses SET is_malware = false WHERE external_id = ''job-1'''
       - COMMIT
 expect: stall

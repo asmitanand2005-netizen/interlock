@@ -52,9 +52,12 @@ file is only a stated expectation, and `explore` and `corpus` report every
 one the measurement contradicts. A statement that fails when run alone
 cannot be measured; it falls back to the stated hold, then to a guess.
 
-Limits: time spent without reading a table (`pg_sleep`) is not seen,
-`TRUNCATE` of an empty table looks like a rewrite, and an `UPDATE` that
-reaches many rows through an index counts as a small batch.
+Limits: time spent without reading a table (`pg_sleep`) is not seen, and an
+`UPDATE` that reaches many rows through an index counts as a small batch.
+`VACUUM FULL`, a bare `CLUSTER` and `REINDEX` of a whole schema or database
+without `CONCURRENTLY` are refused (exit 2): they block the app while they
+work, but cannot run in a transaction, so there is no point at which the
+engine could pause them to show it.
 
 Workload files start with `version: 1`. Unknown keys are refused, and
 errors name the file and line.
@@ -80,9 +83,11 @@ the result its file expects.
 Each line shows the expected and the found result, the bound k where it was
 found, how many schedules ran at each k, and whether the search completed. A
 stall counts as found only when both the finding and its mechanism (queued
-behind a read or a write, held lock, held across a group, deadlock) are the
-expected ones; the search goes on past any other failure and reports it. The
-expected results never reach the search itself.
+behind a read or a write, held lock, held while waiting for another table,
+held across a group, deadlock) are the expected ones; the search goes on past any other failure and reports it. The
+expected results never reach the search itself. For the safe workloads it
+also counts in how many an app statement waited for the migration at all: the
+others could not have raised an alarm.
 
 It exits 0 when every result is the expected one, 1 on a miss or a false
 alarm, 2 when a workload could not be run, and 3 when a search ran out of

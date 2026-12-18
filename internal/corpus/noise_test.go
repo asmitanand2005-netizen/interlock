@@ -44,8 +44,8 @@ func TestNoisyFilesAreGenerated(t *testing.T) {
 
 // Whatever the seed: 10 to 15 statements, at most one extra session, a
 // valid workload, the base case intact inside it (so it is still the
-// minimal core), and no write to the migrated table inside a transaction
-// that did not have one.
+// minimal core), and the migrated table used by noise only outside
+// transactions and only in the base case's own sessions.
 func TestNoisyKeepsTheBaseCase(t *testing.T) {
 	sizes := map[int]bool{}
 	for _, v := range Variants {
@@ -61,9 +61,10 @@ func TestNoisyKeepsTheBaseCase(t *testing.T) {
 				if rest := missing(base.Sessions[name].Statements, s.Statements); len(rest) > 0 {
 					t.Errorf("%s seed %d: session %s lost %q", v.Base, seed, name, rest)
 				}
+				_, inBase := base.Sessions[name]
 				for i, sql := range s.Statements {
-					if slices.Contains(noiseOutside, sql) && inTransaction(s.Statements[:i]) {
-						t.Errorf("%s seed %d: %s.%d writes the migrated table inside a transaction", v.Base, seed, name, i+1)
+					if slices.Contains(noiseOutside, sql) && (!inBase || inTransaction(s.Statements[:i])) {
+						t.Errorf("%s seed %d: %s.%d could stall in a way the base case cannot: %s", v.Base, seed, name, i+1, sql)
 					}
 				}
 			}

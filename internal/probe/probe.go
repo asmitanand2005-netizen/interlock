@@ -20,11 +20,12 @@
 //
 //   - time spent on neither (pg_sleep, a slow function over no table) is
 //     not seen;
-//   - TRUNCATE on a table that is already empty looks like a rewrite, so it
-//     is measured long;
 //   - a DML statement that reaches many rows through an index is measured
-//     brief: the counters say how it read, and a backfill batch is meant to
-//     be small.
+//     brief, a join over two whole tables included: the counters say how it
+//     read, and a backfill batch is meant to be small. Its lock lets reads
+//     and writes through either way;
+//   - a batch inside a DO block is measured long, since the block is judged
+//     as DDL.
 package probe
 
 import (
@@ -73,11 +74,8 @@ func (h Hold) Disagrees() bool {
 // statement.
 type relation struct {
 	name     string
-	index    bool
 	filenode uint32
-	size     int64
 	seqScans int64
-	seqRows  int64
 	idxScans int64
 }
 
@@ -108,6 +106,11 @@ func Measure(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workload.
 		return nil, fmt.Errorf("probe: %w", err)
 	}
 
+	for i, s := range w.Migration.Statements {
+		if workload.LocksThroughout(s.SQL) {
+			return nil, fmt.Errorf("migration statement %d (%s) blocks the app for as long as it works, and PostgreSQL runs it only outside a transaction, so the engine cannot pause it to show that; this workload cannot be explored", i+1, strings.TrimSpace(s.SQL))
+		}
+	}
 	failed := 0
 	for i, s := range w.Migration.Statements {
 		h := Hold{Statement: i + 1, SQL: strings.TrimSpace(s.SQL), Stated: s.Hold, Guess: workload.GuessHold(s.SQL)}
@@ -212,8 +215,8 @@ func relations(ctx context.Context, conn *pgx.Conn) (map[uint32]relation, error)
 		return nil, err
 	}
 	rows, err := conn.Query(ctx, `
-		SELECT c.oid, c.relname, c.relkind = 'i', coalesce(pg_relation_filenode(c.oid), 0),
-		       pg_relation_size(c.oid), coalesce(s.seq_scan, 0), coalesce(s.seq_tup_read, 0), coalesce(s.idx_scan, 0)
+		SELECT c.oid, c.relname, coalesce(pg_relation_filenode(c.oid), 0),
+		       coalesce(s.seq_scan, 0), coalesce(s.idx_scan, 0)
 		FROM pg_class c
 		JOIN pg_namespace n ON n.oid = c.relnamespace
 		LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
@@ -227,7 +230,7 @@ func relations(ctx context.Context, conn *pgx.Conn) (map[uint32]relation, error)
 	for rows.Next() {
 		var oid uint32
 		var r relation
-		if err := rows.Scan(&oid, &r.name, &r.index, &r.filenode, &r.size, &r.seqScans, &r.seqRows, &r.idxScans); err != nil {
+		if err := rows.Scan(&oid, &r.name, &r.filenode, &r.seqScans, &r.idxScans); err != nil {
 			return nil, err
 		}
 		out[oid] = r
@@ -241,21 +244,18 @@ func judge(sql string, before, after map[uint32]relation) (hold, why string) {
 	if workload.NoTransaction(sql) {
 		return workload.HoldBrief, "runs outside a transaction, so it is one step whatever it reads"
 	}
-	var scanned, rewritten, truncated []string
+	if strings.HasPrefix(workload.Normalize(sql), "TRUNCATE") {
+		// A new, empty file, and indexes rebuilt over no rows: the counters
+		// cannot tell it from a rewrite of an empty table.
+		return workload.HoldBrief, "empties the table without reading it"
+	}
+	var scanned, rewritten []string
 	for oid, b := range before {
 		a, ok := after[oid]
 		if !ok {
 			continue
 		}
-		newFile := a.filenode != b.filenode
-		if newFile && !a.index && b.size > 0 && a.size == 0 && a.seqRows == b.seqRows {
-			// Rows were there, none were read and the new file is empty:
-			// TRUNCATE. It also rebuilds the indexes, which counts as scans
-			// of a table that is empty by then.
-			truncated = append(truncated, b.name)
-			continue
-		}
-		if newFile && !a.index {
+		if a.filenode != b.filenode {
 			rewritten = append(rewritten, b.name)
 		}
 		if a.seqScans > b.seqScans || (!isDML(sql) && a.idxScans > b.idxScans) {
@@ -269,8 +269,6 @@ func judge(sql string, before, after map[uint32]relation) (hold, why string) {
 		return workload.HoldLong, "rewrote " + list(rewritten)
 	case len(scanned) > 0:
 		return workload.HoldLong, "scanned " + list(scanned)
-	case len(truncated) > 0:
-		return workload.HoldBrief, "emptied " + list(truncated) + " without reading it"
 	}
 	return workload.HoldBrief, "no scan and no rewrite"
 }

@@ -135,7 +135,7 @@ func summary(out io.Writer, results []corpus.Result, elapsed time.Duration) {
 		}
 		return !seen
 	}
-	var holds, stated int
+	var holds, stated, safe, waited int
 	var notes []string
 	for _, r := range results {
 		g := r.Case.Workload.Expect + "/" + r.Case.Group
@@ -144,6 +144,12 @@ func summary(out io.Writer, results []corpus.Result, elapsed time.Duration) {
 		}
 		if m := r.Case.Workload.Mechanism; m != "" {
 			add(perMech, m, r.Verdict == corpus.Found)
+		}
+		if r.Case.Workload.Expect == "safe" && r.Search != nil {
+			safe++
+			if r.Search.AppWaited > 0 {
+				waited++
+			}
 		}
 		for _, h := range r.Holds {
 			if h.Stated != "" {
@@ -165,6 +171,11 @@ func summary(out io.Writer, results []corpus.Result, elapsed time.Duration) {
 		if c := perMech[m]; c != nil {
 			sayf(out, "  %-22s %d of %d found\n", m, c.ok, c.all)
 		}
+	}
+	if safe > 0 {
+		// Every finding starts from an app statement that waits for the
+		// migration, so a control where none ever does cannot raise one.
+		sayf(out, "safe workloads where an app statement did wait for the migration: %d of %d\n", waited, safe)
 	}
 	sayf(out, "hold: measured, agreeing with the workloads in %d of %d statements\n", holds, stated)
 	for _, n := range notes {
