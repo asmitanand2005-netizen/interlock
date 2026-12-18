@@ -31,6 +31,9 @@ const (
 // offTimers are set to 0 on every session.
 var offTimers = []string{"statement_timeout", "idle_in_transaction_session_timeout", "idle_session_timeout", "transaction_timeout"}
 
+// removedStep names the step in which RemoveMigration took the migration out.
+const removedStep = workload.MigrationSession + ".removed"
+
 // SQLSTATE codes the executor reacts to.
 const (
 	codeLockNotAvailable = "55P03" // lock_timeout expired
@@ -272,24 +275,11 @@ func (e *Executor) Step(ctx context.Context, id string) (StepResult, error) {
 		}
 		sent = e.mig.inflight.ID
 		e.mig.cancelled = true
-		if err := pg.CancelBackend(ctx, e.monitor, e.mig.pid); err != nil {
-			return StepResult{}, e.fail(fmt.Errorf("cancel migration: %w", err))
+		st, err := e.cancelMigration(ctx)
+		if err != nil {
+			return StepResult{}, e.fail(err)
 		}
-		// pg_cancel_backend only sends a signal and returns at once. Until the
-		// signal lands, pg_locks still shows the old wait, and settle would
-		// call that stable. So wait here for the cancelled statement itself
-		// to return. The run was settled, so the wait cannot end any other
-		// way than with 57014.
-		select {
-		case err := <-e.mig.res:
-			st, herr := e.handle(ctx, e.mig, err)
-			if herr != nil {
-				return StepResult{}, e.fail(herr)
-			}
-			early = append(early, st)
-		case <-time.After(e.opts.StepTimeout):
-			return StepResult{}, e.fail(fmt.Errorf("%w: cancelled migration did not return within %v", ErrEngine, e.opts.StepTimeout))
-		}
+		early = append(early, st)
 	} else {
 		name, _, _ := strings.Cut(id, ".")
 		s := e.byName[name]
@@ -310,7 +300,65 @@ func (e *Executor) Step(ctx context.Context, id string) (StepResult, error) {
 		s.reqs <- st.SQL
 	}
 
+	return e.observe(ctx, id, sent, early)
+}
+
+// cancelMigration cancels the migration's waiting statement and returns how
+// it ended.
+//
+// pg_cancel_backend only sends a signal and returns at once. Until the
+// signal lands, pg_locks still shows the old wait, and settle would call
+// that stable. So this waits for the cancelled statement itself to return.
+// The run was settled, so the wait cannot end any other way than with 57014.
+func (e *Executor) cancelMigration(ctx context.Context) (Statement, error) {
+	if err := pg.CancelBackend(ctx, e.monitor, e.mig.pid); err != nil {
+		return Statement{}, fmt.Errorf("cancel migration: %w", err)
+	}
+	select {
+	case err := <-e.mig.res:
+		return e.handle(ctx, e.mig, err)
+	case <-time.After(e.opts.StepTimeout):
+		return Statement{}, fmt.Errorf("%w: cancelled migration did not return within %v", ErrEngine, e.opts.StepTimeout)
+	}
+}
+
+// RemoveMigration takes the migration out of the run and changes nothing
+// else: its waiting statement is cancelled, its open transaction is rolled
+// back, and its remaining steps are dropped. It then waits until every app
+// session has settled and returns what it observed, as step
+// "migration.removed".
+func (e *Executor) RemoveMigration(ctx context.Context) (StepResult, error) {
+	if e.broken != nil {
+		return StepResult{}, e.broken
+	}
+	var early []Statement
+	if e.mig != nil {
+		if e.mig.inflight != nil {
+			// Not marked as a lock_timeout, so it is never retried.
+			st, err := e.cancelMigration(ctx)
+			if err != nil {
+				return StepResult{}, e.fail(err)
+			}
+			early = append(early, st)
+		}
+		if e.mig.txStatus() != 'I' {
+			if err := e.syncExec(e.mig, "ROLLBACK"); err != nil {
+				return StepResult{}, e.fail(fmt.Errorf("%w: roll back the migration: %w", ErrEngine, err))
+			}
+		}
+		e.mig.next = len(e.mig.steps)
+	}
+	return e.observe(ctx, removedStep, "", early)
+}
+
+// observe waits until the run settles after step id and records what
+// happened. sent is the statement the step is about, and early holds the
+// statements that returned before settling began.
+func (e *Executor) observe(ctx context.Context, id, sent string, early []Statement) (StepResult, error) {
 	res := StepResult{Step: id, Outcome: Blocked}
+	if sent == "" {
+		res.Outcome = Done
+	}
 	e.cycleLocks = nil
 	finished, cycles, err := e.settle(ctx)
 	if err != nil {

@@ -1,0 +1,32 @@
+# A reproduction whose recorded finding its schedule does not show.
+version: 1
+finding:
+  kind: queue-stall
+  mechanism: queue-behind-read
+  signature: queue-stall victim=writer/writer.2/orders/RowExclusiveLock/false blocker=migration/migration.1/orders/AccessExclusiveLock/false hold=brief holder=report/report.2/orders/AccessShareLock/true
+schedule:
+  - report.1
+  - report.2
+  - migration.1
+  - writer.1
+  - report.3
+workload:
+  version: 1
+  name: add-column-unsafe
+  pattern: add-column-access-exclusive
+  setup: |
+    CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);
+    INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 10000) g;
+  migration:
+    statements:
+      - sql: ALTER TABLE orders ADD COLUMN status text
+        hold: brief
+  sessions:
+    report:
+      statements:
+        - BEGIN
+        - SELECT count(*) FROM orders
+        - COMMIT
+    writer:
+      statements:
+        - INSERT INTO orders (user_id, total) VALUES (1, 10)

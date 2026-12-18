@@ -66,6 +66,15 @@ jobs:
       # run locally (make corpus); the tests above still play one schedule
       # of every hard negative and check the noisy files are reproducible.
       - run: go build -o interlock-ci ./cmd/interlock
+      # The regression check passes on the fixed migration and fails on the
+      # unsafe one. Exit code 1 is a finding; 2 or 3 would be a broken run.
+      - run: ./interlock-ci check examples/add_column_safe.yaml
+      - name: The check fails on the unsafe migration
+        run: |
+          code=0
+          ./interlock-ci check examples/add_column_unsafe.yaml || code=$?
+          test "$code" -eq 1
+      - run: ./interlock-ci replay examples/add_column_reproduction.yaml
       - run: ./interlock-ci corpus corpus/stall/catalog
       - run: ./interlock-ci corpus corpus/stall/incident
       - run: ./interlock-ci corpus corpus/safe/forms

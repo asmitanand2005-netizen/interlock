@@ -12,9 +12,11 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/asmitanand2005-netizen/interlock/internal/confirm"
 	"github.com/asmitanand2005-netizen/interlock/internal/explore"
 	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
 	"github.com/asmitanand2005-netizen/interlock/internal/pg"
@@ -92,8 +94,11 @@ type Result struct {
 	Search  *explore.Result // nil when the run broke before the search
 	Match   *oracle.Event   // the expected finding, when found
 	Verdict Verdict
-	Err     error
-	Elapsed time.Duration
+	// Confirmed holds one outcome for each different finding in the failing
+	// schedules the search ran, the expected one included.
+	Confirmed []confirm.Result
+	Err       error
+	Elapsed   time.Duration
 }
 
 // Evaluate probes and explores one case. A broken run is a Result with
@@ -122,14 +127,42 @@ func (r *Result) run(ctx context.Context, srv *pg.Server, maxK, budget int) (err
 		return err
 	}
 	opts := explore.Options{Budget: budget}
+	type finding struct {
+		run *explore.Run
+		ev  oracle.Event
+	}
+	var findings []finding
+	seen := map[string]bool{}
+	opts.OnFail = func(run *explore.Run) {
+		for _, e := range run.Report.Findings() {
+			if !seen[e.Key()] {
+				seen[e.Key()] = true
+				findings = append(findings, finding{run, e})
+			}
+		}
+	}
 	if w.Expect == "stall" {
 		opts.StopWhen = func(rep oracle.Report) bool {
 			r.Match = expected(w, rep)
 			return r.Match != nil
 		}
 	}
-	r.Search, err = explore.Explore(ctx, srv, tpl, plan, explore.NewDFS(maxK), opts)
-	return err
+	if r.Search, err = explore.Explore(ctx, srv, tpl, plan, explore.NewDFS(maxK), opts); err != nil {
+		return err
+	}
+	for _, f := range findings {
+		c, err := confirm.Finding(ctx, srv, tpl, plan, f.run, f.ev)
+		if err != nil {
+			return err
+		}
+		r.Confirmed = append(r.Confirmed, c)
+	}
+	return nil
+}
+
+// AllConfirmed reports whether no finding was left unconfirmed.
+func (r Result) AllConfirmed() bool {
+	return !slices.ContainsFunc(r.Confirmed, func(c confirm.Result) bool { return !c.Confirmed })
 }
 
 // expected returns the finding that matches w's label, or nil.

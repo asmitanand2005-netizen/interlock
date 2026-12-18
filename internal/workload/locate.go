@@ -15,7 +15,7 @@ var (
 	sessionRE       = regexp.MustCompile(`^session (?:name "([^"]+)"|(\S+))`)
 	settingRE       = regexp.MustCompile(`^migration (?:setting )?([a-z_]+)\b`)
 	assertRE        = regexp.MustCompile(`^assert (\d+)`)
-	keyRE           = regexp.MustCompile(`^(version|name|expect_finding|expect|mechanism|source)\b`)
+	keyRE           = regexp.MustCompile(`^(version|name|expect_finding|expect|mechanism|source|check)\b`)
 )
 
 // locate returns the line of the YAML node a validation message is about,

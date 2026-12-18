@@ -133,3 +133,16 @@ func TestStepAfterTheEnd(t *testing.T) {
 		t.Fatalf("trace schedule %v", tr.Schedule)
 	}
 }
+
+// A schedule that stops while the migration still holds its lock is replayed
+// as far as it goes.
+func TestReplayOfAnUnfinishedSchedule(t *testing.T) {
+	ctx, srv, tpl, plan := fixture(t, "group")
+	trace, err := Replay(ctx, srv, tpl, plan, []string{"migration.group.begin", "migration.1", "writer.1"}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !trace.Stuck || len(trace.Steps) != 3 || trace.Fingerprint != "" {
+		t.Errorf("stuck %v, %d steps, fingerprint %q", trace.Stuck, len(trace.Steps), trace.Fingerprint)
+	}
+}
