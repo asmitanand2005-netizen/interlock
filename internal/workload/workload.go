@@ -69,7 +69,7 @@ type Migration struct {
 // MigrationStmt is one migration statement and how long it holds its lock.
 type MigrationStmt struct {
 	SQL  string `yaml:"sql"`
-	Hold string `yaml:"hold,omitempty"` // brief, long, or empty (the engine guesses)
+	Hold string `yaml:"hold,omitempty"` // brief or long: what the author expects, checked against the measured hold
 }
 
 // Session is one application session: a straight list of SQL statements.
