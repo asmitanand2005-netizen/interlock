@@ -1,0 +1,26 @@
+# Pattern 1. ADD COLUMN needs ACCESS EXCLUSIVE for an instant, but behind an
+# open read it waits, and every later statement on the table waits behind it.
+version: 1
+name: add-column-unsafe
+pattern: add-column
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+  INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+      hold: brief
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, customer_id, total) VALUES (2, 2, 20)
+expect: stall
+expect_finding: queue-stall
+mechanism: queue-behind-read
