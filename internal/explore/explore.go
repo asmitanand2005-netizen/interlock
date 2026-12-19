@@ -75,15 +75,13 @@ type Options struct {
 	// Budget is the most schedules to run; the search is incomplete when it
 	// runs out first. 0 means 1000.
 	Budget int
-	// All runs every schedule instead of stopping at the first that fails.
+	// All runs every schedule instead of stopping at a failing one.
 	All bool
-	// StopWhen, if set, decides which failing schedule ends the search; the
-	// others are counted and the search goes on. nil stops at the first. An
-	// evaluation uses it to look for one particular finding; it never
-	// changes the order in which schedules run.
-	StopWhen func(oracle.Report) bool
-	// OnFail, if set, is called for every failing schedule.
-	OnFail func(*Run)
+	// StopWhen, if set, is called for every failing schedule and decides
+	// whether it ends the search; the others are counted and the search goes
+	// on. nil stops at the first. It never changes the order in which
+	// schedules run, and an error from it ends the search.
+	StopWhen func(*Run) (bool, error)
 	// OnSchedule, if set, is called after each schedule with its steps and
 	// outcome.
 	OnSchedule func(schedule []string, o Outcome)
@@ -105,25 +103,25 @@ type Run struct {
 	Preemptions int           `json:"preemptions"`
 	Report      oracle.Report `json:"report"`
 	Trace       *exec.Trace   `json:"-"` // what each step observed
+	After       time.Duration `json:"-"` // time from the start of the search
 }
 
 // Result is the outcome of an exploration.
 type Result struct {
-	Bounds      []Bound `json:"bounds"`
-	Runs        int     `json:"runs"`
-	Passed      int     `json:"passed"`
-	GaveUp      int     `json:"gave_up_safely"`
-	Failed      int     `json:"failed"`
-	AppWaited   int     `json:"app_waited"` // schedules in which some app statement waited for the migration
-	Complete    bool    `json:"complete"`   // every schedule within the largest bound ran
-	First       *Run    `json:"first,omitempty"`
-	Stopped     *Run    `json:"stopped,omitempty"` // the failing schedule that ended the search, if one did
-	Elapsed     time.Duration
-	FirstFailAt time.Duration // time to the first failing schedule
+	Bounds    []Bound `json:"bounds"`
+	Runs      int     `json:"runs"`
+	Passed    int     `json:"passed"`
+	GaveUp    int     `json:"gave_up_safely"`
+	Failed    int     `json:"failed"`
+	AppWaited int     `json:"app_waited"` // schedules in which some app statement waited for the migration
+	Complete  bool    `json:"complete"`   // every schedule within the largest bound ran
+	First     *Run    `json:"first,omitempty"`
+	Stopped   *Run    `json:"stopped,omitempty"` // the failing schedule that ended the search, if one did
+	Elapsed   time.Duration
 }
 
 // Explore runs schedules chosen by sched until it has none left, the budget
-// runs out, or (unless opts.All) a schedule fails. An engine error, a
+// runs out, or (unless opts.All) a failing schedule ends it: see StopWhen. An engine error, a
 // divergence or a cancelled ctx ends it with an error.
 func Explore(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.Plan, sched Scheduler, opts Options) (*Result, error) {
 	if opts.Budget <= 0 {
@@ -189,15 +187,18 @@ func Explore(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *worklo
 			res.GaveUp++
 		case Fail:
 			res.Failed++
-			run := &Run{Number: res.Runs, Schedule: trace.Schedule, Preemptions: sched.Preemptions(), Report: rep, Trace: trace}
-			if opts.OnFail != nil {
-				opts.OnFail(run)
-			}
+			run := &Run{Number: res.Runs, Schedule: trace.Schedule, Preemptions: sched.Preemptions(), Report: rep, Trace: trace, After: time.Since(start)}
 			if res.First == nil {
 				res.First = run
-				res.FirstFailAt = time.Since(start)
 			}
-			if !opts.All && (opts.StopWhen == nil || opts.StopWhen(rep)) {
+			stop := true
+			if opts.StopWhen != nil {
+				if stop, err = opts.StopWhen(run); err != nil {
+					finish()
+					return res, err
+				}
+			}
+			if stop && !opts.All {
 				res.Stopped = run
 			}
 		}

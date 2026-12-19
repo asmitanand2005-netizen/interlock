@@ -2,6 +2,7 @@ package confirm
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -240,6 +241,49 @@ func TestReplayTellsAnotherVictim(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// One signature, two answers: the fixer would wait for the editor's row in
+// the first schedule and for nothing but the migration in the second. The
+// first answer must not hide the second.
+func TestCollectorTestsAnUnconfirmedFindingAgain(t *testing.T) {
+	const file = "testdata/row_lock_unseen"
+	s := play(t, file, "editor.1 editor.2 migration.1.begin migration.1 fixer.1")
+	other := play(t, file, "migration.1.begin migration.1 fixer.1")
+	c := Collector{Confirm: func(run *explore.Run, e oracle.Event) (Result, error) {
+		return Finding(s.ctx, s.srv, s.tpl, s.plan, run, e)
+	}}
+	for _, x := range []struct {
+		run  *explore.Run
+		want bool
+	}{{s.run, false}, {s.run, false}, {other.run, true}, {s.run, true}} {
+		got, err := c.Add(x.run)
+		if err != nil || got != x.want {
+			t.Errorf("confirmed %v (%v), want %v", got, err, x.want)
+		}
+		if len(c.Found) != 1 {
+			t.Fatalf("%d findings, want 1: %+v", len(c.Found), c.Found)
+		}
+	}
+	if c.Found[0].Run != other.run || !c.Found[0].Result.Confirmed {
+		t.Errorf("kept %+v", c.Found[0])
+	}
+}
+
+// When a test breaks, every finding of the schedule is still there to report.
+func TestCollectorKeepsAFindingItCouldNotTest(t *testing.T) {
+	broken := errors.New("lost")
+	c := Collector{Confirm: func(*explore.Run, oracle.Event) (Result, error) { return Result{}, broken }}
+	_, err := c.Add(&explore.Run{Report: oracle.Report{Events: []oracle.Event{{Kind: oracle.QueueStall}, {Kind: oracle.HeldLock}}}})
+	if !errors.Is(err, broken) || len(c.Found) != 2 || c.Found[0].Result.Confirmed || c.Found[0].Result.Event.Kind != oracle.QueueStall {
+		t.Errorf("%v, %+v", err, c.Found)
+	}
+	// Neither was shown not to be caused by the migration.
+	for _, f := range c.Found {
+		if !f.Result.Untested || !strings.HasPrefix(f.Result.String(), "NOT TESTED") {
+			t.Errorf("%+v reads %q", f, f.Result)
 		}
 	}
 }

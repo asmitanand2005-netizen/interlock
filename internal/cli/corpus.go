@@ -59,8 +59,8 @@ func corpusPath(ctx context.Context, path, dsn string, maxK, budget int, out io.
 
 // corpusExit gives the corpus the same exit codes as explore. A stall that
 // was expected and found is a result that matches its label, so it exits 0;
-// a miss, a false alarm or an unconfirmed finding is 1. A broken run outranks both, and a search
-// that did not finish is never a pass.
+// a miss, a false alarm or an unconfirmed finding is 1. A broken run outranks
+// both, and a search that did not finish is never a pass.
 func corpusExit(results []corpus.Result) int {
 	code := ExitPass
 	for _, r := range results {

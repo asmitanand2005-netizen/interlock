@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,8 +14,10 @@ import (
 
 	"github.com/asmitanand2005-netizen/interlock/internal/confirm"
 	"github.com/asmitanand2005-netizen/interlock/internal/corpus"
+	"github.com/asmitanand2005-netizen/interlock/internal/explore"
 	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
 	"github.com/asmitanand2005-netizen/interlock/internal/pg"
+	"github.com/asmitanand2005-netizen/interlock/internal/repro"
 	"github.com/asmitanand2005-netizen/interlock/internal/workload"
 )
 
@@ -31,41 +34,43 @@ func TestExitCodes(t *testing.T) {
 		name string
 		args []string
 		code int
-		want string // in stdout, or stderr for exit 2
+		want []string // each in stdout, or stderr for exit 2
 	}{
-		{"stall found", []string{"explore", "testdata/unsafe.yaml"}, ExitFindings, "FAIL: found at k=1"},
-		{"safe form passes", []string{"explore", "-all", "testdata/safe.yaml"}, ExitPass, "PASS: no failure in any schedule with at most 2 preemptions"},
-		{"budget too small", []string{"explore", "-budget", "2", "testdata/safe.yaml"}, ExitIncomplete, "INCOMPLETE"},
-		{"explore reports the holds", []string{"explore", "testdata/unsafe.yaml"}, ExitFindings, "hold: migration.1 brief (no scan and no rewrite)"},
-		{"a lock the engine cannot pause in", []string{"explore", "testdata/vacuum_full.yaml"}, ExitError, "cannot be explored"},
-		{"corpus counts controls that could alarm", []string{"corpus", "testdata/corpus_ok"}, ExitPass, "an app statement did wait for the migration: 0 of 1"},
-		{"explore confirms the finding", []string{"explore", "testdata/unsafe.yaml"}, ExitFindings, "queue-stall: CONFIRMED"},
-		{"check fails on the unsafe migration", []string{"check", "../../examples/add_column_unsafe.yaml"}, ExitFindings, "queue-stall: CONFIRMED"},
-		{"check passes on the fixed one", []string{"check", "../../examples/add_column_safe.yaml"}, ExitPass, "search complete (80 schedules)"},
-		{"check with too small a budget", []string{"check", "testdata/check_small_budget.yaml"}, ExitIncomplete, "INCOMPLETE: the budget of 5 schedules"},
-		{"check needs its search written down", []string{"check", "testdata/safe.yaml"}, ExitError, "no check"},
-		{"check takes no other budget", []string{"check", "-budget", "1", "../../examples/add_column_safe.yaml"}, ExitError, "-budget"},
-		{"replay shows the finding again", []string{"replay", "../../examples/add_column_reproduction.yaml"}, ExitPass, "REPRODUCED"},
-		{"replay of a deadlock", []string{"replay", "testdata/repro_deadlock.yaml"}, ExitPass, "deadlock: CONFIRMED"},
-		{"explore -all confirms a finding the first failure lacks", []string{"explore", "-all", "testdata/finding_not_first.yaml"}, ExitFindings, "queue-stall: CONFIRMED"},
-		{"explore never overwrites", []string{"explore", "-o", "testdata/unsafe.yaml", "testdata/unsafe.yaml"}, ExitError, "exists already"},
-		{"explore checks the output first", []string{"explore", "-o", "testdata/none/r.yaml", "testdata/unsafe.yaml"}, ExitError, "folder does not exist"},
-		{"replay of something else", []string{"replay", "testdata/repro_other.yaml"}, ExitFindings, "NOT REPRODUCED"},
-		{"replay of a workload", []string{"replay", "testdata/safe.yaml"}, ExitError, "not found"},
-		{"corpus confirms its findings", []string{"corpus", "testdata/corpus_ok"}, ExitPass, "findings confirmed by taking the migration out: 1 of 1"},
-		{"corpus as expected", []string{"corpus", "testdata/corpus_ok"}, ExitPass, "stall/stall            1 of 1 as expected"},
-		{"corpus lists a hold that disagrees", []string{"corpus", "testdata/corpus_ok"}, ExitPass, "stall/index.yaml: migration.1 states hold: brief, measured long (scanned orders)"},
-		{"corpus false alarm", []string{"corpus", "testdata/corpus_wrong/alarm.yaml"}, ExitFindings, "FALSE ALARM"},
-		{"corpus miss", []string{"corpus", "testdata/corpus_wrong/miss.yaml"}, ExitFindings, "MISSED"},
-		{"corpus budget too small", []string{"corpus", "-budget", "1", "testdata/corpus_ok"}, ExitIncomplete, "NOT complete"},
-		{"corpus broken case", []string{"corpus", "testdata/corpus_broken"}, ExitError, ""},
-		{"corpus of nothing", []string{"corpus", "testdata/none"}, ExitError, "none"},
-		{"no command", nil, ExitError, "usage"},
-		{"unknown command", []string{"reduce"}, ExitError, "usage"},
-		{"unknown flag", []string{"explore", "-x", "testdata/safe.yaml"}, ExitError, "-x"},
-		{"no file", []string{"explore"}, ExitError, "usage"},
-		{"missing file", []string{"explore", "testdata/none.yaml"}, ExitError, "none.yaml"},
-		{"bad dsn", []string{"explore", "-dsn", "postgres://interlock:interlock@127.0.0.1:1/interlock?sslmode=disable", "testdata/safe.yaml"}, ExitError, "connect"},
+		{"stall found", []string{"explore", "testdata/unsafe.yaml"}, ExitFindings, []string{
+			"FAIL: found at k=1", "hold: migration.1 brief (no scan and no rewrite)", "queue-stall: CONFIRMED"}},
+		{"safe form passes", []string{"explore", "-all", "testdata/safe.yaml"}, ExitPass, []string{"PASS: no failure in any schedule with at most 2 preemptions"}},
+		{"budget too small", []string{"explore", "-budget", "2", "testdata/safe.yaml"}, ExitIncomplete, []string{"INCOMPLETE"}},
+		{"a lock the engine cannot pause in", []string{"explore", "testdata/vacuum_full.yaml"}, ExitError, []string{"cannot be explored"}},
+		{"explore with nothing confirmed", []string{"explore", "testdata/only_row_wait.yaml"}, ExitFindings, []string{"No finding was confirmed (1 not confirmed)"}},
+		{"explore says it ran out after an unconfirmed finding", []string{"explore", "-budget", "12", "testdata/only_row_wait.yaml"}, ExitFindings, []string{"the budget of 12 schedules ran out"}},
+		{"check fails on the unsafe migration", []string{"check", "../../examples/add_column_unsafe.yaml"}, ExitFindings, []string{"queue-stall: CONFIRMED"}},
+		{"check passes on the fixed one", []string{"check", "../../examples/add_column_safe.yaml"}, ExitPass, []string{"search complete (80 schedules)"}},
+		{"check with too small a budget", []string{"check", "testdata/check_small_budget.yaml"}, ExitIncomplete, []string{"INCOMPLETE: the budget of 5 schedules"}},
+		{"check needs its search written down", []string{"check", "testdata/safe.yaml"}, ExitError, []string{"no check"}},
+		{"check takes no other budget", []string{"check", "-budget", "1", "../../examples/add_column_safe.yaml"}, ExitError, []string{"-budget"}},
+		{"replay shows the finding again", []string{"replay", "../../examples/add_column_reproduction.yaml"}, ExitPass, []string{"REPRODUCED"}},
+		{"replay of a deadlock", []string{"replay", "testdata/repro_deadlock.yaml"}, ExitPass, []string{"deadlock: CONFIRMED"}},
+		{"explore -all confirms a finding the first failure lacks", []string{"explore", "-all", "testdata/finding_not_first.yaml"}, ExitFindings, []string{"queue-stall: CONFIRMED"}},
+		{"explore never overwrites", []string{"explore", "-o", "testdata/unsafe.yaml", "testdata/unsafe.yaml"}, ExitError, []string{"exists already"}},
+		{"explore checks the output first", []string{"explore", "-o", "testdata/none/r.yaml", "testdata/unsafe.yaml"}, ExitError, []string{"folder does not exist"}},
+		{"replay of something else", []string{"replay", "testdata/repro_other.yaml"}, ExitFindings, []string{"NOT REPRODUCED"}},
+		{"replay of a workload", []string{"replay", "testdata/safe.yaml"}, ExitError, []string{"not found"}},
+		{"corpus as expected", []string{"corpus", "testdata/corpus_ok"}, ExitPass, []string{
+			"stall/stall            1 of 1 as expected",
+			"findings confirmed by taking the migration out: 1 of 1",
+			"stall/index.yaml: migration.1 states hold: brief, measured long (scanned orders)",
+			"an app statement did wait for the migration: 0 of 1"}},
+		{"corpus false alarm", []string{"corpus", "testdata/corpus_wrong/alarm.yaml"}, ExitFindings, []string{"FALSE ALARM"}},
+		{"corpus miss", []string{"corpus", "testdata/corpus_wrong/miss.yaml"}, ExitFindings, []string{"MISSED"}},
+		{"corpus budget too small", []string{"corpus", "-budget", "1", "testdata/corpus_ok"}, ExitIncomplete, []string{"NOT complete"}},
+		{"corpus broken case", []string{"corpus", "testdata/corpus_broken"}, ExitError, nil},
+		{"corpus of nothing", []string{"corpus", "testdata/none"}, ExitError, []string{"none"}},
+		{"no command", nil, ExitError, []string{"usage"}},
+		{"unknown command", []string{"reduce"}, ExitError, []string{"usage"}},
+		{"unknown flag", []string{"explore", "-x", "testdata/safe.yaml"}, ExitError, []string{"-x"}},
+		{"no file", []string{"explore"}, ExitError, []string{"usage"}},
+		{"missing file", []string{"explore", "testdata/none.yaml"}, ExitError, []string{"none.yaml"}},
+		{"bad dsn", []string{"explore", "-dsn", "postgres://interlock:interlock@127.0.0.1:1/interlock?sslmode=disable", "testdata/safe.yaml"}, ExitError, []string{"connect"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			code, out, errOut := run(ctx, c.args...)
@@ -73,8 +78,13 @@ func TestExitCodes(t *testing.T) {
 			if c.code == ExitError {
 				where = errOut
 			}
-			if code != c.code || !strings.Contains(where, c.want) {
-				t.Fatalf("exit %d, want %d with %q\nstdout:\n%s\nstderr:\n%s", code, c.code, c.want, out, errOut)
+			if code != c.code {
+				t.Fatalf("exit %d, want %d\nstdout:\n%s\nstderr:\n%s", code, c.code, out, errOut)
+			}
+			for _, want := range c.want {
+				if !strings.Contains(where, want) {
+					t.Errorf("no %q in\nstdout:\n%s\nstderr:\n%s", want, out, errOut)
+				}
 			}
 		})
 	}
@@ -230,5 +240,104 @@ func TestCorpusUnconfirmedFinding(t *testing.T) {
 	summary(&out, []corpus.Result{r}, 0)
 	if !strings.Contains(out.String(), "taking the migration out: 1 of 2") {
 		t.Errorf("summary:\n%s", out.String())
+	}
+}
+
+// The search goes on past a finding the app would have waited for anyway, and
+// shows it. The explained schedule and the saved one are the confirmed
+// finding's, not the first failing one's.
+func TestExploreGoesOnPastAnUnconfirmedFinding(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r.yaml")
+	code, out, errOut := run(context.Background(), "explore", "-o", path, "testdata/stall_after_row_wait.yaml")
+	if code != ExitFindings {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	for _, want := range []string{
+		"\nschedule: batch.1 batch.2 migration.1 fixer.1 viewer.1",
+		"queue-stall: CONFIRMED",
+		"queue-stall: NOT CONFIRMED: fixer.1 still waits",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in\n%s%s", want, out, errOut)
+		}
+	}
+	if code, out, errOut = run(context.Background(), "replay", path); code != ExitPass {
+		t.Errorf("replay: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+// When the explained schedule shows a finding that is not confirmed before
+// one that is, the confirmed one is saved.
+func TestSavesTheConfirmedOfTwo(t *testing.T) {
+	w, err := workload.Load("testdata/only_row_wait.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := workload.Compile(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := oracle.Event{Kind: oracle.Deadlock, Step: 1, Cycle: []string{"batch", "migration"}}
+	second := oracle.Event{Kind: oracle.Deadlock, Step: 2, Cycle: []string{"fixer", "migration"}}
+	run := &explore.Run{Number: 1, Schedule: []string{"batch.1", "batch.2", "migration.1"}, Report: oracle.Report{Events: []oracle.Event{first, second}}}
+	found := []confirm.Found{
+		{Run: run, Result: confirm.Result{Event: first, Why: "fixer.1 still waits"}},
+		{Run: run, Result: confirm.Result{Event: second, Confirmed: true}},
+	}
+	path := filepath.Join(t.TempDir(), "r.yaml")
+	var out bytes.Buffer
+	if code, err := conclude(&out, plan, &explore.Result{Runs: 1, Failed: 1, First: run, Stopped: run}, found, run, 2, explore.Options{}, path, nil); code != ExitFindings || err != nil {
+		t.Fatalf("exit %d, %v\n%s", code, err, out.String())
+	}
+	f, err := repro.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Finding.Signature != second.Key() || len(f.Schedule) != 3 {
+		t.Errorf("saved %q after %v, want %q", f.Finding.Signature, f.Schedule, second.Key())
+	}
+}
+
+// A failed assert ends the search, although no finding was confirmed.
+func TestOtherFailureEndsTheSearch(t *testing.T) {
+	data, err := os.ReadFile("testdata/only_row_wait.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "w.yaml")
+	if err := os.WriteFile(path, append(data, "assert:\n  - SELECT false\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := run(context.Background(), "explore", path); code != ExitFindings || !strings.Contains(out, "\n1 schedules run") {
+		t.Errorf("exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+// An error during a test must not lose the finding, call it unconfirmed as a
+// result, or save it.
+func TestConcludeAfterAnError(t *testing.T) {
+	w, err := workload.Load("testdata/only_row_wait.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := workload.Compile(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := oracle.Event{Kind: oracle.Deadlock, Cycle: []string{"batch", "migration"}}
+	first := &explore.Run{Number: 1, Schedule: []string{"batch.1"}, Report: oracle.Report{Events: []oracle.Event{e}}}
+	found := []confirm.Found{{Run: first, Result: confirm.Result{Event: e, Untested: true, Why: "the experiment did not finish"}}}
+	path := filepath.Join(t.TempDir(), "r.yaml")
+	var out bytes.Buffer
+	code, err := conclude(&out, plan, &explore.Result{Runs: 1, Failed: 1, First: first}, found, nil, 2, explore.Options{}, path, context.Canceled)
+	if code != ExitError || !errors.Is(err, context.Canceled) {
+		t.Errorf("exit %d, %v", code, err)
+	}
+	if !strings.Contains(out.String(), "deadlock: NOT TESTED: the experiment did not finish") ||
+		strings.Contains(out.String(), "No finding was confirmed") || strings.Contains(out.String(), "NOT CONFIRMED") {
+		t.Errorf("output:\n%s", out.String())
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a finding that was not tested was saved (%v)", err)
 	}
 }

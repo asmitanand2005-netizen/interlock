@@ -34,12 +34,18 @@ import (
 type Result struct {
 	Event     oracle.Event
 	Confirmed bool
-	Why       string
+	// Untested marks a finding whose experiment never finished, because the
+	// search broke first. It is neither confirmed nor shown not to be.
+	Untested bool
+	Why      string
 }
 
 func (r Result) String() string {
-	if r.Confirmed {
+	switch {
+	case r.Confirmed:
 		return "CONFIRMED: " + r.Why
+	case r.Untested:
+		return "NOT TESTED: " + r.Why
 	}
 	return "NOT CONFIRMED: " + r.Why
 }
@@ -355,29 +361,51 @@ func wentThrough(f exec.Statement, before exec.Snapshot, ran []string) (bool, st
 	return true, fmt.Sprintf("with the migration taken out at this point (%s), %s %s; sessions that were not waiting stayed as they were", how, f.Step, end)
 }
 
-// Collector gathers the different findings of a search, each with the first
-// failing schedule that showed it. Add is an explore.Options.OnFail.
+// Collector confirms the findings of a search as they come up.
 type Collector struct {
+	// Confirm tests one finding; Finding does it for real.
+	Confirm func(*explore.Run, oracle.Event) (Result, error)
+	// Found holds each different finding once, in the order they first came
+	// up: with the schedule that confirmed it, or with the first that showed
+	// it while none has.
 	Found []Found
-	seen  map[string]bool
 }
 
-// Found is one finding and the schedule that showed it.
+// Found is one finding, the schedule that showed it and how it was tested.
 type Found struct {
-	Run   *explore.Run
-	Event oracle.Event
+	Run    *explore.Run
+	Result Result
 }
 
-func (c *Collector) Add(run *explore.Run) {
-	if c.seen == nil {
-		c.seen = map[string]bool{}
+// Add tests the findings of a failing schedule and reports whether one of
+// them is confirmed, now or before. One that was not confirmed is tested
+// again in every schedule that shows it: a row another session has locked is
+// not part of what tells two findings apart, so the next schedule may show
+// the same one without that row in the way.
+func (c *Collector) Add(run *explore.Run) (confirmed bool, err error) {
+	at := func(e oracle.Event) int {
+		return slices.IndexFunc(c.Found, func(f Found) bool { return f.Result.Event.Key() == e.Key() })
 	}
+	// All are noted before any is tested, so an error loses none.
 	for _, e := range run.Report.Findings() {
-		if k := e.Key(); !c.seen[k] {
-			c.seen[k] = true
-			c.Found = append(c.Found, Found{run, e})
+		if at(e) < 0 {
+			c.Found = append(c.Found, Found{run, Result{Event: e, Untested: true, Why: "the experiment did not finish"}})
 		}
 	}
+	for _, e := range run.Report.Findings() {
+		f := &c.Found[at(e)]
+		if !f.Result.Confirmed {
+			r, err := c.Confirm(run, e)
+			if err != nil {
+				return confirmed, err
+			}
+			if r.Confirmed || f.Run == run {
+				*f = Found{run, r}
+			}
+		}
+		confirmed = confirmed || f.Result.Confirmed
+	}
+	return confirmed, nil
 }
 
 func sessionOf(step string) string {

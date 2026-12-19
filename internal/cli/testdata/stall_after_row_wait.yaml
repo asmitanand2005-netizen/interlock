@@ -1,0 +1,23 @@
+# The fixer waits for the batch's row with or without the migration, and that
+# schedule comes first. The viewer's stall, one schedule later, is real.
+version: 1
+name: real-stall-after-a-row-wait
+setup: |
+  CREATE TABLE orders (id int PRIMARY KEY, total numeric);
+  INSERT INTO orders SELECT g, g FROM generate_series(1, 100) g;
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+      hold: brief
+sessions:
+  batch:
+    statements:
+      - BEGIN
+      - UPDATE orders SET total = 0 WHERE id = 1
+      - COMMIT
+  fixer:
+    statements:
+      - UPDATE orders SET total = 2 WHERE id = 1
+  viewer:
+    statements:
+      - SELECT count(*) FROM orders

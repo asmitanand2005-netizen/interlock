@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/asmitanand2005-netizen/interlock/internal/confirm"
 	"github.com/asmitanand2005-netizen/interlock/internal/explore"
 	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
 	"github.com/asmitanand2005-netizen/interlock/internal/pg"
@@ -71,16 +72,20 @@ func TestJudge(t *testing.T) {
 	}
 }
 
-// A finding of the right kind by another mechanism is not the expected one.
+// A finding of the right kind by another mechanism is not the expected one,
+// and one that is not confirmed does not end the search.
 func TestExpectedNeedsTheMechanism(t *testing.T) {
 	w := &workload.Workload{Expect: "stall", ExpectFinding: "held-lock", Mechanism: "held-across-group"}
-	rep := oracle.Report{Events: []oracle.Event{{Kind: oracle.HeldLock, Hold: workload.HoldLong}}}
-	if expected(w, rep) != nil {
+	found := []confirm.Found{{Result: confirm.Result{Event: oracle.Event{Kind: oracle.HeldLock, Hold: workload.HoldLong}, Confirmed: true}}}
+	if expected(w, found, false) != nil {
 		t.Error("a held-lock finding from a long statement matched held-across-group")
 	}
-	rep.Events = append(rep.Events, oracle.Event{Kind: oracle.HeldLock, Hold: workload.HoldGroup})
-	if expected(w, rep) == nil {
+	found = append(found, confirm.Found{Result: confirm.Result{Event: oracle.Event{Kind: oracle.HeldLock, Hold: workload.HoldGroup}}})
+	if expected(w, found, false) == nil {
 		t.Error("the group's held lock was not matched")
+	}
+	if expected(w, found, true) != nil {
+		t.Error("an unconfirmed finding was taken as confirmed")
 	}
 }
 
@@ -124,6 +129,30 @@ func TestEvaluateMeasuresTheHold(t *testing.T) {
 	r := Evaluate(ctx, srv, Case{Path: "x", Group: "catalog", Workload: w}, 2, 1000)
 	if r.Verdict != Found || len(r.Holds) != 1 || !r.Holds[0].Disagrees() {
 		t.Errorf("verdict %s, holds %+v, err %v", r.Verdict, r.Holds, r.Err)
+	}
+}
+
+// The expected finding comes up first where the app would have waited anyway.
+// The evaluation goes on to the schedule that confirms the stall.
+func TestEvaluateSearchesPastAnUnconfirmedFinding(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	srv, err := pg.Open(ctx, pg.DSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = srv.Close(context.Background()) }()
+	w, err := workload.Load("../cli/testdata/stall_after_row_wait.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Expect, w.ExpectFinding, w.Mechanism = "stall", "queue-stall", "queue-behind-write"
+	r := Evaluate(ctx, srv, Case{Path: "x", Group: "catalog", Workload: w}, 2, 1000)
+	if r.Verdict != Found || r.Search.Stopped == nil || r.Search.Stopped == r.Search.First || r.Match.Victim.Session != "viewer" {
+		t.Errorf("verdict %s, stopped %+v, match %+v, err %v", r.Verdict, r.Search.Stopped, r.Match, r.Err)
+	}
+	if len(r.Confirmed) != 2 || r.AllConfirmed() {
+		t.Errorf("the unconfirmed finding is not reported: %+v", r.Confirmed)
 	}
 }
 

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/asmitanand2005-netizen/interlock/internal/explore"
-	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
 	"github.com/asmitanand2005-netizen/interlock/internal/pg"
 	"github.com/asmitanand2005-netizen/interlock/internal/probe"
 	"github.com/asmitanand2005-netizen/interlock/internal/workload"
@@ -70,11 +69,11 @@ func allFindings(t *testing.T, ctx context.Context, srv *pg.Server, w *workload.
 		t.Fatal(err)
 	}
 	found := map[string]bool{}
-	res, err := explore.Explore(ctx, srv, tpl, plan, explore.NewDFS(k), explore.Options{Budget: 5000, StopWhen: func(rep oracle.Report) bool {
-		for _, e := range rep.Findings() {
+	res, err := explore.Explore(ctx, srv, tpl, plan, explore.NewDFS(k), explore.Options{Budget: 5000, StopWhen: func(run *explore.Run) (bool, error) {
+		for _, e := range run.Report.Findings() {
 			found[describe(e)] = true
 		}
-		return false
+		return false, nil
 	}})
 	if err != nil {
 		t.Fatal(err)

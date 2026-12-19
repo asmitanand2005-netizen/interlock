@@ -18,6 +18,7 @@ import (
 	"github.com/asmitanand2005-netizen/interlock/internal/confirm"
 	"github.com/asmitanand2005-netizen/interlock/internal/explain"
 	"github.com/asmitanand2005-netizen/interlock/internal/explore"
+	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
 	"github.com/asmitanand2005-netizen/interlock/internal/pg"
 	"github.com/asmitanand2005-netizen/interlock/internal/repro"
 	"github.com/asmitanand2005-netizen/interlock/internal/workload"
@@ -39,9 +40,11 @@ const usage = `usage: interlock explore [flags] workload.yaml
 
 explore runs the workload's schedules with bounded depth-first search, with
 preemption bound k = 0, 1, ... up to -k, and applies the pass policy. Each
-finding is then confirmed: its schedule runs again and the migration is taken
-out, which must release the app. With -o the first finding is also written to
-a reproduction file.
+finding is then tested: its schedule runs again and the migration is taken
+out, which must release the app. The search stops at the first one this
+confirms, or at a schedule that fails for another reason. One that is not
+confirmed is reported, exits 1 and does not stop it, so such a search can run
+to its budget. With -o one finding is also written to a reproduction file.
 check does the same search with the k and budget written in the workload file
 (check: {k: 2, budget: 200}). It is meant for CI.
 replay runs the one schedule in a reproduction file.
@@ -78,8 +81,8 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fs.IntVar(&budget, "budget", budget, "most schedules to run (for corpus: per workload)")
 	}
 	if cmd == "explore" {
-		fs.BoolVar(&all, "all", false, "run every schedule instead of stopping at the first failure")
-		fs.StringVar(&reproPath, "o", "", "write the first finding to this reproduction file")
+		fs.BoolVar(&all, "all", false, "run every schedule instead of stopping at the first confirmed finding or other failure")
+		fs.StringVar(&reproPath, "o", "", "write the first confirmed finding (or the first, if none is confirmed) to this reproduction file")
 	}
 	dsn := fs.String("dsn", pg.DSN(), "PostgreSQL connection string (default from INTERLOCK_DSN)")
 	if err := fs.Parse(args[1:]); err != nil {
@@ -165,28 +168,66 @@ func search(ctx context.Context, w *workload.Workload, dsn string, maxK int, opt
 		steps += len(sp.Steps)
 	}
 	sayf(out, "workload %s: %d sessions, %d steps\n", w.Name, len(plan.Sessions), steps)
-	var findings confirm.Collector
-	opts.OnFail = findings.Add
+	findings := confirm.Collector{Confirm: func(run *explore.Run, e oracle.Event) (confirm.Result, error) {
+		return confirm.Finding(ctx, srv, tpl, plan, run, e)
+	}}
+	// A finding that is not confirmed does not end the search: the app would
+	// have waited anyway, and a real stall may come later. A schedule that
+	// would fail without its findings too does end it.
+	var shown *explore.Run // the failing schedule to explain
+	opts.StopWhen = func(run *explore.Run) (bool, error) {
+		confirmed, err := findings.Add(run)
+		rest := run.Report
+		rest.Events = nil
+		real := confirmed || explore.Classify(plan, rest) == explore.Fail
+		if real && shown == nil {
+			shown = run
+		}
+		return real, err
+	}
 	res, err := explore.Explore(ctx, srv, tpl, plan, explore.NewDFS(maxK), opts)
-	if err != nil {
+	return conclude(out, plan, res, findings.Found, shown, maxK, opts, reproPath, err)
+}
+
+// conclude prints the search's result, saves the reproduction file and picks
+// the exit code. What was found is printed even when the search then broke
+// with err.
+func conclude(out io.Writer, plan *workload.Plan, res *explore.Result, found []confirm.Found, shown *explore.Run, maxK int, opts explore.Options, reproPath string, err error) (int, error) {
+	if err != nil && (res == nil || res.Failed == 0) {
 		return ExitError, err
 	}
-	report(out, plan, res, maxK, opts)
-	// Written first, but neither step may cost the other.
-	var werr error
-	if reproPath != "" {
-		werr = writeRepro(reproPath, plan, findings.Found, out)
+	if shown == nil {
+		shown = res.First
 	}
-	for _, f := range findings.Found {
-		if f.Run != res.First {
-			sayf(out, "\nalso found by schedule %d: %s\n\n%s", f.Run.Number, strings.Join(f.Run.Schedule, " "), explain.Event(plan, f.Event))
+	report(out, plan, res, shown, maxK, opts, err != nil)
+	confirmed := 0
+	slices.SortStableFunc(found, func(a, b confirm.Found) int {
+		switch {
+		case a.Run == shown && b.Run != shown:
+			return -1
+		case a.Run != shown && b.Run == shown:
+			return 1
 		}
-		if _, err := confirmFinding(ctx, srv, tpl, plan, f, out); err != nil {
-			return ExitError, errors.Join(werr, err)
+		return 0
+	})
+	for _, f := range found {
+		if f.Run != shown {
+			sayf(out, "\nalso found by schedule %d: %s\n\n%s", f.Run.Number, strings.Join(f.Run.Schedule, " "), explain.Event(plan, f.Result.Event))
+		}
+		sayf(out, "%s: %s\n", f.Result.Event.Kind, f.Result)
+		if f.Result.Confirmed {
+			confirmed++
 		}
 	}
-	if werr != nil {
-		return ExitError, werr
+	if n := len(found); n > 0 && confirmed == 0 && err == nil {
+		sayf(out, "\nNo finding was confirmed (%d not confirmed): the migration was not shown to be the cause.\n", n)
+	}
+	// After an error an unconfirmed finding may simply not have been tested.
+	if reproPath != "" && (err == nil || confirmed > 0) {
+		err = errors.Join(err, writeRepro(reproPath, plan, found, out))
+	}
+	if err != nil {
+		return ExitError, err
 	}
 	switch {
 	case res.Failed > 0:
@@ -197,22 +238,14 @@ func search(ctx context.Context, w *workload.Workload, dsn string, maxK int, opt
 	return ExitPass, nil
 }
 
-// confirmFinding prints whether f was confirmed, and why not if it was not.
-func confirmFinding(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.Plan, f confirm.Found, out io.Writer) (bool, error) {
-	r, err := confirm.Finding(ctx, srv, tpl, plan, f.Run, f.Event)
-	if err != nil {
-		return false, err
-	}
-	sayf(out, "%s: %s\n", f.Event.Kind, r)
-	return r.Confirmed, nil
-}
-
+// writeRepro saves the first confirmed finding, or the first one when none is.
 func writeRepro(path string, plan *workload.Plan, found []confirm.Found, out io.Writer) error {
 	if len(found) == 0 {
 		sayf(out, "%s not written: no finding\n", path)
 		return nil
 	}
-	if err := repro.New(plan, found[0].Run.Schedule, found[0].Event).Write(path); err != nil {
+	i := max(0, slices.IndexFunc(found, func(f confirm.Found) bool { return f.Result.Confirmed }))
+	if err := repro.New(plan, found[i].Run.Schedule, found[i].Result.Event).Write(path); err != nil {
 		return err
 	}
 	sayf(out, "wrote %s\n", path)
@@ -230,8 +263,9 @@ func cleanupErr(err error) error {
 	return fmt.Errorf("%w: %w", errCleanup, err)
 }
 
-// report prints the coverage achieved, then the verdict.
-func report(out io.Writer, plan *workload.Plan, res *explore.Result, maxK int, opts explore.Options) {
+// report prints the coverage achieved, then the verdict. shown is the failing
+// schedule to explain, if any failed.
+func report(out io.Writer, plan *workload.Plan, res *explore.Result, shown *explore.Run, maxK int, opts explore.Options, broken bool) {
 	for _, b := range res.Bounds {
 		state := "complete"
 		if !b.Complete {
@@ -243,10 +277,12 @@ func report(out io.Writer, plan *workload.Plan, res *explore.Result, maxK int, o
 		res.Runs, res.Elapsed.Round(time.Millisecond), res.Passed, res.GaveUp, res.Failed)
 	switch {
 	case res.Failed > 0:
-		f := res.First
-		sayf(out, "FAIL: found at k=%d after %v\n", f.Preemptions, res.FirstFailAt.Round(time.Millisecond))
-		sayf(out, "schedule: %s\n\n", strings.Join(f.Schedule, " "))
-		say(out, explain.Text(plan, f.Report))
+		if res.Stopped == nil && !res.Complete && !broken {
+			sayf(out, "the search is not complete: the budget of %d schedules ran out\n", opts.Budget)
+		}
+		sayf(out, "FAIL: found at k=%d after %v\n", shown.Preemptions, shown.After.Round(time.Millisecond))
+		sayf(out, "schedule: %s\n\n", strings.Join(shown.Schedule, " "))
+		say(out, explain.Text(plan, shown.Report))
 	case !res.Complete:
 		sayf(out, "INCOMPLETE: the budget of %d schedules ran out before the search at k<=%d finished; no failure in the schedules run\n", opts.Budget, maxK)
 	default:
