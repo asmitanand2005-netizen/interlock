@@ -85,6 +85,10 @@ type Options struct {
 	// OnSchedule, if set, is called after each schedule with its steps and
 	// outcome.
 	OnSchedule func(schedule []string, o Outcome)
+	// OnRun, if set, is called after each schedule with everything it
+	// observed, its report and its outcome, for measurements over every
+	// schedule rather than the failing ones.
+	OnRun func(trace *exec.Trace, rep oracle.Report, o Outcome)
 	// Exec is passed to every run.
 	Exec exec.Options
 }
@@ -179,6 +183,9 @@ func Explore(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *worklo
 		bound(sched.Preemptions()).Schedules++
 		if opts.OnSchedule != nil {
 			opts.OnSchedule(trace.Schedule, o)
+		}
+		if opts.OnRun != nil {
+			opts.OnRun(trace, rep, o)
 		}
 		switch o {
 		case Pass:
