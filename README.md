@@ -184,6 +184,71 @@ shows that known cases still work, not how many real migrations Interlock would
 catch. Only 5 of the 17 safe workloads make the app wait for the migration at
 all, so the other 12 could not raise a false stall alarm.
 
+## Evaluation
+
+`make eval` runs everything fixed in `eval.yaml` and writes
+`results/eval.json` and `results/eval.md`, which has every table. The run in
+`results/` is from commit `f38998d` on PostgreSQL 16.16 and took 41 minutes.
+Every search used k <= 2 and a budget of 1000 schedules.
+
+| Measure | Result |
+| --- | --- |
+| Stall workloads found, with the labelled finding and mechanism | 23 of 23 |
+| False alarms on safe controls | 0 of 17 |
+| Safe controls where a false alarm was possible at all (an app statement waited for the migration) | 5 of 17 |
+| Same snapshots, cruder oracle "any app statement waits": false alarms | 6 of 17 |
+| Same snapshots, cruder oracle "an app statement waits for the migration": false alarms | 5 of 17 |
+| Findings confirmed by taking the migration out | 38 of 38 |
+| Measured hold agreeing with the workload | 63 of 63 statements |
+| Prefix replays, all matching | 7145 (41153 steps compared) |
+| Median reset, `FILE_COPY` / `WAL_LOG` | 13.1 ms / 16.1 ms |
+
+**Bounded search against random scheduling**, on the 10 noisy variants.
+Random scheduling ran 300 seeded schedules on each. Bounded search stopped at
+its first hit and ran under 20 seeded session orders, since which schedule it
+tries first depends on that order. A hit is a schedule that shows the labelled
+finding.
+
+| Variant | Random: hits of 300 (95% interval) | Bounded: schedules to the first hit, median (range) over 20 orders |
+| --- | --- | --- |
+| 01 add column | 1 (0.001 to 0.019) | 90.5 (26 to 155) |
+| 02 volatile default | 83 (0.229 to 0.330) | 17.0 (8 to 19) |
+| 03 create index | 59 (0.156 to 0.245) | 15.0 (10 to 33) |
+| 04 drop index | 13 (0.025 to 0.073) | 64.5 (26 to 103) |
+| 05 change column type | 34 (0.082 to 0.154) | 17.0 (13 to 47) |
+| 06 set not null | 56 (0.147 to 0.235) | 4.0 (3 to 4) |
+| 07 add check | 85 (0.235 to 0.337) | 7.0 (3 to 7) |
+| 08 add foreign key | 0 (0.000 to 0.013) | 27.0 (12 to 47) |
+| 09 hold one table, wait on another | 47 (0.120 to 0.202) | 43.0 (17 to 68) |
+| 10 two DDLs in one transaction | 168 (0.503 to 0.615) | 12.0 (3 to 12) |
+
+Bounded search found every variant under every order, always at k = 1.
+Random scheduling found 9 of the 10, and on 7 of them (02, 03, 04, 05, 07,
+09, 10) its expected schedules to a hit (1/p) were fewer than bounded search's
+median, as Thomson, Donaldson and Betts (SCTBench, 2016) found for random
+scheduling on other programs. What bounded search adds is the guarantee: a search
+that completes with no failure means no schedule within k preemptions stalls.
+On variant 08 random scheduling found nothing in 300 schedules.
+
+**squawk 2.75.0 on the same migrations.** It gave a lock warning on 23 of 23
+stall workloads and on 7 of 17 safe controls. Three extra workloads in
+`eval/traffic`, where the answer depends on the traffic, show the
+difference: a `CREATE INDEX` on a table with only readers (squawk warns,
+nothing waits), two instant `ADD COLUMN`s with `lock_timeout` in one
+transaction (squawk gives no lock warning, a write waits for the held lock),
+and a foreign key whose stall lands on the parent table. Interlock gave the
+labelled answer on all three.
+
+**Blind test.** Fourteen workloads written by a separate author from a brief
+and the PostgreSQL documentation, checked by a second person in plain `psql`,
+and committed before Interlock ran on them (`blind/`). The single run gave no
+score: Interlock's loader refused case 12, whose session ends inside an open
+transaction, which the brief had wrongly said was allowed, and `corpus` stops
+at the first file it refuses. Run afterwards one file at a time on the same
+commit, reported apart from that score: the 13 other cases all gave the
+labelled answer, 7 of 7 stalls and 6 of 6 safe, with a false alarm possible
+in each of the 6. Details in `blind/RESULT.md`.
+
 ## Limits
 
 - Only PostgreSQL 16 is supported.
@@ -205,6 +270,7 @@ make lint       # golangci-lint, the same version as CI
 make fuzz       # fuzz the YAML loader, the SQL scanner and the classifier
 make plant      # plant deliberate bugs one by one; a test must catch each
 make noise      # write the noisy workloads again from their seeds
+make eval SQUAWK=path/to/squawk   # the whole evaluation, about 40 minutes
 ```
 
 Tests connect to the database from `make up`; set `INTERLOCK_DSN` to use
@@ -226,4 +292,7 @@ to the explanation text, update the expected output with
 | `internal/explain` | writes the explanation |
 | `internal/repro` | reads and writes reproduction files |
 | `internal/corpus`, `scripts/gennoise` | scores the corpus and generates its noise |
+| `internal/eval`, `eval.yaml`, `eval/traffic` | the evaluation, its fixed settings and the traffic-dependent workloads |
+| `results/` | the last evaluation run |
+| `blind/` | the blind test set, its answers and its result |
 | `scripts/plantbugs` | the deliberate bugs |
