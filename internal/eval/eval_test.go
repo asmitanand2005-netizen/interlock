@@ -3,6 +3,7 @@ package eval
 import (
 	"context"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,5 +75,15 @@ func TestRunSmall(t *testing.T) {
 	}
 	if rep.Postgres == "" || rep.Squawk != nil {
 		t.Errorf("postgres %q, squawk %+v", rep.Postgres, rep.Squawk)
+	}
+}
+
+// A baseline group that names no workload is refused before anything runs,
+// not reported as an empty comparison.
+func TestRunRefusesAnUnknownBaselineGroup(t *testing.T) {
+	cfg := &Config{Version: 1, Corpus: "testdata/corpus", K: 2, Budget: 10, Baseline: []string{"noisy"}, Resets: 1}
+	cfg.Random.Schedules, cfg.Orders.Count = 1, 1
+	if _, err := Run(context.Background(), pg.DSN(), cfg, "", io.Discard); err == nil || !strings.Contains(err.Error(), `baseline group "noisy"`) {
+		t.Errorf("got %v", err)
 	}
 }

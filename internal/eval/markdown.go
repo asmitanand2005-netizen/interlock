@@ -71,9 +71,13 @@ func Markdown(r *Report) string {
 			if x.Random.Expected > 0 {
 				inv = fmt.Sprintf("%.1f", x.Random.Expected)
 			}
-			p("| %s | %d of %d | %.3f (%.3f to %.3f) | %s | %d | %s | %s | %.1f (%d to %d) | %d | %.0f / %.0f |\n",
+			orders := "none"
+			if x.Bounded.Missed < len(x.Bounded.Orders) {
+				orders = fmt.Sprintf("%.1f (%d to %d)", x.Bounded.Median, x.Bounded.Min, x.Bounded.Max)
+			}
+			p("| %s | %d of %d | %.3f (%.3f to %.3f) | %s | %d | %s | %s | %s | %d | %.0f / %.0f |\n",
 				x.Path, x.Random.Hits, x.Random.Schedules, x.Random.P, x.Random.Lo, x.Random.Hi, inv, x.Random.Distinct,
-				nth(x.Random.FirstHit), nth(x.Bounded.Default), x.Bounded.Median, x.Bounded.Min, x.Bounded.Max, x.Bounded.Missed,
+				nth(x.Random.FirstHit), nth(x.Bounded.Default), orders, x.Bounded.Missed,
 				x.Random.Seconds, x.Bounded.Seconds)
 		}
 	}

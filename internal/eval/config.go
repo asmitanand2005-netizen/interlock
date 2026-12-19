@@ -63,6 +63,8 @@ func LoadConfig(path string) (*Config, error) {
 		return nil, fmt.Errorf("%s: need k >= 0 and budget >= 1", path)
 	case c.Random.Schedules < 1 || c.Orders.Count < 1 || c.Resets < 1:
 		return nil, fmt.Errorf("%s: random.schedules, orders.count and resets must be 1 or more", path)
+	case c.Random.Schedules > c.Budget:
+		return nil, fmt.Errorf("%s: random.schedules (%d) is more than the budget (%d); both schedulers get the same cap", path, c.Random.Schedules, c.Budget)
 	}
 	return &c, nil
 }

@@ -55,7 +55,14 @@ func MigrationSQL(w *workload.Workload) string {
 		if in(n) && !in(n-1) {
 			b.WriteString("BEGIN;\n")
 		}
-		fmt.Fprintf(&b, "%s;\n", strings.TrimRight(strings.TrimSpace(s.SQL), ";"))
+		sql := strings.TrimRight(strings.TrimSpace(s.SQL), ";")
+		// A -- comment on the last line would swallow the semicolon and
+		// merge the next statement into this one.
+		if lines := strings.Split(sql, "\n"); strings.Contains(lines[len(lines)-1], "--") {
+			fmt.Fprintf(&b, "%s\n;\n", sql)
+		} else {
+			fmt.Fprintf(&b, "%s;\n", sql)
+		}
 		if in(n) && !in(n+1) {
 			b.WriteString("COMMIT;\n")
 		}
@@ -112,7 +119,8 @@ func runSquawk(ctx context.Context, bin string, cases []corpus.Case, results []C
 func lint(ctx context.Context, bin, path string) ([]string, error) {
 	out, err := exec.CommandContext(ctx, bin, "--reporter", "json", path).Output()
 	var issues []struct {
-		Rule string `json:"rule_name"`
+		Rule    string `json:"rule_name"`
+		Message string `json:"message"`
 	}
 	if len(strings.TrimSpace(string(out))) == 0 && err == nil {
 		return nil, nil
@@ -122,6 +130,11 @@ func lint(ctx context.Context, bin, path string) ([]string, error) {
 	}
 	var rules []string
 	for _, x := range issues {
+		// squawk could not parse the file, so it judged nothing: that must
+		// not read as "no lock warning".
+		if x.Rule == "syntax-error" {
+			return nil, fmt.Errorf("squawk could not parse %s: %s", path, x.Message)
+		}
 		if !slices.Contains(rules, x.Rule) {
 			rules = append(rules, x.Rule)
 		}

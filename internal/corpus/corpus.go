@@ -90,11 +90,14 @@ func (v Verdict) OK() bool { return v == Found || v == Passed }
 
 // Result is one evaluated case.
 type Result struct {
-	Case    Case
-	Holds   []probe.Hold
-	Search  *explore.Result // nil when the run broke before the search
-	Match   *oracle.Event   // the expected finding, when found
-	Verdict Verdict
+	Case   Case
+	Holds  []probe.Hold
+	Search *explore.Result // nil when the run broke before the search
+	Match  *oracle.Event   // the expected finding, when found
+	// MatchRun is the schedule that showed Match, with Match's step index
+	// in it: where Match was found, and what to reduce.
+	MatchRun *explore.Run
+	Verdict  Verdict
 	// Confirmed holds one outcome for each different finding in the failing
 	// schedules the search ran, the expected one included.
 	Confirmed []confirm.Result
@@ -164,6 +167,11 @@ func (r *Result) run(ctx context.Context, srv *pg.Server, o Options) (err error)
 	if w.Expect == "stall" {
 		if r.Match = expected(w, findings.Found, true); r.Match == nil {
 			r.Match = expected(w, findings.Found, false)
+		}
+		if r.Match != nil {
+			key := r.Match.Key()
+			i := slices.IndexFunc(findings.Found, func(f confirm.Found) bool { return f.Result.Event.Key() == key })
+			r.MatchRun = findings.Found[i].Run
 		}
 	}
 	return err

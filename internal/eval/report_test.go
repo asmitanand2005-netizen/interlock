@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/asmitanand2005-netizen/interlock/internal/corpus"
 	"github.com/asmitanand2005-netizen/interlock/internal/exec"
+	"github.com/asmitanand2005-netizen/interlock/internal/explore"
 	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
 	"github.com/asmitanand2005-netizen/interlock/internal/workload"
 )
@@ -54,11 +56,11 @@ func TestCrude(t *testing.T) {
 // The cruder oracles' alarms count as false alarms only on safe controls.
 func TestTotal(t *testing.T) {
 	cases := []Case{
-		{Path: "corpus/stall/catalog/a.yaml", Expect: "stall", Expected: "queue-stall (queue-behind-read)", OK: true, AnyWait: true, BlockedByMig: true, Findings: 2, Confirmed: 2},
-		{Path: "corpus/stall/catalog/b.yaml", Expect: "stall", Expected: "held-lock", Verdict: "MISSED"},
-		{Path: "corpus/safe/forms/c.yaml", Expect: "safe", Verdict: "passed", OK: true, AppWaited: 3, AnyWait: true, BlockedByMig: true, GaveUp: 4},
-		{Path: "corpus/safe/negatives/d.yaml", Expect: "safe", Verdict: "FALSE ALARM", AppWaited: 1, AnyWait: true, Error: ""},
-		{Path: "corpus/safe/negatives/e.yaml", Expect: "safe", Verdict: "passed", OK: true},
+		{Path: "corpus/stall/catalog/a.yaml", Group: "stall/catalog", Expect: "stall", Expected: "queue-stall (queue-behind-read)", OK: true, AnyWait: true, BlockedByMig: true, Findings: 2, Confirmed: 2},
+		{Path: "corpus/stall/catalog/b.yaml", Group: "stall/catalog", Expect: "stall", Expected: "held-lock", Verdict: "MISSED"},
+		{Path: "corpus/safe/forms/c.yaml", Group: "safe/forms", Expect: "safe", Verdict: "passed", OK: true, AppWaited: 3, AnyWait: true, BlockedByMig: true, GaveUp: 4},
+		{Path: "corpus/safe/negatives/d.yaml", Group: "safe/negatives", Expect: "safe", Verdict: "FALSE ALARM", AppWaited: 1, AnyWait: true, Error: ""},
+		{Path: "corpus/safe/negatives/e.yaml", Group: "safe/negatives", Expect: "safe", Verdict: "passed", OK: true},
 	}
 	got := total(cases)
 	if got.Stalls != 2 || got.StallsFound != 1 || got.Safe != 3 || got.FalseAlarms != 1 || got.SafeCouldAlarm != 2 {
@@ -90,6 +92,7 @@ func TestMarkdownShowsTheNumbers(t *testing.T) {
 	cmp := Compare{Path: "corpus/stall/noisy/x.yaml"}
 	cmp.Random.Hits, cmp.Random.Schedules, cmp.Random.P, cmp.Random.Lo, cmp.Random.Hi, cmp.Random.Expected = 3, 300, 0.01, 0.0034, 0.029, 100
 	cmp.Bounded.Default, cmp.Bounded.Median, cmp.Bounded.Min, cmp.Bounded.Max = 12, 14.5, 3, 40
+	cmp.Bounded.Orders = []int{3, 12, 17, 40}
 	r.Baseline = []Compare{cmp}
 	md := Markdown(r)
 	for _, want := range []string{
@@ -112,10 +115,11 @@ func TestLoadConfig(t *testing.T) {
 	}
 	dir := t.TempDir()
 	for name, text := range map[string]string{
-		"version":  "version: 2\ncorpus: c\nk: 2\nbudget: 1\nrandom: {schedules: 1}\norders: {count: 1}\nresets: 1\n",
-		"unknown":  "version: 1\ncorpus: c\nk: 2\nbudget: 1\nrandom: {schedules: 1}\norders: {count: 1}\nresets: 1\nseeds: 3\n",
-		"budget":   "version: 1\ncorpus: c\nk: 2\nbudget: 0\nrandom: {schedules: 1}\norders: {count: 1}\nresets: 1\n",
-		"schedule": "version: 1\ncorpus: c\nk: 2\nbudget: 1\nrandom: {schedules: 0}\norders: {count: 1}\nresets: 1\n",
+		"version":    "version: 2\ncorpus: c\nk: 2\nbudget: 1\nrandom: {schedules: 1}\norders: {count: 1}\nresets: 1\n",
+		"unknown":    "version: 1\ncorpus: c\nk: 2\nbudget: 1\nrandom: {schedules: 1}\norders: {count: 1}\nresets: 1\nseeds: 3\n",
+		"budget":     "version: 1\ncorpus: c\nk: 2\nbudget: 0\nrandom: {schedules: 1}\norders: {count: 1}\nresets: 1\n",
+		"schedule":   "version: 1\ncorpus: c\nk: 2\nbudget: 1\nrandom: {schedules: 0}\norders: {count: 1}\nresets: 1\n",
+		"overbudget": "version: 1\ncorpus: c\nk: 2\nbudget: 10\nrandom: {schedules: 11}\norders: {count: 1}\nresets: 1\n",
 	} {
 		path := filepath.Join(dir, name+".yaml")
 		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
@@ -148,5 +152,62 @@ func TestHit(t *testing.T) {
 		if got := Hit(w, oracle.Report{Events: c.events}); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// A -- comment at the end of a statement must not hide the semicolon.
+func TestMigrationSQLKeepsStatementsApartAfterAComment(t *testing.T) {
+	w := &workload.Workload{Migration: workload.Migration{Statements: []workload.MigrationStmt{
+		{SQL: "ALTER TABLE a ADD COLUMN x int -- nullable, so instant"},
+		{SQL: "CREATE INDEX a_x ON a (x)"},
+	}}}
+	want := "ALTER TABLE a ADD COLUMN x int -- nullable, so instant\n;\nCREATE INDEX a_x ON a (x);\n"
+	if got := MigrationSQL(w); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestGroupOf(t *testing.T) {
+	abs, err := filepath.Abs("testdata/corpus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ root, path, want string }{
+		{"corpus", "corpus/stall/catalog/a.yaml", "stall/catalog"},
+		{"corpus/", "corpus/safe/forms/c.yaml", "safe/forms"},
+		{"testdata/corpus", "testdata/corpus/stall/add_column.yaml", "stall"},
+		{abs, filepath.Join(abs, "stall", "add_column.yaml"), "stall"},
+		{"testdata/corpus/stall", "testdata/corpus/stall/add_column.yaml", "stall"},
+		{"testdata/corpus/stall/add_column.yaml", "testdata/corpus/stall/add_column.yaml", "stall"},
+	} {
+		if got := groupOf(c.root, c.path); got != c.want {
+			t.Errorf("groupOf(%q, %q) = %q, want %q", c.root, c.path, got, c.want)
+		}
+	}
+	if got := groupOf("single.yaml", "single.yaml"); got == "" || got == "." {
+		t.Errorf("a single file in the current folder: %q", got)
+	}
+}
+
+// k is read from the schedule that showed the expected finding, not from the
+// first failing one, which may hold another finding.
+func TestMatchK(t *testing.T) {
+	first := &explore.Run{Preemptions: 0}
+	match := &explore.Run{Preemptions: 2}
+	if got := matchK(corpus.Result{Search: &explore.Result{First: first}, MatchRun: match}); got != 2 {
+		t.Errorf("k %d, want 2", got)
+	}
+	if got := matchK(corpus.Result{Search: &explore.Result{First: first}}); got != -1 {
+		t.Errorf("k %d with no match, want -1", got)
+	}
+}
+
+// When no order hit, the median cell says so instead of showing 0.
+func TestMarkdownWithNoBoundedHit(t *testing.T) {
+	cmp := Compare{Path: "w.yaml"}
+	cmp.Bounded.Orders, cmp.Bounded.Missed = []int{0, 0}, 2
+	md := Markdown(&Report{Baseline: []Compare{cmp}})
+	if !strings.Contains(md, "| none | none | 2 |") || strings.Contains(md, "0.0 (0 to 0)") {
+		t.Errorf("baseline row:\n%s", md)
 	}
 }

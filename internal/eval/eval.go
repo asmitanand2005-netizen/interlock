@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"sort"
@@ -47,7 +48,7 @@ type Report struct {
 // Case is one corpus workload's evaluation.
 type Case struct {
 	Path     string `json:"path"`
-	Group    string `json:"group"`
+	Group    string `json:"group"`    // the folder under the corpus root, such as stall/catalog
 	Expect   string `json:"expect"`   // stall or safe
 	Expected string `json:"expected"` // the label, as finding (mechanism)
 	Saw      string `json:"saw"`
@@ -175,6 +176,11 @@ func Run(ctx context.Context, dsn string, cfg *Config, squawk string, out io.Wri
 	if err != nil {
 		return nil, err
 	}
+	for _, g := range cfg.Baseline {
+		if !slices.ContainsFunc(cases, func(c corpus.Case) bool { return c.Group == g }) {
+			return nil, fmt.Errorf("baseline group %q matches no workload under %s", g, cfg.Corpus)
+		}
+	}
 	if rep.Postgres, err = serverVersion(ctx, dsn); err != nil {
 		return nil, err
 	}
@@ -189,7 +195,7 @@ func Run(ctx context.Context, dsn string, cfg *Config, squawk string, out io.Wri
 		return nil, err
 	}
 	for i, c := range cases {
-		cr := evaluate(ctx, srv, c, cfg)
+		cr := evaluate(ctx, srv, c, cfg.Corpus, cfg)
 		say(out, "[%d/%d] %s: %s, %d schedules, %.1fs\n", i+1, len(cases), cr.Path, cr.Verdict, cr.Schedules, cr.Seconds)
 		rep.Cases = append(rep.Cases, cr)
 		if err := ctx.Err(); err != nil {
@@ -203,7 +209,7 @@ func Run(ctx context.Context, dsn string, cfg *Config, squawk string, out io.Wri
 			return nil, err
 		}
 		for _, c := range traffic {
-			cr := evaluate(ctx, srv, c, cfg)
+			cr := evaluate(ctx, srv, c, cfg.Traffic, cfg)
 			say(out, "traffic %s: %s, %d schedules\n", cr.Path, cr.Verdict, cr.Schedules)
 			rep.Traffic = append(rep.Traffic, cr)
 		}
@@ -238,9 +244,9 @@ func Run(ctx context.Context, dsn string, cfg *Config, squawk string, out io.Wri
 }
 
 // evaluate runs one corpus case as interlock corpus does, watching every
-// schedule.
-func evaluate(ctx context.Context, srv *pg.Server, c corpus.Case, cfg *Config) Case {
-	cr := Case{Path: c.Path, Group: c.Group, Expect: c.Workload.Expect, Expected: c.Expected(), K: -1}
+// schedule. root is the folder (or file) the case was loaded from.
+func evaluate(ctx context.Context, srv *pg.Server, c corpus.Case, root string, cfg *Config) Case {
+	cr := Case{Path: c.Path, Group: groupOf(root, c.Path), Expect: c.Workload.Expect, Expected: c.Expected(), K: -1}
 	var dfs *explore.DFS
 	r := corpus.EvaluateWith(ctx, srv, c, corpus.Options{
 		K: cfg.K, Budget: cfg.Budget,
@@ -271,9 +277,7 @@ func evaluate(ctx context.Context, srv *pg.Server, c corpus.Case, cfg *Config) C
 			cr.PerK = append(cr.PerK, b.Schedules)
 		}
 	}
-	if r.Match != nil && r.Search != nil {
-		cr.K = matchK(r)
-	}
+	cr.K = matchK(r)
 	cr.Findings = len(r.Confirmed)
 	for _, x := range r.Confirmed {
 		if x.Confirmed {
@@ -297,16 +301,28 @@ func evaluate(ctx context.Context, srv *pg.Server, c corpus.Case, cfg *Config) C
 	return cr
 }
 
-// matchK is the preemption count of the schedule that ended the search with
-// the expected finding: the stopped one, or the first failing one.
+// groupOf names a case's group: its folder relative to root, such as
+// "stall/catalog", or the folder's own name when the case is root itself
+// or sits directly in it.
+func groupOf(root, path string) string {
+	dir := filepath.Dir(path)
+	if rel, err := filepath.Rel(root, dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+		return filepath.ToSlash(rel)
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	return filepath.Base(dir)
+}
+
+// matchK is the preemption count of the schedule that showed the expected
+// finding. Not the schedule that ended the search: an unconfirmed match does
+// not end it, and the first failing schedule may hold another finding.
 func matchK(r corpus.Result) int {
-	if r.Search.Stopped != nil {
-		return r.Search.Stopped.Preemptions
+	if r.MatchRun == nil {
+		return -1
 	}
-	if r.Search.First != nil {
-		return r.Search.First.Preemptions
-	}
-	return -1
+	return r.MatchRun.Preemptions
 }
 
 // crude applies the two cruder oracles to every snapshot of a schedule: an
@@ -345,11 +361,7 @@ func total(cases []Case) Totals {
 		}
 	}
 	for _, c := range cases {
-		group := strings.TrimSuffix(c.Path[:strings.LastIndex(c.Path, "/")], "/")
-		if i := strings.Index(group, "/"); i >= 0 {
-			group = group[i+1:]
-		}
-		add(groups, &gnames, group, c.OK)
+		add(groups, &gnames, c.Group, c.OK)
 		if c.Error != "" {
 			t.Errors++
 		}
