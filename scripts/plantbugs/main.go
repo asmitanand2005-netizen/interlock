@@ -118,7 +118,7 @@ var bugs = []bug{
 	{"the noise session uses the migrated table", "internal/corpus/noise.go",
 		"_, inBase := base.Sessions[name]; inBase &&", "_ = base;", "./internal/corpus", "TestNoisyKeeps"},
 	{"the evaluation stops at any failure", "internal/explore/explore.go",
-		"if stop && !opts.All {", "if !opts.All {", "./internal/explore", "TestStopWhen"},
+		"if stop, err = opts.StopWhen(run); err != nil {", "if _, err = opts.StopWhen(run); err != nil {", "./internal/explore", "TestStopWhen"},
 	// Confirmation, reproduction files and checks.
 	{"the migration is never taken out", "internal/exec/executor.go",
 		"if e.mig != nil {\n\t\tif e.mig.inflight != nil {\n\t\t\t// Not marked", "if false {\n\t\tif e.mig.inflight != nil {\n\t\t\t// Not marked", "./internal/confirm", "TestFindingsAreConfirmed"},
