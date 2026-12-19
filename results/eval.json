@@ -1,0 +1,2760 @@
+{
+  "version": 1,
+  "commit": "f38998d565f5770d1036d898b8a548bcf993322b",
+  "postgres": "16.16 (Debian 16.16-1.pgdg13+1)",
+  "started": "2026-12-19T19:15:03Z",
+  "seconds": 2437.0708169,
+  "config": {
+    "Version": 1,
+    "Corpus": "corpus",
+    "Traffic": "eval/traffic",
+    "K": 2,
+    "Budget": 1000,
+    "Baseline": [
+      "noisy"
+    ],
+    "Random": {
+      "Schedules": 300,
+      "Seed": 20261220
+    },
+    "Orders": {
+      "Count": 20,
+      "Seed": 20261220
+    },
+    "Resets": 50,
+    "Squawk": {
+      "LockRules": [
+        "adding-field-with-default",
+        "adding-foreign-key-constraint",
+        "adding-not-nullable-field",
+        "adding-serial-primary-key-field",
+        "changing-column-type",
+        "constraint-missing-not-valid",
+        "disallowed-unique-constraint",
+        "prefer-repack",
+        "require-concurrent-index-creation",
+        "require-concurrent-index-deletion",
+        "require-concurrent-partition-detach",
+        "require-concurrent-reindex",
+        "require-lock-timeout"
+      ]
+    }
+  },
+  "cases": [
+    {
+      "path": "corpus/safe/forms/01_add_column.yaml",
+      "group": "forms",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 80,
+      "per_k": [
+        6,
+        38,
+        36
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 20,
+      "brief_held_locks": 0,
+      "bounded_stalls": 20,
+      "gave_up_safely": 12,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 77,
+      "checked_steps": 474,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 16.0829485
+    },
+    {
+      "path": "corpus/safe/forms/02_add_column_volatile_default.yaml",
+      "group": "forms",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 27,
+      "per_k": [
+        2,
+        9,
+        16
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 0,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 2,
+      "crude_any_wait": false,
+      "crude_blocked_by_migration": false,
+      "replays": 25,
+      "checked_steps": 109,
+      "holds": 4,
+      "holds_agree": 4,
+      "seconds": 5.2748397
+    },
+    {
+      "path": "corpus/safe/forms/03_create_index.yaml",
+      "group": "forms",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 4,
+      "per_k": [
+        2,
+        2,
+        0
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 0,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": false,
+      "crude_blocked_by_migration": false,
+      "replays": 2,
+      "checked_steps": 3,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 0.7896987
+    },
+    {
+      "path": "corpus/safe/forms/04_drop_index.yaml",
+      "group": "forms",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 20,
+      "per_k": [
+        6,
+        12,
+        2
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 0,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": false,
+      "crude_blocked_by_migration": false,
+      "replays": 17,
+      "checked_steps": 37,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 3.8629239
+    },
+    {
+      "path": "corpus/safe/forms/05_change_column_type.yaml",
+      "group": "forms",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 51,
+      "per_k": [
+        2,
+        11,
+        38
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 0,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 6,
+      "crude_any_wait": false,
+      "crude_blocked_by_migration": false,
+      "replays": 49,
+      "checked_steps": 321,
+      "holds": 6,
+      "holds_agree": 6,
+      "seconds": 10.6499535
+    },
+    {
+      "path": "corpus/safe/forms/06_set_not_null.yaml",
+      "group": "forms",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 51,
+      "per_k": [
+        2,
+        11,
+        38
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 0,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 6,
+      "crude_any_wait": false,
+      "crude_blocked_by_migration": false,
+      "replays": 49,
+      "checked_steps": 329,
+      "holds": 4,
+      "holds_agree": 4,
+      "seconds": 10.1581454
+    },
+    {
+      "path": "corpus/safe/forms/07_add_check.yaml",
+      "group": "forms",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 23,
+      "per_k": [
+        2,
+        9,
+        12
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 0,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 1,
+      "crude_any_wait": false,
+      "crude_blocked_by_migration": false,
+      "replays": 21,
+      "checked_steps": 81,
+      "holds": 2,
+      "holds_agree": 2,
+      "seconds": 4.4907293
+    },
+    {
+      "path": "corpus/safe/forms/08_add_foreign_key.yaml",
+      "group": "forms",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 170,
+      "per_k": [
+        6,
+        60,
+        104
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 20,
+      "brief_held_locks": 0,
+      "bounded_stalls": 20,
+      "gave_up_safely": 12,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 167,
+      "checked_steps": 898,
+      "holds": 2,
+      "holds_agree": 2,
+      "seconds": 34.6758162
+    },
+    {
+      "path": "corpus/safe/forms/09_hold_one_wait_on_another.yaml",
+      "group": "forms",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 144,
+      "per_k": [
+        6,
+        44,
+        94
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 0,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 22,
+      "crude_any_wait": false,
+      "crude_blocked_by_migration": false,
+      "replays": 141,
+      "checked_steps": 912,
+      "holds": 2,
+      "holds_agree": 2,
+      "seconds": 29.4667608
+    },
+    {
+      "path": "corpus/safe/forms/10_two_ddls_one_transaction.yaml",
+      "group": "forms",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 19,
+      "per_k": [
+        2,
+        7,
+        10
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 0,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 2,
+      "crude_any_wait": false,
+      "crude_blocked_by_migration": false,
+      "replays": 17,
+      "checked_steps": 81,
+      "holds": 2,
+      "holds_agree": 2,
+      "seconds": 3.6824476
+    },
+    {
+      "path": "corpus/safe/negatives/01_app_waits_on_app.yaml",
+      "group": "negatives",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 259,
+      "per_k": [
+        6,
+        44,
+        209
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 0,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": false,
+      "replays": 256,
+      "checked_steps": 1297,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 54.2221247
+    },
+    {
+      "path": "corpus/safe/negatives/02_concurrent_index_waits.yaml",
+      "group": "negatives",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 20,
+      "per_k": [
+        6,
+        12,
+        2
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 0,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": false,
+      "crude_blocked_by_migration": false,
+      "replays": 17,
+      "checked_steps": 37,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 3.8887225
+    },
+    {
+      "path": "corpus/safe/negatives/03_queued_with_no_victim.yaml",
+      "group": "negatives",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 4,
+      "per_k": [
+        2,
+        2,
+        0
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 0,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": false,
+      "crude_blocked_by_migration": false,
+      "replays": 2,
+      "checked_steps": 3,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 0.7763799
+    },
+    {
+      "path": "corpus/safe/negatives/04_for_update_and_create_index.yaml",
+      "group": "negatives",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 192,
+      "per_k": [
+        6,
+        36,
+        150
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 0,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": false,
+      "crude_blocked_by_migration": false,
+      "replays": 189,
+      "checked_steps": 849,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 39.3886893
+    },
+    {
+      "path": "corpus/safe/negatives/05_blocked_by_app_and_migration.yaml",
+      "group": "negatives",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 20,
+      "per_k": [
+        6,
+        12,
+        2
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 17,
+      "checked_steps": 37,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 3.9184871
+    },
+    {
+      "path": "corpus/safe/negatives/06_row_lock_wait.yaml",
+      "group": "negatives",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 20,
+      "per_k": [
+        6,
+        12,
+        2
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 17,
+      "checked_steps": 37,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 3.8430588
+    },
+    {
+      "path": "corpus/safe/negatives/07_bounded_queue.yaml",
+      "group": "negatives",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 286,
+      "per_k": [
+        24,
+        144,
+        118
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 78,
+      "brief_held_locks": 0,
+      "bounded_stalls": 78,
+      "gave_up_safely": 70,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 282,
+      "checked_steps": 1342,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 59.7806729
+    },
+    {
+      "path": "corpus/stall/catalog/01_add_column.yaml",
+      "group": "catalog",
+      "expect": "stall",
+      "expected": "queue-stall (queue-behind-read)",
+      "saw": "queue-stall (queue-behind-read)",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 10,
+      "per_k": [
+        6,
+        4
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 7,
+      "checked_steps": 15,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 2.1206
+    },
+    {
+      "path": "corpus/stall/catalog/02_add_column_volatile_default.yaml",
+      "group": "catalog",
+      "expect": "stall",
+      "expected": "held-lock",
+      "saw": "held-lock",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 3,
+      "per_k": [
+        2,
+        1
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 1,
+      "checked_steps": 2,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 0.7911685
+    },
+    {
+      "path": "corpus/stall/catalog/03_create_index.yaml",
+      "group": "catalog",
+      "expect": "stall",
+      "expected": "held-lock",
+      "saw": "held-lock",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 3,
+      "per_k": [
+        2,
+        1
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 1,
+      "checked_steps": 2,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 0.7616098
+    },
+    {
+      "path": "corpus/stall/catalog/04_drop_index.yaml",
+      "group": "catalog",
+      "expect": "stall",
+      "expected": "queue-stall (queue-behind-read)",
+      "saw": "queue-stall (queue-behind-read)",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 10,
+      "per_k": [
+        6,
+        4
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 7,
+      "checked_steps": 15,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 2.0797202
+    },
+    {
+      "path": "corpus/stall/catalog/05_change_column_type.yaml",
+      "group": "catalog",
+      "expect": "stall",
+      "expected": "held-lock",
+      "saw": "held-lock",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 3,
+      "per_k": [
+        2,
+        1
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 1,
+      "checked_steps": 2,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 0.7779505
+    },
+    {
+      "path": "corpus/stall/catalog/06_set_not_null.yaml",
+      "group": "catalog",
+      "expect": "stall",
+      "expected": "held-lock",
+      "saw": "held-lock",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 3,
+      "per_k": [
+        2,
+        1
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 1,
+      "checked_steps": 2,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 0.7701662
+    },
+    {
+      "path": "corpus/stall/catalog/07_add_check.yaml",
+      "group": "catalog",
+      "expect": "stall",
+      "expected": "held-lock",
+      "saw": "held-lock",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 3,
+      "per_k": [
+        2,
+        1
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 1,
+      "checked_steps": 2,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 0.7638607
+    },
+    {
+      "path": "corpus/stall/catalog/08_add_foreign_key.yaml",
+      "group": "catalog",
+      "expect": "stall",
+      "expected": "queue-stall (queue-behind-write)",
+      "saw": "queue-stall (queue-behind-write)",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 22,
+      "per_k": [
+        6,
+        16
+      ],
+      "complete": false,
+      "findings": 3,
+      "confirmed": 3,
+      "app_waited": 8,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 19,
+      "checked_steps": 60,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 4.8672288
+    },
+    {
+      "path": "corpus/stall/catalog/09_hold_one_wait_on_another.yaml",
+      "group": "catalog",
+      "expect": "stall",
+      "expected": "held-lock (held-while-waiting)",
+      "saw": "held-lock (held-while-waiting)",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 27,
+      "per_k": [
+        6,
+        21
+      ],
+      "complete": false,
+      "findings": 3,
+      "confirmed": 3,
+      "app_waited": 12,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 24,
+      "checked_steps": 88,
+      "holds": 2,
+      "holds_agree": 2,
+      "seconds": 5.8467214
+    },
+    {
+      "path": "corpus/stall/catalog/10_two_ddls_one_transaction.yaml",
+      "group": "catalog",
+      "expect": "stall",
+      "expected": "held-lock (held-across-group)",
+      "saw": "held-lock (held-across-group)",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 3,
+      "per_k": [
+        2,
+        1
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 1,
+      "checked_steps": 3,
+      "holds": 2,
+      "holds_agree": 2,
+      "seconds": 0.7807666
+    },
+    {
+      "path": "corpus/stall/incident/01_gocardless_foreign_keys.yaml",
+      "group": "incident",
+      "expect": "stall",
+      "expected": "queue-stall (queue-behind-read)",
+      "saw": "queue-stall (queue-behind-read)",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 29,
+      "per_k": [
+        6,
+        23
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 26,
+      "checked_steps": 86,
+      "holds": 2,
+      "holds_agree": 2,
+      "seconds": 5.979343
+    },
+    {
+      "path": "corpus/stall/incident/02_safedep_add_column.yaml",
+      "group": "incident",
+      "expect": "stall",
+      "expected": "queue-stall (queue-behind-read)",
+      "saw": "queue-stall (queue-behind-read)",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 63,
+      "per_k": [
+        6,
+        57
+      ],
+      "complete": false,
+      "findings": 7,
+      "confirmed": 7,
+      "app_waited": 17,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 60,
+      "checked_steps": 341,
+      "holds": 4,
+      "holds_agree": 4,
+      "seconds": 14.5535269
+    },
+    {
+      "path": "corpus/stall/incident/03_autumn_collation_rollback.yaml",
+      "group": "incident",
+      "expect": "stall",
+      "expected": "deadlock",
+      "saw": "deadlock",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 6,
+      "per_k": [
+        2,
+        4
+      ],
+      "complete": false,
+      "findings": 2,
+      "confirmed": 2,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 4,
+      "checked_steps": 8,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 1.7661803
+    },
+    {
+      "path": "corpus/stall/noisy/01_add_column.yaml",
+      "group": "noisy",
+      "expect": "stall",
+      "expected": "queue-stall (queue-behind-read)",
+      "saw": "queue-stall (queue-behind-read)",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 90,
+      "per_k": [
+        24,
+        66
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 86,
+      "checked_steps": 559,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 21.3322148
+    },
+    {
+      "path": "corpus/stall/noisy/02_add_column_volatile_default.yaml",
+      "group": "noisy",
+      "expect": "stall",
+      "expected": "held-lock",
+      "saw": "held-lock",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 16,
+      "per_k": [
+        6,
+        10
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 13,
+      "checked_steps": 68,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 3.8700517
+    },
+    {
+      "path": "corpus/stall/noisy/03_create_index.yaml",
+      "group": "noisy",
+      "expect": "stall",
+      "expected": "held-lock",
+      "saw": "held-lock",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 14,
+      "per_k": [
+        6,
+        8
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 11,
+      "checked_steps": 51,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 3.2481839
+    },
+    {
+      "path": "corpus/stall/noisy/04_drop_index.yaml",
+      "group": "noisy",
+      "expect": "stall",
+      "expected": "queue-stall (queue-behind-read)",
+      "saw": "queue-stall (queue-behind-read)",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 64,
+      "per_k": [
+        24,
+        40
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 60,
+      "checked_steps": 280,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 14.3542776
+    },
+    {
+      "path": "corpus/stall/noisy/05_change_column_type.yaml",
+      "group": "noisy",
+      "expect": "stall",
+      "expected": "held-lock",
+      "saw": "held-lock",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 16,
+      "per_k": [
+        6,
+        10
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 13,
+      "checked_steps": 70,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 3.8487594
+    },
+    {
+      "path": "corpus/stall/noisy/06_set_not_null.yaml",
+      "group": "noisy",
+      "expect": "stall",
+      "expected": "held-lock",
+      "saw": "held-lock",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 3,
+      "per_k": [
+        2,
+        1
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 1,
+      "checked_steps": 2,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 0.8455027
+    },
+    {
+      "path": "corpus/stall/noisy/07_add_check.yaml",
+      "group": "noisy",
+      "expect": "stall",
+      "expected": "held-lock",
+      "saw": "held-lock",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 3,
+      "per_k": [
+        2,
+        1
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 1,
+      "checked_steps": 2,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 0.8415468
+    },
+    {
+      "path": "corpus/stall/noisy/08_add_foreign_key.yaml",
+      "group": "noisy",
+      "expect": "stall",
+      "expected": "queue-stall (queue-behind-write)",
+      "saw": "queue-stall (queue-behind-write)",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 34,
+      "per_k": [
+        6,
+        28
+      ],
+      "complete": false,
+      "findings": 3,
+      "confirmed": 3,
+      "app_waited": 11,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 31,
+      "checked_steps": 201,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 8.3510362
+    },
+    {
+      "path": "corpus/stall/noisy/09_hold_one_wait_on_another.yaml",
+      "group": "noisy",
+      "expect": "stall",
+      "expected": "held-lock (held-while-waiting)",
+      "saw": "held-lock (held-while-waiting)",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 43,
+      "per_k": [
+        6,
+        37
+      ],
+      "complete": false,
+      "findings": 3,
+      "confirmed": 3,
+      "app_waited": 16,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 40,
+      "checked_steps": 240,
+      "holds": 2,
+      "holds_agree": 2,
+      "seconds": 10.4483373
+    },
+    {
+      "path": "corpus/stall/noisy/10_two_ddls_one_transaction.yaml",
+      "group": "noisy",
+      "expect": "stall",
+      "expected": "held-lock (held-across-group)",
+      "saw": "held-lock (held-across-group)",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 3,
+      "per_k": [
+        2,
+        1
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 1,
+      "checked_steps": 3,
+      "holds": 2,
+      "holds_agree": 2,
+      "seconds": 0.8631036
+    }
+  ],
+  "traffic": [
+    {
+      "path": "eval/traffic/01_create_index_with_readers_only.yaml",
+      "group": "traffic",
+      "expect": "safe",
+      "expected": "nothing",
+      "saw": "nothing",
+      "verdict": "passed",
+      "ok": true,
+      "k": -1,
+      "schedules": 82,
+      "per_k": [
+        6,
+        24,
+        52
+      ],
+      "complete": true,
+      "findings": 0,
+      "confirmed": 0,
+      "app_waited": 0,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": false,
+      "crude_blocked_by_migration": false,
+      "replays": 79,
+      "checked_steps": 271,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 16.0173112
+    },
+    {
+      "path": "eval/traffic/02_grouped_columns_with_lock_timeout.yaml",
+      "group": "traffic",
+      "expect": "stall",
+      "expected": "held-lock (held-across-group)",
+      "saw": "held-lock (held-across-group)",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 3,
+      "per_k": [
+        2,
+        1
+      ],
+      "complete": false,
+      "findings": 1,
+      "confirmed": 1,
+      "app_waited": 1,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 1,
+      "checked_steps": 3,
+      "holds": 2,
+      "holds_agree": 2,
+      "seconds": 0.6522522
+    },
+    {
+      "path": "eval/traffic/03_foreign_key_victim_on_parent.yaml",
+      "group": "traffic",
+      "expect": "stall",
+      "expected": "queue-stall (queue-behind-write)",
+      "saw": "queue-stall (queue-behind-write)",
+      "verdict": "found",
+      "ok": true,
+      "k": 1,
+      "schedules": 22,
+      "per_k": [
+        6,
+        16
+      ],
+      "complete": false,
+      "findings": 3,
+      "confirmed": 3,
+      "app_waited": 8,
+      "brief_held_locks": 0,
+      "bounded_stalls": 0,
+      "gave_up_safely": 0,
+      "crude_any_wait": true,
+      "crude_blocked_by_migration": true,
+      "replays": 19,
+      "checked_steps": 60,
+      "holds": 1,
+      "holds_agree": 1,
+      "seconds": 4.9171859
+    }
+  ],
+  "totals": {
+    "groups": [
+      {
+        "name": "safe/forms",
+        "n": 10,
+        "total": 10
+      },
+      {
+        "name": "safe/negatives",
+        "n": 7,
+        "total": 7
+      },
+      {
+        "name": "stall/catalog",
+        "n": 10,
+        "total": 10
+      },
+      {
+        "name": "stall/incident",
+        "n": 3,
+        "total": 3
+      },
+      {
+        "name": "stall/noisy",
+        "n": 10,
+        "total": 10
+      }
+    ],
+    "mechanisms": [
+      {
+        "name": "queue-behind-read",
+        "n": 6,
+        "total": 6
+      },
+      {
+        "name": "held-lock",
+        "n": 10,
+        "total": 10
+      },
+      {
+        "name": "queue-behind-write",
+        "n": 2,
+        "total": 2
+      },
+      {
+        "name": "held-while-waiting",
+        "n": 2,
+        "total": 2
+      },
+      {
+        "name": "held-across-group",
+        "n": 2,
+        "total": 2
+      },
+      {
+        "name": "deadlock",
+        "n": 1,
+        "total": 1
+      }
+    ],
+    "stalls_found": 23,
+    "stalls": 23,
+    "false_alarms": 0,
+    "safe": 17,
+    "safe_could_alarm": 5,
+    "safe_failed_without_finding": 0,
+    "confirmed": 38,
+    "findings": 38,
+    "holds_agree": 63,
+    "holds": 63,
+    "replays": 7145,
+    "checked_steps": 41153,
+    "gave_up_safely": 133,
+    "brief_held_locks": 0,
+    "crude_any_wait_false_alarms": 6,
+    "crude_blocked_by_migration_false_alarms": 5,
+    "crude_any_wait_stalls_found": 23,
+    "crude_blocked_by_migration_stalls_found": 23,
+    "errors": 0
+  },
+  "baseline": [
+    {
+      "path": "corpus/stall/noisy/01_add_column.yaml",
+      "random": {
+        "schedules": 300,
+        "hits": 1,
+        "distinct": 294,
+        "p": 0.0033333333333333335,
+        "lo": 0.0005886577218511563,
+        "hi": 0.018636693694531234,
+        "expected_schedules": 300,
+        "first_hit": 190,
+        "seconds": 70.0718238
+      },
+      "bounded": {
+        "default_order": 90,
+        "orders": [
+          124,
+          33,
+          26,
+          155,
+          123,
+          33,
+          26,
+          91,
+          30,
+          153,
+          33,
+          28,
+          93,
+          90,
+          63,
+          33,
+          95,
+          123,
+          127,
+          131
+        ],
+        "sessions": [
+          "migration",
+          "noise",
+          "report",
+          "writer"
+        ],
+        "median": 90.5,
+        "min": 26,
+        "max": 155,
+        "missed": 0,
+        "replays": 1616,
+        "checked_steps": 11051,
+        "k": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "seconds": 396.9161718
+      }
+    },
+    {
+      "path": "corpus/stall/noisy/02_add_column_volatile_default.yaml",
+      "random": {
+        "schedules": 300,
+        "hits": 83,
+        "distinct": 296,
+        "p": 0.27666666666666667,
+        "lo": 0.22911058318108624,
+        "hi": 0.32986994396587765,
+        "expected_schedules": 3.6144578313253013,
+        "first_hit": 7,
+        "seconds": 68.4656574
+      },
+      "bounded": {
+        "default_order": 16,
+        "orders": [
+          18,
+          16,
+          19,
+          8,
+          17,
+          16,
+          17,
+          16,
+          19,
+          16,
+          8,
+          17,
+          19,
+          19,
+          19,
+          18,
+          8,
+          16,
+          17,
+          19
+        ],
+        "sessions": [
+          "migration",
+          "checkout",
+          "noise"
+        ],
+        "median": 17,
+        "min": 8,
+        "max": 19,
+        "missed": 0,
+        "replays": 275,
+        "checked_steps": 1625,
+        "k": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "seconds": 76.373099
+      }
+    },
+    {
+      "path": "corpus/stall/noisy/03_create_index.yaml",
+      "random": {
+        "schedules": 300,
+        "hits": 59,
+        "distinct": 290,
+        "p": 0.19666666666666666,
+        "lo": 0.1556446341979055,
+        "hi": 0.24535876834498568,
+        "expected_schedules": 5.084745762711865,
+        "first_hit": 4,
+        "seconds": 65.2203962
+      },
+      "bounded": {
+        "default_order": 14,
+        "orders": [
+          33,
+          14,
+          29,
+          10,
+          15,
+          14,
+          15,
+          14,
+          29,
+          14,
+          10,
+          15,
+          29,
+          29,
+          29,
+          33,
+          10,
+          14,
+          15,
+          29
+        ],
+        "sessions": [
+          "migration",
+          "checkout",
+          "noise"
+        ],
+        "median": 15,
+        "min": 10,
+        "max": 33,
+        "missed": 0,
+        "replays": 351,
+        "checked_steps": 1720,
+        "k": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "seconds": 89.9452554
+      }
+    },
+    {
+      "path": "corpus/stall/noisy/04_drop_index.yaml",
+      "random": {
+        "schedules": 300,
+        "hits": 13,
+        "distinct": 252,
+        "p": 0.043333333333333335,
+        "lo": 0.025496448084407246,
+        "hi": 0.07271746563401146,
+        "expected_schedules": 23.076923076923077,
+        "first_hit": 48,
+        "seconds": 66.469951
+      },
+      "bounded": {
+        "default_order": 64,
+        "orders": [
+          88,
+          29,
+          26,
+          103,
+          87,
+          29,
+          26,
+          65,
+          28,
+          101,
+          29,
+          28,
+          65,
+          64,
+          51,
+          29,
+          67,
+          87,
+          91,
+          95
+        ],
+        "sessions": [
+          "migration",
+          "noise",
+          "report",
+          "writer"
+        ],
+        "median": 64.5,
+        "min": 26,
+        "max": 103,
+        "missed": 0,
+        "replays": 1168,
+        "checked_steps": 5587,
+        "k": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "seconds": 275.0202057
+      }
+    },
+    {
+      "path": "corpus/stall/noisy/05_change_column_type.yaml",
+      "random": {
+        "schedules": 300,
+        "hits": 34,
+        "distinct": 298,
+        "p": 0.11333333333333333,
+        "lo": 0.082244501875291,
+        "hi": 0.1541993958716912,
+        "expected_schedules": 8.823529411764707,
+        "first_hit": 1,
+        "seconds": 67.9671681
+      },
+      "bounded": {
+        "default_order": 16,
+        "orders": [
+          47,
+          16,
+          44,
+          13,
+          17,
+          16,
+          17,
+          16,
+          44,
+          16,
+          13,
+          17,
+          44,
+          44,
+          44,
+          47,
+          13,
+          16,
+          17,
+          44
+        ],
+        "sessions": [
+          "migration",
+          "checkout",
+          "noise"
+        ],
+        "median": 17,
+        "min": 13,
+        "max": 47,
+        "missed": 0,
+        "replays": 498,
+        "checked_steps": 2937,
+        "k": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "seconds": 127.2751155
+      }
+    },
+    {
+      "path": "corpus/stall/noisy/06_set_not_null.yaml",
+      "random": {
+        "schedules": 300,
+        "hits": 56,
+        "distinct": 73,
+        "p": 0.18666666666666668,
+        "lo": 0.1466374821326313,
+        "hi": 0.23461877983475085,
+        "expected_schedules": 5.357142857142857,
+        "first_hit": 10,
+        "seconds": 62.2062847
+      },
+      "bounded": {
+        "default_order": 3,
+        "orders": [
+          3,
+          4,
+          3,
+          4,
+          3,
+          4,
+          3,
+          4,
+          3,
+          4,
+          4,
+          4,
+          4,
+          3,
+          3,
+          4,
+          4,
+          3,
+          3,
+          4
+        ],
+        "sessions": [
+          "migration",
+          "checkout"
+        ],
+        "median": 4,
+        "min": 3,
+        "max": 4,
+        "missed": 0,
+        "replays": 32,
+        "checked_steps": 185,
+        "k": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "seconds": 15.517464
+      }
+    },
+    {
+      "path": "corpus/stall/noisy/07_add_check.yaml",
+      "random": {
+        "schedules": 300,
+        "hits": 85,
+        "distinct": 60,
+        "p": 0.2833333333333333,
+        "lo": 0.2353308526310286,
+        "hi": 0.33681443489960794,
+        "expected_schedules": 3.5294117647058822,
+        "first_hit": 5,
+        "seconds": 63.6238159
+      },
+      "bounded": {
+        "default_order": 3,
+        "orders": [
+          3,
+          7,
+          3,
+          7,
+          3,
+          7,
+          3,
+          7,
+          3,
+          7,
+          7,
+          7,
+          7,
+          3,
+          3,
+          7,
+          7,
+          3,
+          3,
+          7
+        ],
+        "sessions": [
+          "migration",
+          "checkout"
+        ],
+        "median": 7,
+        "min": 3,
+        "max": 7,
+        "missed": 0,
+        "replays": 65,
+        "checked_steps": 405,
+        "k": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "seconds": 22.3757854
+      }
+    },
+    {
+      "path": "corpus/stall/noisy/08_add_foreign_key.yaml",
+      "random": {
+        "schedules": 300,
+        "hits": 0,
+        "distinct": 231,
+        "p": 0,
+        "lo": 0,
+        "hi": 0.012642971224546034,
+        "expected_schedules": 0,
+        "first_hit": 0,
+        "seconds": 68.2934443
+      },
+      "bounded": {
+        "default_order": 34,
+        "orders": [
+          12,
+          34,
+          14,
+          27,
+          47,
+          34,
+          47,
+          34,
+          14,
+          34,
+          27,
+          47,
+          14,
+          14,
+          14,
+          12,
+          27,
+          34,
+          47,
+          14
+        ],
+        "sessions": [
+          "migration",
+          "checkout",
+          "writer"
+        ],
+        "median": 27,
+        "min": 12,
+        "max": 47,
+        "missed": 0,
+        "replays": 518,
+        "checked_steps": 3529,
+        "k": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "seconds": 132.2171411
+      }
+    },
+    {
+      "path": "corpus/stall/noisy/09_hold_one_wait_on_another.yaml",
+      "random": {
+        "schedules": 300,
+        "hits": 47,
+        "distinct": 297,
+        "p": 0.15666666666666668,
+        "lo": 0.11990681678878562,
+        "hi": 0.2021080234520693,
+        "expected_schedules": 6.382978723404255,
+        "first_hit": 2,
+        "seconds": 67.6875234
+      },
+      "bounded": {
+        "default_order": 43,
+        "orders": [
+          17,
+          43,
+          19,
+          44,
+          68,
+          43,
+          68,
+          43,
+          19,
+          43,
+          44,
+          68,
+          19,
+          19,
+          19,
+          17,
+          44,
+          43,
+          68,
+          19
+        ],
+        "sessions": [
+          "migration",
+          "report",
+          "writer"
+        ],
+        "median": 43,
+        "min": 17,
+        "max": 68,
+        "missed": 0,
+        "replays": 747,
+        "checked_steps": 4607,
+        "k": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "seconds": 183.1455448
+      }
+    },
+    {
+      "path": "corpus/stall/noisy/10_two_ddls_one_transaction.yaml",
+      "random": {
+        "schedules": 300,
+        "hits": 168,
+        "distinct": 97,
+        "p": 0.56,
+        "lo": 0.503422038437878,
+        "hi": 0.6150608050151765,
+        "expected_schedules": 1.7857142857142856,
+        "first_hit": 3,
+        "seconds": 63.9264769
+      },
+      "bounded": {
+        "default_order": 3,
+        "orders": [
+          3,
+          12,
+          3,
+          12,
+          3,
+          12,
+          3,
+          12,
+          3,
+          12,
+          12,
+          12,
+          12,
+          3,
+          3,
+          12,
+          12,
+          3,
+          3,
+          12
+        ],
+        "sessions": [
+          "migration",
+          "checkout"
+        ],
+        "median": 12,
+        "min": 3,
+        "max": 12,
+        "missed": 0,
+        "replays": 120,
+        "checked_steps": 558,
+        "k": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "seconds": 34.5125961
+      }
+    }
+  ],
+  "reset": [
+    {
+      "strategy": "WAL_LOG",
+      "runs": 50,
+      "median_ms": 16.0605
+    },
+    {
+      "strategy": "FILE_COPY",
+      "runs": 50,
+      "median_ms": 13.056
+    }
+  ],
+  "squawk": {
+    "version": "squawk 2.75.0",
+    "rows": [
+      {
+        "path": "corpus/safe/forms/01_add_column.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-statement-timeout"
+        ],
+        "lock_rules": null
+      },
+      {
+        "path": "corpus/safe/forms/02_add_column_volatile_default.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-statement-timeout"
+        ],
+        "lock_rules": null
+      },
+      {
+        "path": "corpus/safe/forms/03_create_index.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/safe/forms/04_drop_index.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/safe/forms/05_change_column_type.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-statement-timeout"
+        ],
+        "lock_rules": null
+      },
+      {
+        "path": "corpus/safe/forms/06_set_not_null.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": [
+          "ban-drop-constraint",
+          "prefer-robust-stmts",
+          "require-statement-timeout"
+        ],
+        "lock_rules": null
+      },
+      {
+        "path": "corpus/safe/forms/07_add_check.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-statement-timeout"
+        ],
+        "lock_rules": null
+      },
+      {
+        "path": "corpus/safe/forms/08_add_foreign_key.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-statement-timeout"
+        ],
+        "lock_rules": null
+      },
+      {
+        "path": "corpus/safe/forms/09_hold_one_wait_on_another.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-statement-timeout"
+        ],
+        "lock_rules": null
+      },
+      {
+        "path": "corpus/safe/forms/10_two_ddls_one_transaction.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-statement-timeout"
+        ],
+        "lock_rules": null
+      },
+      {
+        "path": "corpus/safe/negatives/01_app_waits_on_app.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-concurrent-index-creation",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-concurrent-index-creation",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/safe/negatives/02_concurrent_index_waits.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/safe/negatives/03_queued_with_no_victim.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/safe/negatives/04_for_update_and_create_index.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-concurrent-index-creation",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-concurrent-index-creation",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/safe/negatives/05_blocked_by_app_and_migration.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/safe/negatives/06_row_lock_wait.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": null,
+        "lock_rules": null
+      },
+      {
+        "path": "corpus/safe/negatives/07_bounded_queue.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": [
+          "ban-drop-column",
+          "prefer-robust-stmts",
+          "require-statement-timeout"
+        ],
+        "lock_rules": null
+      },
+      {
+        "path": "corpus/stall/catalog/01_add_column.yaml",
+        "expect": "stall",
+        "interlock": "queue-stall (queue-behind-read)",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/catalog/02_add_column_volatile_default.yaml",
+        "expect": "stall",
+        "interlock": "held-lock",
+        "interlock_ok": true,
+        "rules": [
+          "adding-field-with-default",
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "adding-field-with-default",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/catalog/03_create_index.yaml",
+        "expect": "stall",
+        "interlock": "held-lock",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-concurrent-index-creation",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-concurrent-index-creation",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/catalog/04_drop_index.yaml",
+        "expect": "stall",
+        "interlock": "queue-stall (queue-behind-read)",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-concurrent-index-deletion",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-concurrent-index-deletion",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/catalog/05_change_column_type.yaml",
+        "expect": "stall",
+        "interlock": "held-lock",
+        "interlock_ok": true,
+        "rules": [
+          "changing-column-type",
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "changing-column-type",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/catalog/06_set_not_null.yaml",
+        "expect": "stall",
+        "interlock": "held-lock",
+        "interlock_ok": true,
+        "rules": [
+          "adding-not-nullable-field",
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "adding-not-nullable-field",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/catalog/07_add_check.yaml",
+        "expect": "stall",
+        "interlock": "held-lock",
+        "interlock_ok": true,
+        "rules": [
+          "constraint-missing-not-valid",
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "constraint-missing-not-valid",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/catalog/08_add_foreign_key.yaml",
+        "expect": "stall",
+        "interlock": "queue-stall (queue-behind-write)",
+        "interlock_ok": true,
+        "rules": [
+          "adding-foreign-key-constraint",
+          "constraint-missing-not-valid",
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "adding-foreign-key-constraint",
+          "constraint-missing-not-valid",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/catalog/09_hold_one_wait_on_another.yaml",
+        "expect": "stall",
+        "interlock": "held-lock (held-while-waiting)",
+        "interlock_ok": true,
+        "rules": [
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/catalog/10_two_ddls_one_transaction.yaml",
+        "expect": "stall",
+        "interlock": "held-lock (held-across-group)",
+        "interlock_ok": true,
+        "rules": [
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/incident/01_gocardless_foreign_keys.yaml",
+        "expect": "stall",
+        "interlock": "queue-stall (queue-behind-read)",
+        "interlock_ok": true,
+        "rules": [
+          "adding-foreign-key-constraint",
+          "ban-drop-constraint",
+          "constraint-missing-not-valid",
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "adding-foreign-key-constraint",
+          "constraint-missing-not-valid",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/incident/02_safedep_add_column.yaml",
+        "expect": "stall",
+        "interlock": "queue-stall (queue-behind-read)",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-concurrent-index-creation",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-concurrent-index-creation",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/incident/03_autumn_collation_rollback.yaml",
+        "expect": "stall",
+        "interlock": "deadlock",
+        "interlock_ok": true,
+        "rules": [
+          "changing-column-type",
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "changing-column-type",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/noisy/01_add_column.yaml",
+        "expect": "stall",
+        "interlock": "queue-stall (queue-behind-read)",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/noisy/02_add_column_volatile_default.yaml",
+        "expect": "stall",
+        "interlock": "held-lock",
+        "interlock_ok": true,
+        "rules": [
+          "adding-field-with-default",
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "adding-field-with-default",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/noisy/03_create_index.yaml",
+        "expect": "stall",
+        "interlock": "held-lock",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-concurrent-index-creation",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-concurrent-index-creation",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/noisy/04_drop_index.yaml",
+        "expect": "stall",
+        "interlock": "queue-stall (queue-behind-read)",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-concurrent-index-deletion",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-concurrent-index-deletion",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/noisy/05_change_column_type.yaml",
+        "expect": "stall",
+        "interlock": "held-lock",
+        "interlock_ok": true,
+        "rules": [
+          "changing-column-type",
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "changing-column-type",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/noisy/06_set_not_null.yaml",
+        "expect": "stall",
+        "interlock": "held-lock",
+        "interlock_ok": true,
+        "rules": [
+          "adding-not-nullable-field",
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "adding-not-nullable-field",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/noisy/07_add_check.yaml",
+        "expect": "stall",
+        "interlock": "held-lock",
+        "interlock_ok": true,
+        "rules": [
+          "constraint-missing-not-valid",
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "constraint-missing-not-valid",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/noisy/08_add_foreign_key.yaml",
+        "expect": "stall",
+        "interlock": "queue-stall (queue-behind-write)",
+        "interlock_ok": true,
+        "rules": [
+          "adding-foreign-key-constraint",
+          "constraint-missing-not-valid",
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "adding-foreign-key-constraint",
+          "constraint-missing-not-valid",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/noisy/09_hold_one_wait_on_another.yaml",
+        "expect": "stall",
+        "interlock": "held-lock (held-while-waiting)",
+        "interlock_ok": true,
+        "rules": [
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "corpus/stall/noisy/10_two_ddls_one_transaction.yaml",
+        "expect": "stall",
+        "interlock": "held-lock (held-across-group)",
+        "interlock_ok": true,
+        "rules": [
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-lock-timeout"
+        ]
+      }
+    ],
+    "traffic": [
+      {
+        "path": "eval/traffic/01_create_index_with_readers_only.yaml",
+        "expect": "safe",
+        "interlock": "nothing",
+        "interlock_ok": true,
+        "rules": [
+          "prefer-robust-stmts",
+          "require-concurrent-index-creation",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "require-concurrent-index-creation",
+          "require-lock-timeout"
+        ]
+      },
+      {
+        "path": "eval/traffic/02_grouped_columns_with_lock_timeout.yaml",
+        "expect": "stall",
+        "interlock": "held-lock (held-across-group)",
+        "interlock_ok": true,
+        "rules": [
+          "require-statement-timeout"
+        ],
+        "lock_rules": null
+      },
+      {
+        "path": "eval/traffic/03_foreign_key_victim_on_parent.yaml",
+        "expect": "stall",
+        "interlock": "queue-stall (queue-behind-write)",
+        "interlock_ok": true,
+        "rules": [
+          "adding-foreign-key-constraint",
+          "constraint-missing-not-valid",
+          "prefer-robust-stmts",
+          "require-lock-timeout",
+          "require-statement-timeout"
+        ],
+        "lock_rules": [
+          "adding-foreign-key-constraint",
+          "constraint-missing-not-valid",
+          "require-lock-timeout"
+        ]
+      }
+    ],
+    "stalls_warned": 23,
+    "stalls": 23,
+    "safe_warned": 7,
+    "safe": 17
+  }
+}
