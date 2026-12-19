@@ -29,7 +29,7 @@ func (m model) enabled(pos map[string]int) []string {
 
 // drive runs every schedule d chooses on m and returns them, one string per
 // schedule, with its preemption count.
-func drive(t *testing.T, d *DFS, m model, observe func(run int, id string) string) []string {
+func drive(t *testing.T, d Scheduler, m model, observe func(run int, id string) string) []string {
 	t.Helper()
 	var out []string
 	for run := 0; d.Next(); run++ {
