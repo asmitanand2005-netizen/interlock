@@ -61,7 +61,7 @@ var bugs = []bug{
 	{"preemptions not counted", "internal/explore/dfs.go",
 		"\t\t\treturn 1\n", "\t\t\treturn 0\n", "./internal/explore", "TestDFS"},
 	{"replayed outcomes not compared", "internal/explore/dfs.go",
-		"} else if c.obs != obs {", "} else if false && c.obs != obs {", "./internal/explore", "TestDFS"},
+		"case c.obs != obs:", "case false && c.obs != obs:", "./internal/explore", "TestDFS"},
 	{"replayed enabled sets not compared", "internal/explore/dfs.go",
 		"} else if !slices.Equal(n.enabled, enabled) {", "} else if false {", "./internal/explore", "TestDFS"},
 	{"budget ignored", "internal/explore/explore.go",
