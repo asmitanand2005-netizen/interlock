@@ -173,6 +173,27 @@ var bugs = []bug{
 		"if err != nil && (res == nil || res.Failed == 0) {", "if err != nil {", "./internal/cli", "TestConcludeAfterAnError"},
 	{"replay accepts any finding", "internal/cli/replay.go",
 		"e.Key() != f.Finding.Signature || ", "", "./internal/cli", "TestExitCodes/replay_of"},
+	// Baselines and the evaluation.
+	{"session orders are ignored", "internal/explore/dfs.go",
+		"if d.rank != nil {", "if false {", "./internal/explore", "TestDFSOrdered"},
+	{"replays are not counted", "internal/explore/dfs.go",
+		"if len(p) > 1 {\n\t\t\t\td.Replays++", "if len(p) > 99 {\n\t\t\t\td.Replays++", "./internal/explore", "TestDFSCountsReplays"},
+	{"random scheduling counts no preemptions", "internal/explore/random.go",
+		"r.pre += preemption(r.session, enabled, id)", "_ = preemption(r.session, enabled, id)", "./internal/explore", "TestRandomSchedulesAre"},
+	{"random scheduling ignores its seed", "internal/explore/random.go",
+		"rand.NewPCG(seed, 0)", "rand.NewPCG(1, 0)", "./internal/explore", "TestRandomRepeats"},
+	{"the Wilson interval drops the variance term", "internal/eval/stats.go",
+		"p*(1-p)/nf+z*z/(4*nf*nf)", "z*z/(4*nf*nf)", "./internal/eval", "TestWilson"},
+	{"the crude oracle ignores who blocks", "internal/eval/eval.go",
+		"if slices.Contains(s.BlockedBy, workload.MigrationSession) {", "if true {", "./internal/eval", "TestCrude"},
+	{"crude alarms on stalls count as false alarms", "internal/eval/eval.go",
+		"\t\t\tif c.AnyWait {\n\t\t\t\tt.CrudeAnyWaitFound++", "\t\t\tif c.AnyWait {\n\t\t\t\tt.CrudeAnyWaitAlarms++", "./internal/eval", "TestTotal"},
+	{"random scheduling stops at a failure", "internal/eval/eval.go",
+		"explore.Options{All: true, Budget: cfg.Random.Schedules,", "explore.Options{Budget: cfg.Random.Schedules,", "./internal/eval", "TestRunSmall"},
+	{"a random hit is any finding", "internal/eval/eval.go",
+		"string(e.Kind) == w.ExpectFinding && e.Mechanism() == w.Mechanism", "true", "./internal/eval", "TestHit"},
+	{"a group is not one transaction for squawk", "internal/eval/squawk.go",
+		"b.WriteString(\"BEGIN;\\n\")", "b.WriteString(\"\")", "./internal/eval", "TestMigrationSQL"},
 }
 
 func main() {
