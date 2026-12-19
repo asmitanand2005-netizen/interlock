@@ -17,6 +17,11 @@ orders:
   count: 20
   seed: 20261220
 resets: 50
+# Findings in these groups are reduced with ddmin; each is scored against the
+# case it was generated from, under the same file name in this folder.
+reduce:
+  groups: [noisy]
+  minimum: stall/catalog
 squawk:
   # Rules whose warning is about a lock that blocks reads or writes, from the
   # squawk 2.75.0 rule list. Others (rerunnable statements, statement_timeout,

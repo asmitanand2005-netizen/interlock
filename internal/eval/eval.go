@@ -41,8 +41,11 @@ type Report struct {
 	Traffic  []Case    `json:"traffic,omitempty"` // the traffic-dependent workloads, apart from the corpus
 	Totals   Totals    `json:"totals"`
 	Baseline []Compare `json:"baseline"`
-	Reset    []Reset   `json:"reset"`
-	Squawk   *Squawk   `json:"squawk,omitempty"` // nil when squawk was not given
+	// Reductions are the reduced findings, and Reduced their totals.
+	Reductions []Reduction `json:"reductions,omitempty"`
+	Reduced    Reduced     `json:"reduced"`
+	Reset      []Reset     `json:"reset"`
+	Squawk     *Squawk     `json:"squawk,omitempty"` // nil when squawk was not given
 }
 
 // Case is one corpus workload's evaluation.
@@ -194,8 +197,10 @@ func Run(ctx context.Context, dsn string, cfg *Config, squawk string, out io.Wri
 	if rep.Reset, err = resets(ctx, srv, cases[0].Workload.Setup, cfg.Resets); err != nil {
 		return nil, err
 	}
+	results := map[string]corpus.Result{}
 	for i, c := range cases {
-		cr := evaluate(ctx, srv, c, cfg.Corpus, cfg)
+		cr, r := evaluate(ctx, srv, c, cfg.Corpus, cfg)
+		results[c.Path] = r
 		say(out, "[%d/%d] %s: %s, %d schedules, %.1fs\n", i+1, len(cases), cr.Path, cr.Verdict, cr.Schedules, cr.Seconds)
 		rep.Cases = append(rep.Cases, cr)
 		if err := ctx.Err(); err != nil {
@@ -209,7 +214,7 @@ func Run(ctx context.Context, dsn string, cfg *Config, squawk string, out io.Wri
 			return nil, err
 		}
 		for _, c := range traffic {
-			cr := evaluate(ctx, srv, c, cfg.Traffic, cfg)
+			cr, _ := evaluate(ctx, srv, c, cfg.Traffic, cfg)
 			say(out, "traffic %s: %s, %d schedules\n", cr.Path, cr.Verdict, cr.Schedules)
 			rep.Traffic = append(rep.Traffic, cr)
 		}
@@ -228,6 +233,18 @@ func Run(ctx context.Context, dsn string, cfg *Config, squawk string, out io.Wri
 			return nil, err
 		}
 	}
+	for _, c := range cases {
+		if !slices.Contains(cfg.Reduce.Groups, c.Group) {
+			continue
+		}
+		red := reduction(ctx, srv, c, results[c.Path], cfg)
+		say(out, "reduce %s: %d to %d statements, minimal core %s, found again %s\n", red.Path, red.Before, red.After, yes(red.Core), yes(red.Rediscovered))
+		rep.Reductions = append(rep.Reductions, red)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	rep.Reduced = reduced(rep.Reductions)
 	if squawk != "" {
 		say(out, "squawk\n")
 		if rep.Squawk, err = runSquawk(ctx, squawk, cases, rep.Cases, cfg.Squawk.LockRules); err != nil {
@@ -238,6 +255,7 @@ func Run(ctx context.Context, dsn string, cfg *Config, squawk string, out io.Wri
 			return nil, err
 		}
 		rep.Squawk.Traffic = t.Rows
+		rep.Squawk.NeverRaised = neverRaised(cfg.Squawk.LockRules, rep.Squawk.Rows, t.Rows)
 	}
 	rep.Seconds = time.Since(start).Seconds()
 	return rep, nil
@@ -245,7 +263,7 @@ func Run(ctx context.Context, dsn string, cfg *Config, squawk string, out io.Wri
 
 // evaluate runs one corpus case as interlock corpus does, watching every
 // schedule. root is the folder (or file) the case was loaded from.
-func evaluate(ctx context.Context, srv *pg.Server, c corpus.Case, root string, cfg *Config) Case {
+func evaluate(ctx context.Context, srv *pg.Server, c corpus.Case, root string, cfg *Config) (Case, corpus.Result) {
 	cr := Case{Path: c.Path, Group: groupOf(root, c.Path), Expect: c.Workload.Expect, Expected: c.Expected(), K: -1}
 	var dfs *explore.DFS
 	r := corpus.EvaluateWith(ctx, srv, c, corpus.Options{
@@ -298,7 +316,7 @@ func evaluate(ctx context.Context, srv *pg.Server, c corpus.Case, root string, c
 			cr.Disagreements = append(cr.Disagreements, fmt.Sprintf("statement %d states %s, measured %s (%s)", h.Statement, h.Stated, h.Measured, h.Why))
 		}
 	}
-	return cr
+	return cr, r
 }
 
 // groupOf names a case's group: its folder relative to root, such as
