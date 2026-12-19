@@ -166,6 +166,8 @@ var bugs = []bug{
 		"confirmed || explore.Classify(plan, rest) == explore.Fail", "confirmed", "./internal/cli", "TestOtherFailureEnds"},
 	{"an interrupted test reads as a result", "internal/cli/cli.go",
 		"confirmed == 0 && err == nil", "confirmed == 0", "./internal/cli", "TestConcludeAfterAnError"},
+	{"an untested finding reads as not confirmed", "internal/confirm/confirm.go",
+		"Untested: true, ", "", "./internal/confirm", "TestCollectorKeeps"},
 	{"a finding is lost when the search breaks", "internal/cli/cli.go",
 		"if err != nil && (res == nil || res.Failed == 0) {", "if err != nil {", "./internal/cli", "TestConcludeAfterAnError"},
 	{"replay accepts any finding", "internal/cli/replay.go",

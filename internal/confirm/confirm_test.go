@@ -280,6 +280,12 @@ func TestCollectorKeepsAFindingItCouldNotTest(t *testing.T) {
 	if !errors.Is(err, broken) || len(c.Found) != 2 || c.Found[0].Result.Confirmed || c.Found[0].Result.Event.Kind != oracle.QueueStall {
 		t.Errorf("%v, %+v", err, c.Found)
 	}
+	// Neither was shown not to be caused by the migration.
+	for _, f := range c.Found {
+		if !f.Result.Untested || !strings.HasPrefix(f.Result.String(), "NOT TESTED") {
+			t.Errorf("%+v reads %q", f, f.Result)
+		}
+	}
 }
 
 func TestWentThrough(t *testing.T) {

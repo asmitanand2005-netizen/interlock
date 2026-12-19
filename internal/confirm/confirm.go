@@ -34,12 +34,18 @@ import (
 type Result struct {
 	Event     oracle.Event
 	Confirmed bool
-	Why       string
+	// Untested marks a finding whose experiment never finished, because the
+	// search broke first. It is neither confirmed nor shown not to be.
+	Untested bool
+	Why      string
 }
 
 func (r Result) String() string {
-	if r.Confirmed {
+	switch {
+	case r.Confirmed:
 		return "CONFIRMED: " + r.Why
+	case r.Untested:
+		return "NOT TESTED: " + r.Why
 	}
 	return "NOT CONFIRMED: " + r.Why
 }
@@ -383,7 +389,7 @@ func (c *Collector) Add(run *explore.Run) (confirmed bool, err error) {
 	// All are noted before any is tested, so an error loses none.
 	for _, e := range run.Report.Findings() {
 		if at(e) < 0 {
-			c.Found = append(c.Found, Found{run, Result{Event: e, Why: "the experiment did not finish"}})
+			c.Found = append(c.Found, Found{run, Result{Event: e, Untested: true, Why: "the experiment did not finish"}})
 		}
 	}
 	for _, e := range run.Report.Findings() {

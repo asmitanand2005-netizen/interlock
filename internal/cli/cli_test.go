@@ -326,14 +326,15 @@ func TestConcludeAfterAnError(t *testing.T) {
 	}
 	e := oracle.Event{Kind: oracle.Deadlock, Cycle: []string{"batch", "migration"}}
 	first := &explore.Run{Number: 1, Schedule: []string{"batch.1"}, Report: oracle.Report{Events: []oracle.Event{e}}}
-	found := []confirm.Found{{Run: first, Result: confirm.Result{Event: e, Why: "the experiment did not finish"}}}
+	found := []confirm.Found{{Run: first, Result: confirm.Result{Event: e, Untested: true, Why: "the experiment did not finish"}}}
 	path := filepath.Join(t.TempDir(), "r.yaml")
 	var out bytes.Buffer
 	code, err := conclude(&out, plan, &explore.Result{Runs: 1, Failed: 1, First: first}, found, nil, 2, explore.Options{}, path, context.Canceled)
 	if code != ExitError || !errors.Is(err, context.Canceled) {
 		t.Errorf("exit %d, %v", code, err)
 	}
-	if !strings.Contains(out.String(), "the experiment did not finish") || strings.Contains(out.String(), "No finding was confirmed") {
+	if !strings.Contains(out.String(), "deadlock: NOT TESTED: the experiment did not finish") ||
+		strings.Contains(out.String(), "No finding was confirmed") || strings.Contains(out.String(), "NOT CONFIRMED") {
 		t.Errorf("output:\n%s", out.String())
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
