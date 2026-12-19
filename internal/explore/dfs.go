@@ -61,11 +61,33 @@ type DFS struct {
 	last  *node // the leaf the schedule in progress ended at
 	// Complete lists, for each bound, whether its pass finished.
 	completed []bool
+	rank      map[string]int // session order for ties; nil keeps the executor's
+	// Replays counts the schedules that replayed at least one step of a
+	// prefix an earlier schedule ran, and Checked the replayed steps whose
+	// observation was compared with the first run's. A difference ends the
+	// search with ErrDiverged, so every replay counted here matched. Both
+	// count steps that ran, so a schedule the budget cut off adds nothing.
+	Replays, Checked int
+	replaying        bool // the schedule in progress has replayed a step
 }
 
 // NewDFS returns a DFS that runs passes k = 0 to maxK.
 func NewDFS(maxK int) *DFS {
 	return &DFS{maxK: maxK, root: &node{done: -1}}
+}
+
+// NewDFSOrdered is NewDFS with the sessions tried in the given order where
+// the executor's order (migration first, then sessions by name) would
+// decide. Which schedule comes first depends on that order, so running
+// several orders shows how much the time to a finding owes to it. Sessions
+// not listed keep their place after the listed ones.
+func NewDFSOrdered(maxK int, sessions []string) *DFS {
+	d := NewDFS(maxK)
+	d.rank = map[string]int{}
+	for i, s := range sessions {
+		d.rank[s] = i
+	}
+	return d
 }
 
 // Bound is the pass in progress (maxK+1 once every pass has finished).
@@ -79,7 +101,7 @@ func (d *DFS) Completed(k int) bool { return k < len(d.completed) && d.completed
 func (d *DFS) Next() bool {
 	for d.k <= d.maxK {
 		if p, ok := d.pick(d.root); ok {
-			d.path, d.cur, d.step, d.depth, d.last = p, d.root, "", 0, nil
+			d.path, d.cur, d.step, d.depth, d.last, d.replaying = p, d.root, "", 0, nil, false
 			return true
 		}
 		d.completed = append(d.completed, true)
@@ -117,10 +139,20 @@ func (d *DFS) pick(n *node) ([]string, bool) {
 
 // order lists n's enabled steps with the one that continues the last
 // session first; the rest keep the executor's order (migration first, then
-// sessions by name). migration.timeout never continues a session: it is
-// time passing while the migration waits, not the migration running.
+// sessions by name), or the DFS's own session order. migration.timeout
+// never continues a session: it is time passing while the migration waits,
+// not the migration running.
 func (d *DFS) order(n *node) []string {
 	out := slices.Clone(n.enabled)
+	if d.rank != nil {
+		rank := func(id string) int {
+			if r, ok := d.rank[sessionOf(id)]; ok {
+				return r
+			}
+			return len(d.rank)
+		}
+		slices.SortStableFunc(out, func(a, b string) int { return rank(a) - rank(b) })
+	}
 	for i, id := range out {
 		if id != workload.TimeoutStep && sessionOf(id) == n.session {
 			copy(out[1:i+1], out[:i])
@@ -136,12 +168,16 @@ func (d *DFS) order(n *node) []string {
 // enabled step, migration.timeout, is time passing, so switching away from
 // it is free, as CHESS treats a blocked thread. Choosing migration.timeout
 // while the last session could go on is a switch like any other.
-func (d *DFS) cost(n *node, id string) int {
-	if n.session == "" || (id != workload.TimeoutStep && sessionOf(id) == n.session) {
+func (d *DFS) cost(n *node, id string) int { return preemption(n.session, n.enabled, id) }
+
+// preemption is 1 when choosing id from enabled switches away from session,
+// the session of the previous step, while it could still run; else 0.
+func preemption(session string, enabled []string, id string) int {
+	if session == "" || (id != workload.TimeoutStep && sessionOf(id) == session) {
 		return 0
 	}
-	for _, e := range n.enabled {
-		if e != workload.TimeoutStep && sessionOf(e) == n.session {
+	for _, e := range enabled {
+		if e != workload.TimeoutStep && sessionOf(e) == session {
 			return 1
 		}
 	}
@@ -155,14 +191,21 @@ func (d *DFS) Choose(last *exec.StepResult, enabled []string) (string, error) {
 	if d.step != "" {
 		obs := Observe(last)
 		c := d.cur.children[d.step]
-		if c == nil {
+		switch {
+		case c == nil:
 			if d.cur.children == nil {
 				d.cur.children = map[string]*node{}
 			}
 			c = &node{obs: obs, pre: d.cur.pre + d.cost(d.cur, d.step), session: sessionOf(d.step), done: -1}
 			d.cur.children[d.step] = c
-		} else if c.obs != obs {
+		case c.obs != obs:
 			return "", fmt.Errorf("%w after step %d (%s): first run saw %q, this one %q", ErrDiverged, d.depth, d.step, c.obs, obs)
+		default:
+			d.Checked++
+			if !d.replaying {
+				d.replaying = true
+				d.Replays++
+			}
 		}
 		d.cur = c
 	}

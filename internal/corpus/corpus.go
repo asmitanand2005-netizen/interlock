@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/asmitanand2005-netizen/interlock/internal/confirm"
+	"github.com/asmitanand2005-netizen/interlock/internal/exec"
 	"github.com/asmitanand2005-netizen/interlock/internal/explore"
 	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
 	"github.com/asmitanand2005-netizen/interlock/internal/pg"
@@ -89,11 +90,14 @@ func (v Verdict) OK() bool { return v == Found || v == Passed }
 
 // Result is one evaluated case.
 type Result struct {
-	Case    Case
-	Holds   []probe.Hold
-	Search  *explore.Result // nil when the run broke before the search
-	Match   *oracle.Event   // the expected finding, when found
-	Verdict Verdict
+	Case   Case
+	Holds  []probe.Hold
+	Search *explore.Result // nil when the run broke before the search
+	Match  *oracle.Event   // the expected finding, when found
+	// MatchRun is the schedule that showed Match, with Match's step index
+	// in it: where Match was found, and what to reduce.
+	MatchRun *explore.Run
+	Verdict  Verdict
 	// Confirmed holds one outcome for each different finding in the failing
 	// schedules the search ran, the expected one included.
 	Confirmed []confirm.Result
@@ -104,15 +108,29 @@ type Result struct {
 // Evaluate probes and explores one case. A broken run is a Result with
 // Verdict Error, so the cases after it still run.
 func Evaluate(ctx context.Context, srv *pg.Server, c Case, maxK, budget int) Result {
+	return EvaluateWith(ctx, srv, c, Options{K: maxK, Budget: budget})
+}
+
+// Options set how EvaluateWith searches.
+type Options struct {
+	K, Budget int
+	// DFS, if set, is called with the search's DFS before it starts.
+	DFS func(*explore.DFS)
+	// OnRun, if set, sees every schedule the search runs.
+	OnRun func(plan *workload.Plan, trace *exec.Trace, rep oracle.Report, o explore.Outcome)
+}
+
+// EvaluateWith is Evaluate with hooks for measurements over the search.
+func EvaluateWith(ctx context.Context, srv *pg.Server, c Case, opts Options) Result {
 	start := time.Now()
 	r := Result{Case: c}
-	r.Err = r.run(ctx, srv, maxK, budget)
+	r.Err = r.run(ctx, srv, opts)
 	r.Elapsed = time.Since(start)
 	r.Verdict = r.judge()
 	return r
 }
 
-func (r *Result) run(ctx context.Context, srv *pg.Server, maxK, budget int) (err error) {
+func (r *Result) run(ctx context.Context, srv *pg.Server, o Options) (err error) {
 	w := r.Case.Workload
 	tpl, err := srv.NewTemplate(ctx, w.Setup)
 	if err != nil {
@@ -131,17 +149,29 @@ func (r *Result) run(ctx context.Context, srv *pg.Server, maxK, budget int) (err
 	}}
 	// A stall workload is searched until the expected finding is confirmed, a
 	// safe one until anything fails.
-	opts := explore.Options{Budget: budget, StopWhen: func(run *explore.Run) (bool, error) {
+	opts := explore.Options{Budget: o.Budget, StopWhen: func(run *explore.Run) (bool, error) {
 		_, err := findings.Add(run)
 		return w.Expect == "safe" || expected(w, findings.Found, true) != nil, err
 	}}
-	r.Search, err = explore.Explore(ctx, srv, tpl, plan, explore.NewDFS(maxK), opts)
+	if o.OnRun != nil {
+		opts.OnRun = func(tr *exec.Trace, rep oracle.Report, out explore.Outcome) { o.OnRun(plan, tr, rep, out) }
+	}
+	dfs := explore.NewDFS(o.K)
+	if o.DFS != nil {
+		o.DFS(dfs)
+	}
+	r.Search, err = explore.Explore(ctx, srv, tpl, plan, dfs, opts)
 	for _, f := range findings.Found {
 		r.Confirmed = append(r.Confirmed, f.Result)
 	}
 	if w.Expect == "stall" {
 		if r.Match = expected(w, findings.Found, true); r.Match == nil {
 			r.Match = expected(w, findings.Found, false)
+		}
+		if r.Match != nil {
+			key := r.Match.Key()
+			i := slices.IndexFunc(findings.Found, func(f confirm.Found) bool { return f.Result.Event.Key() == key })
+			r.MatchRun = findings.Found[i].Run
 		}
 	}
 	return err

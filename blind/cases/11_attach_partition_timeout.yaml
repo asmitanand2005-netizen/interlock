@@ -1,0 +1,35 @@
+# Expected: safe
+# Reasoning: ATTACH PARTITION takes SHARE UPDATE EXCLUSIVE on the parent events and ACCESS EXCLUSIVE on events_2024_02; the
+# matching valid CHECK lets it skip the scan (sql-altertable.html, ATTACH PARTITION). The writer's INSERT INTO events takes
+# ROW EXCLUSIVE, which does not conflict with SHARE UPDATE EXCLUSIVE (explicit-locking.html, Table 13.2), so it never waits.
+# App wait: loader BEGIN; loader SELECT staging (ACCESS SHARE); migration waits for ACCESS EXCLUSIVE on it; checker SELECT
+# on the staging table queues behind the migration (lmgr README queue rule). Not a finding: lock_timeout 1s bounds that
+# wait (runtime-config-client.html), retries are bounded too.
+version: 1
+name: attach-partition-timeout
+setup: |
+  CREATE TABLE events (id bigint NOT NULL, created date NOT NULL, payload text) PARTITION BY RANGE (created);
+  CREATE TABLE events_2024_01 PARTITION OF events FOR VALUES FROM ('2024-01-01') TO ('2024-02-01');
+  INSERT INTO events SELECT g, DATE '2024-01-01' + (g % 31), 'jan' FROM generate_series(1, 2000) g;
+  CREATE TABLE events_2024_02 (id bigint NOT NULL, created date NOT NULL, payload text,
+    CONSTRAINT events_2024_02_range CHECK (created >= DATE '2024-02-01' AND created < DATE '2024-03-01'));
+  INSERT INTO events_2024_02 SELECT g, DATE '2024-02-01' + (g % 29), 'feb' FROM generate_series(2001, 3000) g;
+migration:
+  settings: {lock_timeout: 1s}
+  retry: 2
+  statements:
+    - sql: ALTER TABLE events ATTACH PARTITION events_2024_02 FOR VALUES FROM ('2024-02-01') TO ('2024-03-01')
+      hold: brief
+sessions:
+  loader:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM events_2024_02
+      - COMMIT
+  checker:
+    statements:
+      - SELECT max(id) FROM events_2024_02
+  writer:
+    statements:
+      - INSERT INTO events (id, created, payload) VALUES (9001, DATE '2024-01-15', 'late jan')
+expect: safe

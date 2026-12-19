@@ -1,0 +1,25 @@
+# Traffic decides: each ADD COLUMN is instant and lock_timeout is set, so the
+# statements look safe one by one. In one transaction the first one's ACCESS
+# EXCLUSIVE lock is held until COMMIT, and lock_timeout bounds waiting for a
+# lock, not holding one; a write that arrives in between waits for it.
+version: 1
+name: grouped-columns-with-lock-timeout
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 3
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+      hold: brief
+    - sql: ALTER TABLE orders ADD COLUMN note text
+      hold: brief
+  group: [1, 2]
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+expect: stall
+expect_finding: held-lock
+mechanism: held-across-group

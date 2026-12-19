@@ -1,0 +1,29 @@
+# Expected: stall, queue-stall, queue-behind-read
+# Reasoning: ALTER TABLE ... ADD CONSTRAINT ... CHECK ... NOT VALID takes ACCESS EXCLUSIVE (sql-altertable.html:
+# "An ACCESS EXCLUSIVE lock is acquired unless explicitly noted"; only ADD FOREIGN KEY is lighter). SELECT ... FOR SHARE
+# takes ROW SHARE and a plain SELECT takes ACCESS SHARE (explicit-locking.html, 13.3.1 and Table 13.2); both conflict
+# with ACCESS EXCLUSIVE but not with each other. Order: holder BEGIN; holder SELECT ... FOR SHARE (ROW SHARE held);
+# migration ALTER waits (no lock_timeout); reader SELECT count(*) conflicts with the waiting ACCESS EXCLUSIVE request, so
+# it queues behind it (src/backend/storage/lmgr/README: a request is granted at once only if it conflicts with no
+# existing or waiting request) although it does not conflict with the holder's ROW SHARE. Strongest lock waited behind: a read.
+version: 1
+name: check-notvalid-behind-for-share
+setup: |
+  CREATE TABLE tickets (id bigserial PRIMARY KEY, priority int NOT NULL, title text);
+  INSERT INTO tickets (priority, title) SELECT g % 5, 'ticket ' || g FROM generate_series(1, 2000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE tickets ADD CONSTRAINT tickets_priority_range CHECK (priority BETWEEN 0 AND 9) NOT VALID
+      hold: brief
+sessions:
+  holder:
+    statements:
+      - BEGIN
+      - SELECT id, priority FROM tickets WHERE id = 10 FOR SHARE
+      - COMMIT
+  reader:
+    statements:
+      - SELECT count(*) FROM tickets WHERE priority = 3
+expect: stall
+expect_finding: queue-stall
+mechanism: queue-behind-read

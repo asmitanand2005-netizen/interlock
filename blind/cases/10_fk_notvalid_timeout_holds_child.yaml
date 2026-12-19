@@ -1,0 +1,30 @@
+# Expected: safe
+# Reasoning: as in a held-while-waiting case, ADD FOREIGN KEY ... NOT VALID takes SHARE ROW EXCLUSIVE on members first and
+# then on teams (sql-altertable.html, ADD table_constraint; target opened first, tablecmds.c); UPDATE/INSERT take ROW
+# EXCLUSIVE, which conflicts with it (explicit-locking.html, Table 13.2). App wait: admin BEGIN; admin UPDATE teams;
+# migration holds members and waits for teams; roster INSERT INTO members waits for the migration. Not a finding: the wait
+# for teams is bounded by lock_timeout 1s (runtime-config-client.html); on timeout the transaction aborts and releases
+# members, the INSERT runs. The brief counts held-while-waiting only with no lock_timeout. NOT VALID means no scan.
+version: 1
+name: fk-notvalid-timeout-holds-child
+setup: |
+  CREATE TABLE teams (id int PRIMARY KEY, label text NOT NULL);
+  INSERT INTO teams SELECT g, 'team ' || g FROM generate_series(1, 50) g;
+  CREATE TABLE members (id bigserial PRIMARY KEY, team_id int NOT NULL, handle text NOT NULL);
+  INSERT INTO members (team_id, handle) SELECT 1 + g % 50, 'm' || g FROM generate_series(1, 3000) g;
+migration:
+  settings: {lock_timeout: 1s}
+  retry: 2
+  statements:
+    - sql: ALTER TABLE members ADD CONSTRAINT members_team_fk FOREIGN KEY (team_id) REFERENCES teams (id) NOT VALID
+      hold: brief
+sessions:
+  admin:
+    statements:
+      - BEGIN
+      - UPDATE teams SET label = label || '*' WHERE id = 4
+      - COMMIT
+  roster:
+    statements:
+      - INSERT INTO members (team_id, handle) VALUES (4, 'newbie')
+expect: safe

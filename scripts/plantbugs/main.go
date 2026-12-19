@@ -5,6 +5,7 @@
 // the command exit 1.
 //
 // Run it from the module root with the database up: go run ./scripts/plantbugs
+// With arguments, it plants only the bugs whose name contains one of them.
 package main
 
 import (
@@ -60,7 +61,7 @@ var bugs = []bug{
 	{"preemptions not counted", "internal/explore/dfs.go",
 		"\t\t\treturn 1\n", "\t\t\treturn 0\n", "./internal/explore", "TestDFS"},
 	{"replayed outcomes not compared", "internal/explore/dfs.go",
-		"} else if c.obs != obs {", "} else if false && c.obs != obs {", "./internal/explore", "TestDFS"},
+		"case c.obs != obs:", "case false && c.obs != obs:", "./internal/explore", "TestDFS"},
 	{"replayed enabled sets not compared", "internal/explore/dfs.go",
 		"} else if !slices.Equal(n.enabled, enabled) {", "} else if false {", "./internal/explore", "TestDFS"},
 	{"budget ignored", "internal/explore/explore.go",
@@ -70,7 +71,7 @@ var bugs = []bug{
 	{"a stuck schedule passes", "internal/explore/explore.go",
 		"len(rep.Waiting) > 0 || rep.Stuck {", "len(rep.Waiting) > 0 {", "./internal/explore", "TestClassify"},
 	{"leaving a waiting migration costs a preemption", "internal/explore/dfs.go",
-		"\t\tif e != workload.TimeoutStep && sessionOf(e) == n.session {", "\t\tif sessionOf(e) == n.session {", "./internal/explore", "TestTimeoutCost"},
+		"\t\tif e != workload.TimeoutStep && sessionOf(e) == session {", "\t\tif sessionOf(e) == session {", "./internal/explore", "TestTimeoutCost"},
 	{"a step after the workload finished accepted", "internal/exec/run.go",
 		"if next == len(schedule) || len(enabled) == 0 {", "if next == len(schedule) {", "./internal/exec", "TestTraceWrittenOnError|TestStepAfterTheEnd"},
 	{"waiting sessions not a failure", "internal/explore/explore.go",
@@ -172,6 +173,27 @@ var bugs = []bug{
 		"if err != nil && (res == nil || res.Failed == 0) {", "if err != nil {", "./internal/cli", "TestConcludeAfterAnError"},
 	{"replay accepts any finding", "internal/cli/replay.go",
 		"e.Key() != f.Finding.Signature || ", "", "./internal/cli", "TestExitCodes/replay_of"},
+	// Baselines and the evaluation.
+	{"session orders are ignored", "internal/explore/dfs.go",
+		"if d.rank != nil {", "if false {", "./internal/explore", "TestDFSOrdered"},
+	{"replays are not counted", "internal/explore/dfs.go",
+		"d.replaying = true\n\t\t\t\td.Replays++", "d.replaying = true", "./internal/explore", "TestDFSCountsReplays"},
+	{"random scheduling counts no preemptions", "internal/explore/random.go",
+		"r.pre += preemption(r.session, enabled, id)", "_ = preemption(r.session, enabled, id)", "./internal/explore", "TestRandomSchedulesAre"},
+	{"random scheduling ignores its seed", "internal/explore/random.go",
+		"rand.NewPCG(seed, 0)", "rand.NewPCG(1, 0)", "./internal/explore", "TestRandomRepeats"},
+	{"the Wilson interval drops the variance term", "internal/eval/stats.go",
+		"p*(1-p)/nf+z*z/(4*nf*nf)", "z*z/(4*nf*nf)", "./internal/eval", "TestWilson"},
+	{"the crude oracle ignores who blocks", "internal/eval/eval.go",
+		"if slices.Contains(s.BlockedBy, workload.MigrationSession) {", "if true {", "./internal/eval", "TestCrude"},
+	{"crude alarms on stalls count as false alarms", "internal/eval/eval.go",
+		"\t\t\tif c.AnyWait {\n\t\t\t\tt.CrudeAnyWaitFound++", "\t\t\tif c.AnyWait {\n\t\t\t\tt.CrudeAnyWaitAlarms++", "./internal/eval", "TestTotal"},
+	{"random scheduling stops at a failure", "internal/eval/eval.go",
+		"explore.Options{All: true, Budget: cfg.Random.Schedules,", "explore.Options{Budget: cfg.Random.Schedules,", "./internal/eval", "TestRunSmall"},
+	{"a random hit is any finding", "internal/eval/eval.go",
+		"string(e.Kind) == w.ExpectFinding && e.Mechanism() == w.Mechanism", "true", "./internal/eval", "TestHit"},
+	{"a group is not one transaction for squawk", "internal/eval/squawk.go",
+		"b.WriteString(\"BEGIN;\\n\")", "b.WriteString(\"\")", "./internal/eval", "TestMigrationSQL"},
 }
 
 func main() {
@@ -179,8 +201,12 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	missed := 0
+	missed, ran := 0, 0
 	for i, b := range bugs {
+		if !selected(b.name, os.Args[1:]) {
+			continue
+		}
+		ran++
 		start := time.Now()
 		verdict, detail := plant(root, b)
 		if verdict != "caught" {
@@ -188,10 +214,24 @@ func main() {
 		}
 		fmt.Printf("%2d %-8s %-55s %5.1fs %s\n", i+1, verdict, b.name, time.Since(start).Seconds(), detail)
 	}
-	fmt.Printf("%d of %d planted bugs caught\n", len(bugs)-missed, len(bugs))
-	if missed > 0 {
+	fmt.Printf("%d of %d planted bugs caught\n", ran-missed, ran)
+	if missed > 0 || ran == 0 {
 		os.Exit(1)
 	}
+}
+
+// selected reports whether name is among the bugs asked for: all of them
+// when nothing is asked.
+func selected(name string, want []string) bool {
+	if len(want) == 0 {
+		return true
+	}
+	for _, w := range want {
+		if strings.Contains(name, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // plant applies one bug to a copy of the module and runs its tests.

@@ -1,0 +1,30 @@
+# Expected: stall, deadlock, deadlock
+# Reasoning: group [1, 2] keeps ACCESS EXCLUSIVE on invoices (statement 1) while statement 2 asks for ACCESS EXCLUSIVE on
+# customers (sql-altertable.html, default level; locks held to end of transaction, explicit-locking.html 13.3.1). The report
+# session reads customers then invoices in one transaction (ACCESS SHARE, conflicts only with ACCESS EXCLUSIVE, Table 13.2).
+# Order: report SELECT customers; migration statement 1; report SELECT invoices waits for migration; migration statement 2
+# waits for report: a cycle, which PostgreSQL detects and breaks with error 40P01 (explicit-locking.html 13.3.4).
+version: 1
+name: grouped-two-tables-deadlock
+setup: |
+  CREATE TABLE customers (id int PRIMARY KEY, name text NOT NULL);
+  INSERT INTO customers SELECT g, 'c' || g FROM generate_series(1, 200) g;
+  CREATE TABLE invoices (id bigserial PRIMARY KEY, customer_id int NOT NULL REFERENCES customers (id), total numeric NOT NULL);
+  INSERT INTO invoices (customer_id, total) SELECT 1 + g % 200, g FROM generate_series(1, 4000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE invoices ADD COLUMN note text
+      hold: brief
+    - sql: ALTER TABLE customers ADD COLUMN tier text
+      hold: brief
+  group: [1, 2]
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM customers
+      - SELECT sum(total) FROM invoices
+      - COMMIT
+expect: stall
+expect_finding: deadlock
+mechanism: deadlock

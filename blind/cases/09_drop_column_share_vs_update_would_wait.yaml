@@ -1,0 +1,30 @@
+# Expected: safe
+# Reasoning: DROP COLUMN takes ACCESS EXCLUSIVE briefly (sql-altertable.html, default level; Notes: DROP COLUMN does not
+# rewrite). UPDATE takes ROW EXCLUSIVE; LOCK TABLE ... IN SHARE MODE takes SHARE (sql-lock.html); ROW EXCLUSIVE and SHARE
+# conflict with each other and with ACCESS EXCLUSIVE (explicit-locking.html, Table 13.2). The migration can only wait while
+# one app holds its lock, and then the other app's lock statement conflicts with that held lock, so it would wait anyway.
+# App wait: updater BEGIN; updater UPDATE; migration waits; snapshot LOCK queues behind updater and migration; updater
+# COMMIT; migration gets the lock and finishes at once; then LOCK is granted. No lock_timeout needed; no app reads plainly.
+version: 1
+name: drop-column-share-vs-update-would-wait
+setup: |
+  CREATE TABLE ledger (id bigserial PRIMARY KEY, account int NOT NULL, amount numeric NOT NULL, legacy_code text);
+  INSERT INTO ledger (account, amount, legacy_code) SELECT g % 40, g, 'L' || g FROM generate_series(1, 3000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE ledger DROP COLUMN legacy_code
+      hold: brief
+sessions:
+  updater:
+    statements:
+      - BEGIN
+      - UPDATE ledger SET amount = amount + 1 WHERE id = 11
+      - COMMIT
+  snapshot:
+    statements:
+      - BEGIN
+      - LOCK TABLE ledger IN SHARE MODE
+      - COMMIT
+expect: safe
+assert:
+  - SELECT count(*) = 0 FROM information_schema.columns WHERE table_name = 'ledger' AND column_name = 'legacy_code'
