@@ -3,6 +3,7 @@ package eval
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -117,7 +118,7 @@ func lint(ctx context.Context, bin, path string) ([]string, error) {
 		return nil, nil
 	}
 	if jerr := json.Unmarshal(out, &issues); jerr != nil {
-		return nil, fmt.Errorf("squawk report (%v): %w", err, jerr)
+		return nil, fmt.Errorf("squawk report: %w", errors.Join(err, jerr))
 	}
 	var rules []string
 	for _, x := range issues {

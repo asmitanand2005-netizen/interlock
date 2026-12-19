@@ -184,13 +184,13 @@ func Run(ctx context.Context, dsn string, cfg *Config, squawk string, out io.Wri
 	}
 	defer func() { _ = srv.Close(context.WithoutCancel(ctx)) }()
 
-	fmt.Fprintf(out, "reset timing, %d runs per strategy\n", cfg.Resets)
+	say(out, "reset timing, %d runs per strategy\n", cfg.Resets)
 	if rep.Reset, err = resets(ctx, srv, cases[0].Workload.Setup, cfg.Resets); err != nil {
 		return nil, err
 	}
 	for i, c := range cases {
 		cr := evaluate(ctx, srv, c, cfg)
-		fmt.Fprintf(out, "[%d/%d] %s: %s, %d schedules, %.1fs\n", i+1, len(cases), cr.Path, cr.Verdict, cr.Schedules, cr.Seconds)
+		say(out, "[%d/%d] %s: %s, %d schedules, %.1fs\n", i+1, len(cases), cr.Path, cr.Verdict, cr.Schedules, cr.Seconds)
 		rep.Cases = append(rep.Cases, cr)
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -204,7 +204,7 @@ func Run(ctx context.Context, dsn string, cfg *Config, squawk string, out io.Wri
 		}
 		for _, c := range traffic {
 			cr := evaluate(ctx, srv, c, cfg)
-			fmt.Fprintf(out, "traffic %s: %s, %d schedules\n", cr.Path, cr.Verdict, cr.Schedules)
+			say(out, "traffic %s: %s, %d schedules\n", cr.Path, cr.Verdict, cr.Schedules)
 			rep.Traffic = append(rep.Traffic, cr)
 		}
 	}
@@ -213,7 +213,7 @@ func Run(ctx context.Context, dsn string, cfg *Config, squawk string, out io.Wri
 			continue
 		}
 		cmp := compare(ctx, srv, c, cfg)
-		fmt.Fprintf(out, "baseline %s: random %d of %d, bounded median %.1f (default order %d)\n",
+		say(out, "baseline %s: random %d of %d, bounded median %.1f (default order %d)\n",
 			cmp.Path, cmp.Random.Hits, cmp.Random.Schedules, cmp.Bounded.Median, cmp.Bounded.Default)
 		rep.Baseline = append(rep.Baseline, cmp)
 		rep.Totals.Replays += cmp.Bounded.Replays
@@ -223,7 +223,7 @@ func Run(ctx context.Context, dsn string, cfg *Config, squawk string, out io.Wri
 		}
 	}
 	if squawk != "" {
-		fmt.Fprintln(out, "squawk")
+		say(out, "squawk\n")
 		if rep.Squawk, err = runSquawk(ctx, squawk, cases, rep.Cases, cfg.Squawk.LockRules); err != nil {
 			return nil, err
 		}
@@ -583,3 +583,7 @@ func commit() string {
 	}
 	return rev
 }
+
+// say prints progress; a terminal or pipe that cannot take it leaves no one
+// to tell, so the error is dropped on purpose.
+func say(out io.Writer, format string, a ...any) { _, _ = fmt.Fprintf(out, format, a...) }

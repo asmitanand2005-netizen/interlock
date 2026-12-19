@@ -193,15 +193,16 @@ func (d *DFS) Choose(last *exec.StepResult, enabled []string) (string, error) {
 	if d.step != "" {
 		obs := Observe(last)
 		c := d.cur.children[d.step]
-		if c == nil {
+		switch {
+		case c == nil:
 			if d.cur.children == nil {
 				d.cur.children = map[string]*node{}
 			}
 			c = &node{obs: obs, pre: d.cur.pre + d.cost(d.cur, d.step), session: sessionOf(d.step), done: -1}
 			d.cur.children[d.step] = c
-		} else if c.obs != obs {
+		case c.obs != obs:
 			return "", fmt.Errorf("%w after step %d (%s): first run saw %q, this one %q", ErrDiverged, d.depth, d.step, c.obs, obs)
-		} else {
+		default:
 			d.Checked++
 		}
 		d.cur = c
