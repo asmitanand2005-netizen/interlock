@@ -17,6 +17,7 @@ import (
 	"github.com/asmitanand2005-netizen/interlock/internal/explore"
 	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
 	"github.com/asmitanand2005-netizen/interlock/internal/pg"
+	"github.com/asmitanand2005-netizen/interlock/internal/repro"
 	"github.com/asmitanand2005-netizen/interlock/internal/workload"
 )
 
@@ -263,6 +264,38 @@ func TestExploreGoesOnPastAnUnconfirmedFinding(t *testing.T) {
 	}
 	if code, out, errOut = run(context.Background(), "replay", path); code != ExitPass {
 		t.Errorf("replay: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+// When the explained schedule shows a finding that is not confirmed before
+// one that is, the confirmed one is saved.
+func TestSavesTheConfirmedOfTwo(t *testing.T) {
+	w, err := workload.Load("testdata/only_row_wait.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := workload.Compile(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := oracle.Event{Kind: oracle.Deadlock, Step: 1, Cycle: []string{"batch", "migration"}}
+	second := oracle.Event{Kind: oracle.Deadlock, Step: 2, Cycle: []string{"fixer", "migration"}}
+	run := &explore.Run{Number: 1, Schedule: []string{"batch.1", "batch.2", "migration.1"}, Report: oracle.Report{Events: []oracle.Event{first, second}}}
+	found := []confirm.Found{
+		{Run: run, Result: confirm.Result{Event: first, Why: "fixer.1 still waits"}},
+		{Run: run, Result: confirm.Result{Event: second, Confirmed: true}},
+	}
+	path := filepath.Join(t.TempDir(), "r.yaml")
+	var out bytes.Buffer
+	if code, err := conclude(&out, plan, &explore.Result{Runs: 1, Failed: 1, First: run, Stopped: run}, found, run, 2, explore.Options{}, path, nil); code != ExitFindings || err != nil {
+		t.Fatalf("exit %d, %v\n%s", code, err, out.String())
+	}
+	f, err := repro.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Finding.Signature != second.Key() || len(f.Schedule) != 3 {
+		t.Errorf("saved %q after %v, want %q", f.Finding.Signature, f.Schedule, second.Key())
 	}
 }
 
