@@ -1,0 +1,27 @@
+# Traffic decides where the stall lands: ADD FOREIGN KEY takes SHARE ROW
+# EXCLUSIVE on the child and then on the parent. An open write transaction on
+# the parent makes it wait there, and a new insert into the parent, which on
+# its own would not conflict with that transaction, queues behind it.
+version: 1
+name: foreign-key-victim-on-parent
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, customer_id bigint, total numeric);
+  INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (customer_id, total) SELECT 1 + g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id)
+      hold: long
+sessions:
+  billing:
+    statements:
+      - BEGIN
+      - UPDATE customers SET name = 'renamed' WHERE id = 1
+      - COMMIT
+  signup:
+    statements:
+      - INSERT INTO customers (name) VALUES ('new customer')
+expect: stall
+expect_finding: queue-stall
+mechanism: queue-behind-write

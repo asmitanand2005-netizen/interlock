@@ -1,0 +1,24 @@
+# Traffic decides: a plain CREATE INDEX takes SHARE, which blocks writes but
+# not reads (PostgreSQL 16 docs, Table 13.2). With only readers on the table,
+# nothing waits for it. A linter that cannot see the traffic warns anyway.
+version: 1
+name: create-index-with-readers-only
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  statements:
+    - sql: CREATE INDEX orders_user_idx ON orders (user_id)
+      hold: long
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT
+  lookup:
+    statements:
+      - SELECT sum(total) FROM orders WHERE user_id = 7
+expect: safe
+assert:
+  - SELECT count(*) = 1 FROM pg_indexes WHERE indexname = 'orders_user_idx'
