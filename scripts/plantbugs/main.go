@@ -71,7 +71,7 @@ var bugs = []bug{
 	{"a stuck schedule passes", "internal/explore/explore.go",
 		"len(rep.Waiting) > 0 || rep.Stuck {", "len(rep.Waiting) > 0 {", "./internal/explore", "TestClassify"},
 	{"leaving a waiting migration costs a preemption", "internal/explore/dfs.go",
-		"\t\tif e != workload.TimeoutStep && sessionOf(e) == n.session {", "\t\tif sessionOf(e) == n.session {", "./internal/explore", "TestTimeoutCost"},
+		"\t\tif e != workload.TimeoutStep && sessionOf(e) == session {", "\t\tif sessionOf(e) == session {", "./internal/explore", "TestTimeoutCost"},
 	{"a step after the workload finished accepted", "internal/exec/run.go",
 		"if next == len(schedule) || len(enabled) == 0 {", "if next == len(schedule) {", "./internal/exec", "TestTraceWrittenOnError|TestStepAfterTheEnd"},
 	{"waiting sessions not a failure", "internal/explore/explore.go",
