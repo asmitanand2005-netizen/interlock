@@ -18,7 +18,16 @@ func Wilson(k, n int) (lo, hi float64) {
 	d := 1 + z*z/nf
 	center := (p + z*z/(2*nf)) / d
 	half := z * math.Sqrt(p*(1-p)/nf+z*z/(4*nf*nf)) / d
-	return max(0, center-half), min(1, center+half)
+	lo, hi = max(0, center-half), min(1, center+half)
+	// Rounding can leave a bound a hair on the wrong side of p at k = 0 or
+	// k = n; the interval always contains p.
+	switch k {
+	case 0:
+		lo = 0
+	case n:
+		hi = 1
+	}
+	return min(lo, p), max(hi, p)
 }
 
 // Median returns the median of xs (the mean of the middle two when there

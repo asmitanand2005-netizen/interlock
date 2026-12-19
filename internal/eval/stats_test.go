@@ -26,6 +26,22 @@ func TestWilson(t *testing.T) {
 	}
 }
 
+// The interval contains p for every k and n, including the ends where
+// rounding pushed a bound past it.
+func TestWilsonContainsP(t *testing.T) {
+	for n := 1; n <= 300; n++ {
+		for k := 0; k <= n; k++ {
+			p := float64(k) / float64(n)
+			if lo, hi := Wilson(k, n); lo > p || hi < p || lo < 0 || hi > 1 {
+				t.Fatalf("Wilson(%d, %d) = [%v, %v] for p = %v", k, n, lo, hi, p)
+			}
+		}
+	}
+	if lo, hi := Wilson(30, 30); hi != 1 || lo >= 1 {
+		t.Errorf("30 of 30: [%v, %v]", lo, hi)
+	}
+}
+
 func TestMedian(t *testing.T) {
 	for _, c := range []struct {
 		xs   []int
