@@ -411,11 +411,7 @@ func total(cases []Case) Totals {
 func compare(ctx context.Context, srv *pg.Server, c corpus.Case, cfg *Config) (cmp Compare) {
 	cmp.Path = c.Path
 	w := c.Workload
-	hit := func(rep oracle.Report) bool {
-		return slices.ContainsFunc(rep.Findings(), func(e oracle.Event) bool {
-			return string(e.Kind) == w.ExpectFinding && e.Mechanism() == w.Mechanism
-		})
-	}
+	hit := func(rep oracle.Report) bool { return Hit(w, rep) }
 	err := withPlan(ctx, srv, w, func(tpl *pg.Template, plan *workload.Plan) error {
 		// Random: R schedules, never stopping at a failure.
 		start := time.Now()
@@ -495,6 +491,14 @@ func compare(ctx context.Context, srv *pg.Server, c corpus.Case, cfg *Config) (c
 		cmp.Error = err.Error()
 	}
 	return cmp
+}
+
+// Hit reports whether a schedule's report holds w's labelled finding: the
+// same kind and mechanism, confirmed or not.
+func Hit(w *workload.Workload, rep oracle.Report) bool {
+	return slices.ContainsFunc(rep.Findings(), func(e oracle.Event) bool {
+		return string(e.Kind) == w.ExpectFinding && e.Mechanism() == w.Mechanism
+	})
 }
 
 // sessions lists the migration and the app sessions in the executor's order.

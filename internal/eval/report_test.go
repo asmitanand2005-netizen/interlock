@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/asmitanand2005-netizen/interlock/internal/exec"
+	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
 	"github.com/asmitanand2005-netizen/interlock/internal/workload"
 )
 
@@ -122,6 +123,30 @@ func TestLoadConfig(t *testing.T) {
 		}
 		if _, err := LoadConfig(path); err == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// A hit needs the labelled kind and mechanism; another finding, or the
+// same kind by another mechanism, or an event that is not a finding, is not
+// one.
+func TestHit(t *testing.T) {
+	w := &workload.Workload{ExpectFinding: "held-lock", Mechanism: "held-across-group"}
+	group := oracle.Event{Kind: oracle.HeldLock, Hold: workload.HoldGroup}
+	own := oracle.Event{Kind: oracle.HeldLock, Hold: "long"}
+	for _, c := range []struct {
+		name   string
+		events []oracle.Event
+		want   bool
+	}{
+		{"the labelled finding", []oracle.Event{own, group}, true},
+		{"the same kind by another mechanism", []oracle.Event{own}, false},
+		{"another kind", []oracle.Event{{Kind: oracle.Deadlock, Cycle: []string{"a", "migration"}}}, false},
+		{"not a finding", []oracle.Event{{Kind: oracle.BriefHeldLock, Hold: workload.HoldGroup}}, false},
+		{"nothing", nil, false},
+	} {
+		if got := Hit(w, oracle.Report{Events: c.events}); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }
