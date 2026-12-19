@@ -5,6 +5,7 @@
 // the command exit 1.
 //
 // Run it from the module root with the database up: go run ./scripts/plantbugs
+// With arguments, it plants only the bugs whose name contains one of them.
 package main
 
 import (
@@ -179,8 +180,12 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	missed := 0
+	missed, ran := 0, 0
 	for i, b := range bugs {
+		if !selected(b.name, os.Args[1:]) {
+			continue
+		}
+		ran++
 		start := time.Now()
 		verdict, detail := plant(root, b)
 		if verdict != "caught" {
@@ -188,10 +193,24 @@ func main() {
 		}
 		fmt.Printf("%2d %-8s %-55s %5.1fs %s\n", i+1, verdict, b.name, time.Since(start).Seconds(), detail)
 	}
-	fmt.Printf("%d of %d planted bugs caught\n", len(bugs)-missed, len(bugs))
-	if missed > 0 {
+	fmt.Printf("%d of %d planted bugs caught\n", ran-missed, ran)
+	if missed > 0 || ran == 0 {
 		os.Exit(1)
 	}
+}
+
+// selected reports whether name is among the bugs asked for: all of them
+// when nothing is asked.
+func selected(name string, want []string) bool {
+	if len(want) == 0 {
+		return true
+	}
+	for _, w := range want {
+		if strings.Contains(name, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // plant applies one bug to a copy of the module and runs its tests.
