@@ -1,0 +1,29 @@
+# Expected: stall, held-lock, held-while-waiting
+# Reasoning: ADD FOREIGN KEY (also NOT VALID) takes SHARE ROW EXCLUSIVE on books and on the referenced authors
+# (sql-altertable.html, ADD table_constraint). It locks the altered table books first, then authors (ALTER TABLE opens its
+# target before executing the subcommand; src/backend/commands/tablecmds.c). UPDATE and INSERT take ROW EXCLUSIVE, which
+# conflicts with SHARE ROW EXCLUSIVE (explicit-locking.html, Table 13.2). Order: editor BEGIN; editor UPDATE authors (held);
+# migration gets books, waits for authors with no lock_timeout; catalog INSERT INTO books waits on the held books lock.
+version: 1
+name: fk-notvalid-held-while-waiting
+setup: |
+  CREATE TABLE authors (id int PRIMARY KEY, name text NOT NULL);
+  INSERT INTO authors SELECT g, 'author ' || g FROM generate_series(1, 100) g;
+  CREATE TABLE books (id bigserial PRIMARY KEY, author_id int NOT NULL, title text NOT NULL);
+  INSERT INTO books (author_id, title) SELECT 1 + g % 100, 'book ' || g FROM generate_series(1, 5000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE books ADD CONSTRAINT books_author_fk FOREIGN KEY (author_id) REFERENCES authors (id) NOT VALID
+      hold: brief
+sessions:
+  editor:
+    statements:
+      - BEGIN
+      - UPDATE authors SET name = name || ' (ed.)' WHERE id = 3
+      - COMMIT
+  catalog:
+    statements:
+      - INSERT INTO books (author_id, title) VALUES (3, 'new title')
+expect: stall
+expect_finding: held-lock
+mechanism: held-while-waiting

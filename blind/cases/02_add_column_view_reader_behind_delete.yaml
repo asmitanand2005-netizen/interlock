@@ -1,0 +1,29 @@
+# Expected: stall, queue-stall, queue-behind-write
+# Reasoning: ADD COLUMN takes ACCESS EXCLUSIVE on sessions (sql-altertable.html, default lock level). DELETE takes
+# ROW EXCLUSIVE; a SELECT through the view takes ACCESS SHARE on the base table sessions, because the view's query is
+# expanded into the base table (rules-views.html, 41.2; explicit-locking.html 13.3.1: SELECT takes ACCESS SHARE on
+# referenced tables). ACCESS SHARE does not conflict with ROW EXCLUSIVE but does with ACCESS EXCLUSIVE (Table 13.2).
+# Order: cleaner BEGIN; cleaner DELETE (ROW EXCLUSIVE held); migration ADD COLUMN waits, no lock_timeout; dashboard
+# SELECT FROM active_sessions queues behind the waiting request (lmgr README queue rule). Waited-behind lock is a write's.
+version: 1
+name: add-column-view-reader-behind-delete
+setup: |
+  CREATE TABLE sessions (id bigserial PRIMARY KEY, user_id int NOT NULL, expires_at date NOT NULL);
+  INSERT INTO sessions (user_id, expires_at) SELECT g % 300, DATE '2024-05-01' + (g % 90) FROM generate_series(1, 3000) g;
+  CREATE VIEW active_sessions AS SELECT id, user_id FROM sessions WHERE expires_at > DATE '2024-06-01';
+migration:
+  statements:
+    - sql: ALTER TABLE sessions ADD COLUMN device text
+      hold: brief
+sessions:
+  cleaner:
+    statements:
+      - BEGIN
+      - DELETE FROM sessions WHERE id = 5
+      - COMMIT
+  dashboard:
+    statements:
+      - SELECT count(*) FROM active_sessions
+expect: stall
+expect_finding: queue-stall
+mechanism: queue-behind-write

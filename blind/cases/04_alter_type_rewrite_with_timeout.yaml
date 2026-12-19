@@ -1,0 +1,28 @@
+# Expected: stall, held-lock, held-lock
+# Reasoning: ALTER COLUMN ... TYPE takes ACCESS EXCLUSIVE (sql-altertable.html, default level) and int -> bigint is not
+# binary coercible, so the table and its indexes are rewritten (sql-altertable.html, Notes: "changing the type of an
+# existing column will require the entire table and its indexes to be rewritten"). lock_timeout only limits waiting to
+# acquire a lock (runtime-config-client.html, lock_timeout), not how long a granted lock is held. Order: migration starts
+# the rewrite; reader SELECT (ACCESS SHARE, conflicts with ACCESS EXCLUSIVE, Table 13.2) waits for it. Apps are autocommit,
+# so the migration never has to wait.
+version: 1
+name: alter-type-rewrite-with-timeout
+setup: |
+  CREATE TABLE readings (id bigserial PRIMARY KEY, sensor_id int NOT NULL, value int NOT NULL);
+  CREATE INDEX readings_sensor_idx ON readings (sensor_id);
+  INSERT INTO readings (sensor_id, value) SELECT g % 50, g FROM generate_series(1, 50000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  statements:
+    - sql: ALTER TABLE readings ALTER COLUMN value TYPE bigint
+      hold: long
+sessions:
+  reader:
+    statements:
+      - SELECT max(value) FROM readings WHERE sensor_id = 3
+  ingest:
+    statements:
+      - INSERT INTO readings (sensor_id, value) VALUES (3, 12345)
+expect: stall
+expect_finding: held-lock
+mechanism: held-lock

@@ -1,0 +1,25 @@
+# Expected: stall, held-lock, held-lock
+# Reasoning: CREATE INDEX without CONCURRENTLY takes SHARE for the whole build (explicit-locking.html 13.3.1, SHARE:
+# "Acquired by CREATE INDEX (without CONCURRENTLY)"; sql-createindex.html, "Building Indexes Concurrently": a normal
+# build locks out writes). INSERT takes ROW EXCLUSIVE, which conflicts with SHARE (Table 13.2). Order: migration starts
+# the build (lock held while app statements run); writer INSERT waits until it finishes. The reader's SELECT (ACCESS
+# SHARE) does not conflict with SHARE and runs. Apps run autocommit only, so the migration never waits and no queue-stall exists.
+version: 1
+name: create-index-blocks-insert
+setup: |
+  CREATE TABLE orders_hist (id bigserial PRIMARY KEY, customer_id int NOT NULL, amount numeric NOT NULL);
+  INSERT INTO orders_hist (customer_id, amount) SELECT g % 500, g * 1.5 FROM generate_series(1, 50000) g;
+migration:
+  statements:
+    - sql: CREATE INDEX orders_hist_customer_idx ON orders_hist (customer_id)
+      hold: long
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders_hist (customer_id, amount) VALUES (42, 99.5)
+  reader:
+    statements:
+      - SELECT sum(amount) FROM orders_hist WHERE customer_id = 7
+expect: stall
+expect_finding: held-lock
+mechanism: held-lock

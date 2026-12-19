@@ -1,0 +1,27 @@
+# Expected: safe
+# Reasoning: RENAME COLUMN takes ACCESS EXCLUSIVE briefly (sql-altertable.html, default level). SELECT ... FOR UPDATE takes
+# ROW SHARE (explicit-locking.html 13.3.1); two ROW SHARE locks do not conflict, ROW SHARE conflicts with ACCESS EXCLUSIVE
+# (Table 13.2); the two app sessions lock different rows, so no row-lock wait either. The picker's transaction never ends.
+# App wait: picker BEGIN; picker SELECT ... FOR UPDATE; migration waits; packer SELECT ... FOR UPDATE queues behind the
+# migration (lmgr README queue rule). Not a finding: lock_timeout 500ms bounds each wait (runtime-config-client.html) and
+# the migration gives up after 2 retries, which the brief says is not a finding.
+version: 1
+name: rename-column-timeout-gives-up
+setup: |
+  CREATE TABLE shipments (id int PRIMARY KEY, status text NOT NULL, note text);
+  INSERT INTO shipments SELECT g, 'new', NULL FROM generate_series(1, 500) g;
+migration:
+  settings: {lock_timeout: 500ms}
+  retry: 2
+  statements:
+    - sql: ALTER TABLE shipments RENAME COLUMN note TO remark
+      hold: brief
+sessions:
+  picker:
+    statements:
+      - BEGIN
+      - SELECT id, status FROM shipments WHERE id = 1 FOR UPDATE
+  packer:
+    statements:
+      - SELECT id, status FROM shipments WHERE id = 2 FOR UPDATE
+expect: safe

@@ -1,0 +1,28 @@
+# Expected: stall, held-lock, held-across-group
+# Reasoning: both statements are brief on their own, but group [1, 2] runs them in one transaction, and table locks are
+# held until the transaction ends (explicit-locking.html 13.3.1: "Once acquired, a lock is normally held until the end
+# of the transaction"). ADD COLUMN and ADD CONSTRAINT CHECK NOT VALID each take ACCESS EXCLUSIVE (sql-altertable.html,
+# default level). Order: migration statement 1 (ACCESS EXCLUSIVE held); reader SELECT (ACCESS SHARE, conflicts, Table 13.2)
+# waits; migration statement 2; commit releases it. Apps are autocommit, so the migration never waits.
+version: 1
+name: grouped-add-column-and-check
+setup: |
+  CREATE TABLE accounts (id bigserial PRIMARY KEY, email text NOT NULL, created date NOT NULL);
+  INSERT INTO accounts (email, created) SELECT 'u' || g || '@example.com', DATE '2023-01-01' + (g % 365) FROM generate_series(1, 2000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE accounts ADD COLUMN email_verified boolean
+      hold: brief
+    - sql: ALTER TABLE accounts ADD CONSTRAINT accounts_email_at CHECK (email LIKE '%@%') NOT VALID
+      hold: brief
+  group: [1, 2]
+sessions:
+  reader:
+    statements:
+      - SELECT count(*) FROM accounts WHERE created > DATE '2023-06-01'
+  signup:
+    statements:
+      - INSERT INTO accounts (email, created) VALUES ('new@example.com', DATE '2024-01-01')
+expect: stall
+expect_finding: held-lock
+mechanism: held-across-group

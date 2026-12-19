@@ -1,0 +1,30 @@
+# Expected: safe
+# Reasoning: ALTER COLUMN SET DEFAULT takes ACCESS EXCLUSIVE briefly (sql-altertable.html: ACCESS EXCLUSIVE unless noted;
+# no rewrite). LOCK TABLE ... IN EXCLUSIVE MODE takes EXCLUSIVE (sql-lock.html); SELECT ... FOR UPDATE takes ROW SHARE
+# (explicit-locking.html 13.3.1); EXCLUSIVE and ROW SHARE conflict with each other and with ACCESS EXCLUSIVE (Table 13.2).
+# Whenever the migration waits, one app holds its lock and the other's request conflicts with it: it would wait anyway.
+# App wait: reserver BEGIN; reserver SELECT ... FOR UPDATE; migration waits; stocktake LOCK queues; reserver COMMIT;
+# migration takes and drops the lock at once; LOCK granted. (A plain SELECT session here would be a real queue-stall.)
+version: 1
+name: set-default-exclusive-vs-for-update
+setup: |
+  CREATE TABLE inventory (sku text PRIMARY KEY, qty int NOT NULL, warehouse text);
+  INSERT INTO inventory SELECT 'sku' || g, g % 70, 'main' FROM generate_series(1, 1000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE inventory ALTER COLUMN warehouse SET DEFAULT 'main'
+      hold: brief
+sessions:
+  stocktake:
+    statements:
+      - BEGIN
+      - LOCK TABLE inventory IN EXCLUSIVE MODE
+      - COMMIT
+  reserver:
+    statements:
+      - BEGIN
+      - SELECT sku, qty FROM inventory WHERE sku = 'sku5' FOR UPDATE
+      - COMMIT
+expect: safe
+assert:
+  - SELECT column_default IS NOT NULL FROM information_schema.columns WHERE table_name = 'inventory' AND column_name = 'warehouse'

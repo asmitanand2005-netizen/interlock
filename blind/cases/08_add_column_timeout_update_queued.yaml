@@ -1,0 +1,28 @@
+# Expected: safe
+# Reasoning: ADD COLUMN without a default takes ACCESS EXCLUSIVE only for an instant (sql-altertable.html, default level;
+# no rewrite without a volatile default, Notes). The audit session's open SELECT holds ACCESS SHARE; the pricing UPDATE
+# takes ROW EXCLUSIVE; both conflict with ACCESS EXCLUSIVE but not with each other (explicit-locking.html, Table 13.2).
+# App wait: audit BEGIN; audit SELECT; migration ALTER waits; pricing UPDATE queues behind the migration (lmgr README queue
+# rule) and waits for it. Not a finding: lock_timeout 2s bounds the migration's wait (runtime-config-client.html,
+# lock_timeout); after it fires the request leaves the queue and the UPDATE runs; giving up after 3 retries is not a finding.
+version: 1
+name: add-column-timeout-update-queued
+setup: |
+  CREATE TABLE products (id int PRIMARY KEY, name text NOT NULL, price numeric NOT NULL);
+  INSERT INTO products SELECT g, 'p' || g, g * 2 FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 3
+  statements:
+    - sql: ALTER TABLE products ADD COLUMN discontinued boolean
+      hold: brief
+sessions:
+  audit:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM products WHERE price > 100
+      - COMMIT
+  pricing:
+    statements:
+      - UPDATE products SET price = price + 1 WHERE id = 7
+expect: safe

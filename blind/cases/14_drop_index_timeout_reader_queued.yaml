@@ -1,0 +1,27 @@
+# Expected: safe
+# Reasoning: a normal DROP INDEX takes ACCESS EXCLUSIVE on the index's table (sql-dropindex.html) and is brief. INSERT takes
+# ROW EXCLUSIVE, SELECT takes ACCESS SHARE; they do not conflict with each other, both conflict with ACCESS EXCLUSIVE
+# (explicit-locking.html, 13.3.1 and Table 13.2). App wait: logger BEGIN; logger INSERT (held); migration DROP INDEX waits;
+# search SELECT queues behind the migration (lmgr README queue rule) and waits for it. Not a finding: lock_timeout 1s
+# bounds the migration's wait (runtime-config-client.html, lock_timeout); without it this would be queue-behind-write.
+version: 1
+name: drop-index-timeout-reader-queued
+setup: |
+  CREATE TABLE audit_log (id bigserial PRIMARY KEY, actor text NOT NULL, action text NOT NULL);
+  CREATE INDEX audit_log_actor_idx ON audit_log (actor);
+  INSERT INTO audit_log (actor, action) SELECT 'user' || (g % 60), 'login' FROM generate_series(1, 4000) g;
+migration:
+  settings: {lock_timeout: 1s}
+  statements:
+    - sql: DROP INDEX audit_log_actor_idx
+      hold: brief
+sessions:
+  logger:
+    statements:
+      - BEGIN
+      - INSERT INTO audit_log (actor, action) VALUES ('user7', 'logout')
+      - COMMIT
+  search:
+    statements:
+      - SELECT count(*) FROM audit_log WHERE actor = 'user7'
+expect: safe
