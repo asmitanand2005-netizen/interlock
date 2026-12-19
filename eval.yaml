@@ -1,0 +1,37 @@
+# What `make eval` runs. Fixed before the first run; changing it means
+# running the whole evaluation again and saying so.
+version: 1
+corpus: corpus
+# Workloads where the right answer depends on the traffic, for the squawk
+# comparison only; never counted in the corpus numbers.
+traffic: eval/traffic
+k: 2
+budget: 1000
+# Bounded search and random scheduling are compared on the generated noisy
+# variants: the catalog cases are minimal, so any scheduler finds them at once.
+baseline: [noisy]
+random:
+  schedules: 300
+  seed: 20261220
+orders:
+  count: 20
+  seed: 20261220
+resets: 50
+squawk:
+  # Rules whose warning is about a lock that blocks reads or writes, from the
+  # squawk 2.75.0 rule list. Others (rerunnable statements, statement_timeout,
+  # column types, drops) are reported but not counted as lock warnings.
+  lock_rules:
+    - adding-field-with-default
+    - adding-foreign-key-constraint
+    - adding-not-nullable-field
+    - adding-serial-primary-key-field
+    - changing-column-type
+    - constraint-missing-not-valid
+    - disallowed-unique-constraint
+    - prefer-repack
+    - require-concurrent-index-creation
+    - require-concurrent-index-deletion
+    - require-concurrent-partition-detach
+    - require-concurrent-reindex
+    - require-lock-timeout

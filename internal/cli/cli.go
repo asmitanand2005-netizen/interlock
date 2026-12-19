@@ -37,6 +37,7 @@ const usage = `usage: interlock explore [flags] workload.yaml
        interlock check [flags] workload.yaml
        interlock replay [flags] reproduction.yaml
        interlock corpus [flags] dir
+       interlock eval [flags] eval.yaml
 
 explore runs the workload's schedules with bounded depth-first search, with
 preemption bound k = 0, 1, ... up to -k, and applies the pass policy. Each
@@ -56,6 +57,10 @@ error, 3 search incomplete. For replay, 0 means the finding showed up again and
 was confirmed, 1 that it was not. For corpus, 0 means every result is the
 expected one, and 1 that a stall was missed, a safe workload failed or a
 finding was not confirmed.
+eval runs the evaluation fixed in eval.yaml (the corpus with measurements
+over every schedule, bounded search against random scheduling, reset timing
+and, with -squawk, the linter on the same migrations) and writes eval.json
+and eval.md to -o. It exits 0 once they are written, whatever they say.
 
 Flags:
 `
@@ -64,7 +69,7 @@ Flags:
 // the exit code. ctx is cancelled on Ctrl-C; every run's database is
 // dropped on the way out.
 func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || !slices.Contains([]string{"explore", "check", "replay", "corpus"}, args[0]) {
+	if len(args) == 0 || !slices.Contains([]string{"explore", "check", "replay", "corpus", "eval"}, args[0]) {
 		say(stderr, usage)
 		return ExitError
 	}
@@ -84,6 +89,11 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fs.BoolVar(&all, "all", false, "run every schedule instead of stopping at the first confirmed finding or other failure")
 		fs.StringVar(&reproPath, "o", "", "write the first confirmed finding (or the first, if none is confirmed) to this reproduction file")
 	}
+	squawk, outDir := "", "results"
+	if cmd == "eval" {
+		fs.StringVar(&squawk, "squawk", "", "path of a squawk binary to compare with (skipped when empty)")
+		fs.StringVar(&outDir, "o", outDir, "folder to write eval.json and eval.md to")
+	}
 	dsn := fs.String("dsn", pg.DSN(), "PostgreSQL connection string (default from INTERLOCK_DSN)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return ExitError
@@ -99,6 +109,8 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		code, err = corpusPath(ctx, fs.Arg(0), *dsn, maxK, budget, stdout)
 	case "replay":
 		code, err = replayPath(ctx, fs.Arg(0), *dsn, stdout)
+	case "eval":
+		code, err = evalPath(ctx, fs.Arg(0), *dsn, squawk, outDir, stdout)
 	case "check":
 		code, err = checkPath(ctx, fs.Arg(0), *dsn, stdout)
 	default:

@@ -1,4 +1,4 @@
-.PHONY: up down test vet bench-reset lint fuzz plant corpus noise test-long
+.PHONY: up down test vet bench-reset lint fuzz plant corpus noise test-long eval
 
 # Start PostgreSQL 16 and wait until it accepts connections.
 up:
@@ -50,3 +50,12 @@ corpus:
 # Write the noisy corpus variants again from their seeds.
 noise:
 	go run ./scripts/gennoise
+
+# The whole evaluation fixed in eval.yaml: writes results/eval.json and
+# results/eval.md (about an hour). Built first so the report names the commit.
+# SQUAWK is the path of a squawk binary; leave it empty to skip that part.
+SQUAWK ?=
+eval:
+	go build -o bin/ ./cmd/interlock
+	mkdir -p results
+	bin/interlock eval -squawk "$(SQUAWK)" -o results eval.yaml
