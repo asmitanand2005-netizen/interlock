@@ -38,8 +38,7 @@ func TestExitCodes(t *testing.T) {
 	}{
 		{"stall found", []string{"explore", "testdata/unsafe.yaml"}, ExitFindings, []string{
 			"FAIL: found at k=1", "hold: migration.1 brief (no scan and no rewrite)", "queue-stall: CONFIRMED"}},
-		// k=2 is "check passes on the fixed one": the same workload.
-		{"safe form passes", []string{"explore", "-all", "-k", "1", "testdata/safe.yaml"}, ExitPass, []string{"PASS: no failure in any schedule with at most 1 preemptions"}},
+		{"safe form passes", []string{"explore", "-all", "testdata/safe.yaml"}, ExitPass, []string{"PASS: no failure in any schedule with at most 2 preemptions"}},
 		{"budget too small", []string{"explore", "-budget", "2", "testdata/safe.yaml"}, ExitIncomplete, []string{"INCOMPLETE"}},
 		{"a lock the engine cannot pause in", []string{"explore", "testdata/vacuum_full.yaml"}, ExitError, []string{"cannot be explored"}},
 		{"explore with nothing confirmed", []string{"explore", "testdata/only_row_wait.yaml"}, ExitFindings, []string{"No finding was confirmed (1 not confirmed)"}},
