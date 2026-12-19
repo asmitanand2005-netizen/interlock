@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/asmitanand2005-netizen/interlock/internal/exec"
 )
 
 // limit stops a scheduler that never runs out after n schedules.
@@ -81,5 +83,40 @@ func TestDFSCountsReplays(t *testing.T) {
 	// b.1, a.1 b.1 and b.1 a.1.
 	if len(got) != 6 || d.Replays != 4 || d.Checked != 6 {
 		t.Errorf("%d schedules, %d replays, %d steps checked; want 6, 4, 6", len(got), d.Replays, d.Checked)
+	}
+}
+
+// Explore asks for the next schedule before it checks the budget, so a
+// schedule can be picked and never run. Its prefix was not replayed.
+func TestDFSCountsOnlyReplaysThatRan(t *testing.T) {
+	m := model{sessions: []string{"a", "b"}, steps: map[string]int{"a": 2, "b": 2}}
+	d := NewDFS(2)
+	// The first two schedules (a then b, b then a) share no prefix.
+	for range 2 {
+		if !d.Next() {
+			t.Fatal("no schedule")
+		}
+		pos := map[string]int{}
+		var last *exec.StepResult
+		for {
+			id, err := d.Choose(last, m.enabled(pos))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if id == "" {
+				break
+			}
+			pos[sessionOf(id)]++
+			last = &exec.StepResult{Step: id, Outcome: exec.Done}
+		}
+		d.End(Pass)
+	}
+	// The budget would stop here: the third schedule, which would replay
+	// a.1, is picked and never run.
+	if !d.Next() {
+		t.Fatal("no third schedule")
+	}
+	if d.Replays != 0 || d.Checked != 0 {
+		t.Errorf("%d replays, %d steps checked, for a schedule that never ran", d.Replays, d.Checked)
 	}
 }

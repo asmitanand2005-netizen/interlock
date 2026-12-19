@@ -177,7 +177,7 @@ var bugs = []bug{
 	{"session orders are ignored", "internal/explore/dfs.go",
 		"if d.rank != nil {", "if false {", "./internal/explore", "TestDFSOrdered"},
 	{"replays are not counted", "internal/explore/dfs.go",
-		"if len(p) > 1 {\n\t\t\t\td.Replays++", "if len(p) > 99 {\n\t\t\t\td.Replays++", "./internal/explore", "TestDFSCountsReplays"},
+		"d.replaying = true\n\t\t\t\td.Replays++", "d.replaying = true", "./internal/explore", "TestDFSCountsReplays"},
 	{"random scheduling counts no preemptions", "internal/explore/random.go",
 		"r.pre += preemption(r.session, enabled, id)", "_ = preemption(r.session, enabled, id)", "./internal/explore", "TestRandomSchedulesAre"},
 	{"random scheduling ignores its seed", "internal/explore/random.go",

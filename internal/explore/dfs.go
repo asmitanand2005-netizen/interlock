@@ -65,8 +65,10 @@ type DFS struct {
 	// Replays counts the schedules that replayed at least one step of a
 	// prefix an earlier schedule ran, and Checked the replayed steps whose
 	// observation was compared with the first run's. A difference ends the
-	// search with ErrDiverged, so every replay counted here matched.
+	// search with ErrDiverged, so every replay counted here matched. Both
+	// count steps that ran, so a schedule the budget cut off adds nothing.
 	Replays, Checked int
+	replaying        bool // the schedule in progress has replayed a step
 }
 
 // NewDFS returns a DFS that runs passes k = 0 to maxK.
@@ -99,11 +101,7 @@ func (d *DFS) Completed(k int) bool { return k < len(d.completed) && d.completed
 func (d *DFS) Next() bool {
 	for d.k <= d.maxK {
 		if p, ok := d.pick(d.root); ok {
-			d.path, d.cur, d.step, d.depth, d.last = p, d.root, "", 0, nil
-			// The last step of p is new; the ones before it are replayed.
-			if len(p) > 1 {
-				d.Replays++
-			}
+			d.path, d.cur, d.step, d.depth, d.last, d.replaying = p, d.root, "", 0, nil, false
 			return true
 		}
 		d.completed = append(d.completed, true)
@@ -204,6 +202,10 @@ func (d *DFS) Choose(last *exec.StepResult, enabled []string) (string, error) {
 			return "", fmt.Errorf("%w after step %d (%s): first run saw %q, this one %q", ErrDiverged, d.depth, d.step, c.obs, obs)
 		default:
 			d.Checked++
+			if !d.replaying {
+				d.replaying = true
+				d.Replays++
+			}
 		}
 		d.cur = c
 	}
