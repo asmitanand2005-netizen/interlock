@@ -1,0 +1,30 @@
+# Regression check for the drop-index pattern: the app sessions of
+# corpus/safe/forms/04_drop_index.yaml, with the migration read from the file that is
+# deployed. Its search completes in 20 schedules (results/eval.md); the
+# budget leaves room for twice that.
+version: 1
+name: drop-index-check
+pattern: drop-index
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+  CREATE INDEX orders_customer_id ON orders (customer_id);
+  INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  file: ../migrations/04_drop_index.sql
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, customer_id, total) VALUES (2, 2, 20)
+assert:
+  - SELECT to_regclass('orders_customer_id') IS NULL
+  - SELECT count(*) = 1001 FROM orders
+check:
+  k: 2
+  budget: 50

@@ -1,0 +1,35 @@
+# Written by interlock explore -o. Run it with: interlock replay <this file>
+version: 1
+finding:
+  kind: queue-stall
+  mechanism: queue-behind-read
+  signature: queue-stall victim=api/api.1/customers/AccessShareLock/false blocker=migration/migration.1/customers/AccessExclusiveLock/false hold=brief holder=report/report.2/customers/AccessShareLock/true
+schedule:
+  - report.1
+  - report.2
+  - migration.1
+  - api.1
+workload:
+  version: 1
+  name: gocardless-foreign-keys
+  pattern: recreate-foreign-key
+  setup: |
+    CREATE TABLE customers (id bigserial PRIMARY KEY, email text);
+    CREATE TABLE invoices (id bigserial PRIMARY KEY, customer_id bigint CONSTRAINT old_customer_fk REFERENCES customers (id));
+    INSERT INTO customers (email) SELECT 'c' || g || '@example.com' FROM generate_series(1, 100) g;
+  migration:
+    statements:
+      - sql: ALTER TABLE invoices DROP CONSTRAINT old_customer_fk
+        hold: brief
+      - sql: ALTER TABLE invoices ADD CONSTRAINT invoices_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id)
+        hold: long
+  sessions:
+    api:
+      statements:
+        - SELECT email FROM customers WHERE id = 1
+    report:
+      statements:
+        - BEGIN
+        - SELECT DISTINCT email FROM customers
+        - COMMIT
+  source: https://gocardless.com/blog/zero-downtime-postgres-migrations-the-hard-parts/

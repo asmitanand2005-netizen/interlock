@@ -16,17 +16,20 @@ import (
 // become a space and literal contents become a placeholder, so a word such as
 // CONCURRENTLY inside a comment or string is never mistaken for SQL.
 func scanSQL(sql string) (code string, statements int) {
-	return scan(sql, false)
+	code, statements, _ = scan(sql, false)
+	return code, statements
 }
 
 // WithoutComments returns sql with comments replaced by a space and every
 // literal kept as written.
 func WithoutComments(sql string) string {
-	code, _ := scan(sql, true)
+	code, _, _ := scan(sql, true)
 	return code
 }
 
-func scan(sql string, keepLiterals bool) (code string, statements int) {
+// scan also returns the byte offsets of the semicolons that end statements,
+// the ones outside comments, literals and dollar quotes.
+func scan(sql string, keepLiterals bool) (code string, statements int, ends []int) {
 	var b strings.Builder
 	nonEmpty := false // current statement has code
 	end := func() {
@@ -114,6 +117,7 @@ func scan(sql string, keepLiterals bool) (code string, statements int) {
 			i++
 		case c == ';':
 			end()
+			ends = append(ends, i)
 			b.WriteByte(c)
 			i++
 		default:
@@ -125,7 +129,25 @@ func scan(sql string, keepLiterals bool) (code string, statements int) {
 		}
 	}
 	end()
-	return b.String(), statements
+	return b.String(), statements, ends
+}
+
+// SplitStatements cuts a SQL script into its statements at the semicolons
+// PostgreSQL would end them at, not those inside comments, strings, quoted
+// names or dollar quotes. Each is trimmed and loses its semicolon; a piece
+// holding only comments or space is dropped.
+func SplitStatements(sql string) []string {
+	_, _, ends := scan(sql, true)
+	var out []string
+	start := 0
+	for _, e := range append(ends, len(sql)) {
+		piece := strings.TrimSpace(sql[start:e])
+		if _, n := scanSQL(piece); n > 0 {
+			out = append(out, piece)
+		}
+		start = e + 1
+	}
+	return out
 }
 
 // identByte reports whether b can be part of an unquoted identifier

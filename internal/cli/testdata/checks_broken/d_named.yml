@@ -1,0 +1,11 @@
+# Named .yml: a folder check reports it instead of skipping it.
+version: 1
+name: named
+setup: CREATE TABLE t (id int)
+migration:
+  statements:
+    - sql: ALTER TABLE t ADD COLUMN x int
+sessions:
+  a:
+    statements: [SELECT 1]
+check: {k: 2, budget: 10}

@@ -1,0 +1,26 @@
+# The safe form with a budget its search cannot complete in.
+version: 1
+name: add-column-safe
+pattern: add-column-access-exclusive
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 10000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 3
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+      hold: brief
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+expect: safe
+assert:
+  - SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'status'
+check: {k: 2, budget: 5}

@@ -65,20 +65,33 @@ go run ./cmd/interlock replay stall.yaml
 An existing file is never overwritten;
 `examples/add_column_reproduction.yaml` is one.
 
-To guard the fix, put the fixed migration in a workload, pin the search in it,
-and run `check` in CI:
+To guard the fix, write a workload with the app sessions, read the migration
+from the file you deploy, pin the search, and run `check` in CI:
 
 ```yaml
+migration:
+  file: ../migrations/01_add_column.sql   # relative to this file
+  retry: 3
 check: {k: 2, budget: 200}
 ```
 
 ```
-go run ./cmd/interlock check examples/add_column_safe.yaml
+go run ./cmd/interlock check regressions/01_add_column.yaml
+go run ./cmd/interlock check regressions     # every .yaml file in the folder
 ```
 
-`check` searches again instead of replaying, because a fix changes the
-migration's steps. It fails if any order stalls, and also if the budget is
-too small for the search to complete.
+The file is read as a deploy runs it: `SET lock_timeout` before the first
+statement becomes the timeout, one `BEGIN` ... `COMMIT` block runs as one
+transaction, and every other statement runs on its own. `check` searches again
+instead of replaying, because a fix changes the migration's steps. It fails if
+any order stalls, if a run breaks, and if the budget is too small for the
+search to complete. For a folder it exits with the most serious code.
+
+`regressions/` holds a check for each of the ten patterns' safe forms, reading
+`migrations/`; `make regress` runs them. `.github/workflows/interlock-check.yml`
+runs them in CI, and is written to be copied into another repository: set
+`CHECKS` to your folder of workloads. `repros/` holds a reproduction file for
+each stall in the catalog and incident groups, which CI replays.
 
 ## Write a workload
 
@@ -106,7 +119,11 @@ sessions:
 
 - There can be up to three app sessions.
 - `migration` also takes `settings` (such as `lock_timeout`), `retry`, and
-  `group` for statements that share one transaction.
+  `group` for statements that share one transaction. Or `file:` names the SQL
+  script instead: `SET lock_timeout` (quoted, or a whole number of
+  milliseconds) must come before the first statement, and the script may hold
+  one `BEGIN` ... `COMMIT` block. `ROLLBACK`, savepoints, `AND CHAIN` and
+  `E'...'` strings are refused rather than guessed.
 - `assert` lists queries that must return true at the end.
 - `check` pins the search for `interlock check`.
 - Unknown keys are refused, and errors name the file and line.
@@ -283,6 +300,7 @@ make lint       # golangci-lint, the same version as CI
 make fuzz       # fuzz the YAML loader, the SQL scanner and the classifier
 make plant      # plant deliberate bugs one by one; a test must catch each
 make noise      # write the noisy workloads again from their seeds
+make regress    # every check in regressions/, 2 to 3 minutes
 make eval SQUAWK=path/to/squawk   # the whole evaluation, about 50 minutes
 ```
 
@@ -308,5 +326,7 @@ to the explanation text, update the expected output with
 | `internal/corpus`, `scripts/gennoise` | scores the corpus and generates its noise |
 | `internal/eval`, `eval.yaml`, `eval/traffic` | the evaluation, its fixed settings and the traffic-dependent workloads |
 | `results/` | the last evaluation run |
+| `regressions/`, `migrations/` | a check for each pattern's safe form, and the migration files they read |
+| `repros/` | a reproduction file for each catalog and incident stall |
 | `blind/` | the blind test set, its answers and its result |
 | `scripts/plantbugs` | the deliberate bugs |

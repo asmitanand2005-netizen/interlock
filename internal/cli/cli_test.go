@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -383,5 +384,83 @@ func TestReduceKeepsARetry(t *testing.T) {
 	}
 	if code, out, errOut := run(context.Background(), "replay", small); code != ExitPass {
 		t.Errorf("replay: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+// The regression check reads the migration from its file: with the old
+// migration put back in it, the check fails with the stall, as CI would see
+// a reintroduced unsafe migration. (The fixed files passing is make regress,
+// which CI runs.)
+func TestRegressionCheckFollowsTheMigrationFile(t *testing.T) {
+	data, err := os.ReadFile("../../regressions/01_add_column.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := os.ReadFile("testdata/unsafe_add_column.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "old.sql"), old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(string(data), "file: ../migrations/01_add_column.sql", "file: old.sql", 1)
+	text = strings.Replace(text, "  retry: 3\n", "", 1) // retry needs the lock_timeout the old file lacks
+	path := filepath.Join(dir, "check.yaml")
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := run(context.Background(), "check", path)
+	if code != ExitFindings || !strings.Contains(out, "queue-stall: CONFIRMED") {
+		t.Errorf("unsafe: exit %d\n%s%s", code, out, errOut)
+	}
+	// Its reproduction file holds the statements that ran, not the file
+	// name, so it replays on its own.
+	repro := filepath.Join(dir, "repro.yaml")
+	if code, out, errOut := run(context.Background(), "explore", "-o", repro, path); code != ExitFindings {
+		t.Fatalf("explore: exit %d\n%s%s", code, out, errOut)
+	}
+	if code, out, errOut := run(context.Background(), "replay", repro); code != ExitPass {
+		t.Errorf("replay: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+// A folder check exits with the most serious code: a finding over an
+// incomplete search, and a broken or .yml file over both, with every file
+// still run and named in the summary.
+func TestCheckOfAFolder(t *testing.T) {
+	for _, c := range []struct {
+		dir  string
+		code int
+		want []string
+	}{
+		{"testdata/checks", ExitFindings, []string{
+			"2 checks:", "exit 3  testdata/checks/a_incomplete.yaml", "exit 1  testdata/checks/b_unsafe.yaml"}},
+		{"testdata/checks_broken", ExitError, []string{
+			"3 checks:", "exit 1  testdata/checks_broken/b_unsafe.yaml",
+			"exit 2  testdata/checks_broken/c_broken.yaml", "exit 2  testdata/checks_broken/d_named.yml"}},
+	} {
+		code, out, errOut := run(context.Background(), "check", c.dir)
+		if code != c.code {
+			t.Errorf("%s: exit %d, want %d", c.dir, code, c.code)
+		}
+		for _, want := range c.want {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: no %q in\n%s%s", c.dir, want, out, errOut)
+			}
+		}
+	}
+}
+
+// A search that found nothing but then failed to clean up is an error in a
+// folder too, as it is for a single file.
+func TestCheckOfAFolderCountsALateError(t *testing.T) {
+	defer func(f func(context.Context, string, string, io.Writer) (int, error)) { checkOne = f }(checkOne)
+	checkOne = func(context.Context, string, string, io.Writer) (int, error) {
+		return ExitPass, errors.New("cleanup failed")
+	}
+	var out bytes.Buffer
+	if code, err := checkAll(context.Background(), "testdata/checks", "", &out); code != ExitError || err != nil {
+		t.Errorf("exit %d (%v)\n%s", code, err, out.String())
 	}
 }

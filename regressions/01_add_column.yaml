@@ -1,0 +1,30 @@
+# Regression check for the add-column pattern: the app sessions of
+# corpus/safe/forms/01_add_column.yaml, with the migration read from the file that is
+# deployed. Its search completes in 80 schedules (results/eval.md); the
+# budget leaves room for twice that.
+version: 1
+name: add-column-check
+pattern: add-column
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+  INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  file: ../migrations/01_add_column.sql
+  retry: 3
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, customer_id, total) VALUES (2, 2, 20)
+assert:
+  - SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'status'
+  - SELECT count(*) = 1001 FROM orders
+check:
+  k: 2
+  budget: 200

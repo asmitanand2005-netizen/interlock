@@ -1,0 +1,34 @@
+# Written by interlock explore -o. Run it with: interlock replay <this file>
+version: 1
+finding:
+  kind: queue-stall
+  mechanism: queue-behind-read
+  signature: queue-stall victim=writer/writer.1/orders/RowExclusiveLock/false blocker=migration/migration.1/orders/AccessExclusiveLock/false hold=brief holder=report/report.2/orders/AccessShareLock/true
+schedule:
+  - report.1
+  - report.2
+  - migration.1
+  - writer.1
+workload:
+  version: 1
+  name: drop-index-unsafe
+  pattern: drop-index
+  setup: |
+    CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+    CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+    CREATE INDEX orders_customer_id ON orders (customer_id);
+    INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+    INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+  migration:
+    statements:
+      - sql: DROP INDEX orders_customer_id
+        hold: brief
+  sessions:
+    report:
+      statements:
+        - BEGIN
+        - SELECT count(*) FROM orders
+        - COMMIT
+    writer:
+      statements:
+        - INSERT INTO orders (user_id, customer_id, total) VALUES (2, 2, 20)
