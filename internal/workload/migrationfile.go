@@ -79,6 +79,13 @@ func MigrationFromSQL(sql string) (Migration, error) {
 			if open || len(m.Group) > 0 {
 				return m, fmt.Errorf("only one BEGIN ... COMMIT block is supported")
 			}
+			// The engine opens the group's transaction itself, with no
+			// options, so READ ONLY or an isolation level would be lost.
+			switch strings.Join(strings.Fields(strings.ToUpper(code)), " ") {
+			case "BEGIN", "BEGIN WORK", "BEGIN TRANSACTION", "START TRANSACTION":
+			default:
+				return m, fmt.Errorf("%q: options on BEGIN are not supported in a migration file", code)
+			}
 			open = true
 			continue
 		case txnEnd:

@@ -57,6 +57,8 @@ CREATE INDEX CONCURRENTLY a_x ON a (x);
 		"no statements":  "-- nothing here\n",
 		"timeout inside": "BEGIN; SET lock_timeout = '2s'; ALTER TABLE a ADD COLUMN x int; COMMIT;",
 		"bare unit":      "SET lock_timeout = 2s; ALTER TABLE a ADD COLUMN x int;",
+		"read only":      "BEGIN READ ONLY; ALTER TABLE a ADD COLUMN x int; COMMIT;",
+		"isolation":      "START TRANSACTION ISOLATION LEVEL SERIALIZABLE; ALTER TABLE a ADD COLUMN x int; COMMIT;",
 		"rollback":       "BEGIN; ALTER TABLE a ADD COLUMN x int; ROLLBACK;",
 		"abort":          "BEGIN; ALTER TABLE a ADD COLUMN x int; ABORT;",
 		"escape string":  "ALTER TABLE a ADD COLUMN x text DEFAULT E'it\\'s; here';",
@@ -143,6 +145,16 @@ func TestMigrationFromSQLReadsTheTimeoutAsPostgresDoes(t *testing.T) {
 	} {
 		if _, err := MigrationFromSQL(sql); err != nil {
 			t.Errorf("%q: %v", sql, err)
+		}
+	}
+}
+
+// BEGIN with no options, in any of its spellings, opens the group.
+func TestMigrationFromSQLAcceptsPlainBegin(t *testing.T) {
+	for _, begin := range []string{"BEGIN", "begin work", "BEGIN TRANSACTION", "START   TRANSACTION"} {
+		m, err := MigrationFromSQL(begin + "; ALTER TABLE a ADD COLUMN x int; COMMIT;")
+		if err != nil || len(m.Group) != 1 {
+			t.Errorf("%q: %+v, %v", begin, m, err)
 		}
 	}
 }
