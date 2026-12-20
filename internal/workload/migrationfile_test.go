@@ -56,6 +56,10 @@ CREATE INDEX CONCURRENTLY a_x ON a (x);
 		"savepoint":      "BEGIN; SAVEPOINT s; ALTER TABLE a ADD COLUMN x int; COMMIT;",
 		"no statements":  "-- nothing here\n",
 		"timeout inside": "BEGIN; SET lock_timeout = '2s'; ALTER TABLE a ADD COLUMN x int; COMMIT;",
+		"bare unit":      "SET lock_timeout = 2s; ALTER TABLE a ADD COLUMN x int;",
+		"rollback":       "BEGIN; ALTER TABLE a ADD COLUMN x int; ROLLBACK;",
+		"abort":          "BEGIN; ALTER TABLE a ADD COLUMN x int; ABORT;",
+		"escape string":  "ALTER TABLE a ADD COLUMN x text DEFAULT E'it\\'s; here';",
 	} {
 		if _, err := MigrationFromSQL(sql); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -112,5 +116,24 @@ func TestValidateRefusesFileAndStatements(t *testing.T) {
 		Sessions:  map[string]Session{"a": {Statements: []string{"SELECT 1"}}}}
 	if err := w.Validate(); err == nil || !strings.Contains(err.Error(), "not both") {
 		t.Errorf("got %v", err)
+	}
+}
+
+// The timeout is read the way PostgreSQL reads it: a quoted string, or a bare
+// whole number of milliseconds.
+func TestMigrationFromSQLReadsTheTimeoutAsPostgresDoes(t *testing.T) {
+	for sql, want := range map[string]string{
+		"SET lock_timeout = '2s'; ALTER TABLE a ADD COLUMN x int;":         "2s",
+		"SET lock_timeout TO '500ms'; ALTER TABLE a ADD COLUMN x int;":     "500ms",
+		"SET SESSION lock_timeout = 3000; ALTER TABLE a ADD COLUMN x int;": "3000",
+	} {
+		m, err := MigrationFromSQL(sql)
+		if err != nil || m.Settings["lock_timeout"] != want {
+			t.Errorf("%q: %v, %v; want %s", sql, m.Settings, err, want)
+		}
+	}
+	// A comment that mentions E'...' is not a string.
+	if _, err := MigrationFromSQL("-- no E'...' here\nALTER TABLE a ADD COLUMN x int;"); err != nil {
+		t.Errorf("comment: %v", err)
 	}
 }

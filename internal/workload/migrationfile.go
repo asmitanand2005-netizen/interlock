@@ -8,8 +8,19 @@ import (
 	"strings"
 )
 
-// setLockTimeoutRE matches SET [SESSION] lock_timeout = | TO value.
-var setLockTimeoutRE = regexp.MustCompile(`(?is)^SET\s+(?:SESSION\s+)?lock_timeout\s*(?:=|\s+TO)\s*'?([^';]+?)'?$`)
+// setLockTimeoutRE matches SET [SESSION] lock_timeout = | TO value; the
+// value is checked apart, the way PostgreSQL reads it.
+var setLockTimeoutRE = regexp.MustCompile(`(?is)^SET\s+(?:SESSION\s+)?lock_timeout\s*(?:=|\s+TO)\s*(.*?)\s*$`)
+
+// timeoutValueRE is a value PostgreSQL accepts for lock_timeout: a quoted
+// string ('2s') or a bare whole number of milliseconds (2000). A bare 2s is
+// a syntax error there, so a deploy would run the migration with no timeout.
+var timeoutValueRE = regexp.MustCompile(`^(?:'([^']*)'|([0-9]+))$`)
+
+// escapeStringRE finds an E'...' string, which the scanner does not read
+// (a backslash can escape its quote), so a file holding one is refused
+// rather than split in the wrong place.
+var escapeStringRE = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_$])e'`)
 
 // readMigrationFile fills the migration from its file, when it names one.
 func (w *Workload) readMigrationFile(dir string) error {
@@ -43,6 +54,9 @@ func (w *Workload) readMigrationFile(dir string) error {
 // left to be measured.
 func MigrationFromSQL(sql string) (Migration, error) {
 	var m Migration
+	if escapeStringRE.MatchString(WithoutComments(sql)) {
+		return m, fmt.Errorf("escape strings (E'...') are not supported in a migration file: write the value with standard quoting")
+	}
 	open := false
 	for _, stmt := range SplitStatements(sql) {
 		code := strings.TrimSpace(WithoutComments(stmt))
@@ -50,7 +64,11 @@ func MigrationFromSQL(sql string) (Migration, error) {
 			if len(m.Statements) > 0 || open {
 				return m, fmt.Errorf("SET lock_timeout must come before the first statement: the engine applies it to the whole migration")
 			}
-			m.Settings = map[string]string{"lock_timeout": strings.TrimSpace(v[1])}
+			val := timeoutValueRE.FindStringSubmatch(v[1])
+			if val == nil {
+				return m, fmt.Errorf("SET lock_timeout %s: PostgreSQL would refuse this value, and the migration would run with no timeout; quote it, as in '2s'", v[1])
+			}
+			m.Settings = map[string]string{"lock_timeout": strings.TrimSpace(val[1] + val[2])}
 			continue
 		}
 		switch transactionEffect(stmt) {
@@ -63,6 +81,9 @@ func MigrationFromSQL(sql string) (Migration, error) {
 		case txnEnd:
 			if !open {
 				return m, fmt.Errorf("COMMIT without BEGIN")
+			}
+			if w := strings.Fields(strings.ToUpper(code)); w[0] == "ROLLBACK" || w[0] == "ABORT" {
+				return m, fmt.Errorf("%q undoes the transaction; only a block that ends in COMMIT is supported", code)
 			}
 			if len(m.Group) == 0 {
 				return m, fmt.Errorf("BEGIN ... COMMIT with nothing in it")
