@@ -1,11 +1,13 @@
 package reduce
 
 import (
+	"context"
 	"math/rand/v2"
 	"slices"
 	"testing"
 
 	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
+	"github.com/asmitanand2005-netizen/interlock/internal/pg"
 	"github.com/asmitanand2005-netizen/interlock/internal/workload"
 )
 
@@ -271,5 +273,40 @@ func TestBuildKeepsCleanupSteps(t *testing.T) {
 	want := []string{"migration.1", "migration.timeout", "migration.1.cleanup", "migration.1", "b.1"}
 	if !slices.Equal(got, want) {
 		t.Errorf("projected %v, want %v", got, want)
+	}
+}
+
+// Which session PostgreSQL aborts in a deadlock depends on timing, so a
+// deadlock candidate gets three attempts before it counts as lost; any other
+// finding gets one.
+func TestDeadlockCandidatesGetThreeTries(t *testing.T) {
+	defer func(f func(context.Context, *pg.Server, *pg.Template, *workload.Plan, *Candidate, []string, oracle.Event) (Outcome, error)) {
+		tryOnce = f
+	}(tryOnce)
+	w := sample()
+	w.Migration.Group = nil
+	for _, c := range []struct {
+		name     string
+		kind     oracle.Kind
+		results  []Outcome
+		want     Outcome
+		attempts int
+	}{
+		{"deadlock shown on the third try", oracle.Deadlock, []Outcome{Gone, Gone, Kept}, Kept, 3},
+		{"deadlock lost three times", oracle.Deadlock, []Outcome{Gone, Gone, Gone}, Gone, 3},
+		{"deadlock shown at once", oracle.Deadlock, []Outcome{Kept}, Kept, 1},
+		{"other finding lost once", oracle.QueueStall, []Outcome{Gone, Kept}, Gone, 1},
+	} {
+		attempts := 0
+		tryOnce = func(context.Context, *pg.Server, *pg.Template, *workload.Plan, *Candidate, []string, oracle.Event) (Outcome, error) {
+			o := c.results[attempts]
+			attempts++
+			return o, nil
+		}
+		test := NewTest(context.Background(), nil, nil, w, []string{"a.1"}, oracle.Event{Kind: c.kind, Step: 0})
+		got, err := test(Units(w))
+		if err != nil || got != c.want || attempts != c.attempts {
+			t.Errorf("%s: %v after %d attempts (%v), want %v after %d", c.name, got, attempts, err, c.want, c.attempts)
+		}
 	}
 }

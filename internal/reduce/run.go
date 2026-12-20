@@ -36,7 +36,7 @@ func NewTest(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workload.
 			tries = deadlockTries
 		}
 		for range tries {
-			o, err := try(ctx, srv, tpl, plan, c, prefix, ev)
+			o, err := tryOnce(ctx, srv, tpl, plan, c, prefix, ev)
 			if err != nil || o != Gone {
 				return o, err
 			}
@@ -44,6 +44,9 @@ func NewTest(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workload.
 		return Gone, nil
 	}
 }
+
+// tryOnce runs one attempt at a candidate; tests replace it.
+var tryOnce = try
 
 func try(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.Plan, c *Candidate, prefix []string, ev oracle.Event) (Outcome, error) {
 	trace, err := exec.Replay(ctx, srv, tpl, plan, c.Project(prefix), exec.Options{})
