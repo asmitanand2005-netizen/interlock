@@ -1,0 +1,26 @@
+# Regression check for the create-index pattern: the app sessions of
+# corpus/safe/forms/03_create_index.yaml, with the migration read from the file that is
+# deployed. Its search completes in 4 schedules (results/eval.md); the
+# budget leaves room for twice that.
+version: 1
+name: create-index-check
+pattern: create-index
+setup: |
+  CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+  INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  file: ../migrations/03_create_index.sql
+sessions:
+  checkout:
+    statements:
+      - BEGIN
+      - INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)
+      - COMMIT
+assert:
+  - SELECT indisvalid FROM pg_index WHERE indexrelid = 'orders_user_id'::regclass
+  - SELECT count(*) = 1001 FROM orders
+check:
+  k: 2
+  budget: 50

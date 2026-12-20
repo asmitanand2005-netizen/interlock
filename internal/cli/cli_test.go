@@ -45,9 +45,11 @@ func TestExitCodes(t *testing.T) {
 		{"explore with nothing confirmed", []string{"explore", "testdata/only_row_wait.yaml"}, ExitFindings, []string{"No finding was confirmed (1 not confirmed)"}},
 		{"explore says it ran out after an unconfirmed finding", []string{"explore", "-budget", "12", "testdata/only_row_wait.yaml"}, ExitFindings, []string{"the budget of 12 schedules ran out"}},
 		{"check fails on the unsafe migration", []string{"check", "../../examples/add_column_unsafe.yaml"}, ExitFindings, []string{"queue-stall: CONFIRMED"}},
-		{"check passes on the fixed one", []string{"check", "../../examples/add_column_safe.yaml"}, ExitPass, []string{"search complete (80 schedules)"}},
+		{"check passes on the fixed one", []string{"check", "../../regressions/01_add_column.yaml"}, ExitPass, []string{"search complete (80 schedules)"}},
 		{"check with too small a budget", []string{"check", "testdata/check_small_budget.yaml"}, ExitIncomplete, []string{"INCOMPLETE: the budget of 5 schedules"}},
 		{"check needs its search written down", []string{"check", "testdata/safe.yaml"}, ExitError, []string{"no check"}},
+		{"check of a folder reports the most serious code", []string{"check", "testdata/checks"}, ExitFindings, []string{
+			"== testdata/checks/a_incomplete.yaml", "== testdata/checks/b_unsafe.yaml", "2 checks:", "exit 3  testdata/checks/a_incomplete.yaml", "exit 1  testdata/checks/b_unsafe.yaml"}},
 		{"check takes no other budget", []string{"check", "-budget", "1", "../../examples/add_column_safe.yaml"}, ExitError, []string{"-budget"}},
 		{"replay shows the finding again", []string{"replay", "../../examples/add_column_reproduction.yaml"}, ExitPass, []string{"REPRODUCED"}},
 		{"replay of a deadlock", []string{"replay", "testdata/repro_deadlock.yaml"}, ExitPass, []string{"deadlock: CONFIRMED"}},
@@ -383,5 +385,34 @@ func TestReduceKeepsARetry(t *testing.T) {
 	}
 	if code, out, errOut := run(context.Background(), "replay", small); code != ExitPass {
 		t.Errorf("replay: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+// The regression check reads the migration from its file: with the old
+// migration put back in it, the check fails with the stall, as CI would see
+// a reintroduced unsafe migration. (The fixed file passing is "check passes
+// on the fixed one" in TestExitCodes.)
+func TestRegressionCheckFollowsTheMigrationFile(t *testing.T) {
+	data, err := os.ReadFile("../../regressions/01_add_column.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := os.ReadFile("testdata/unsafe_add_column.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "old.sql"), old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(string(data), "file: ../migrations/01_add_column.sql", "file: old.sql", 1)
+	text = strings.Replace(text, "  retry: 3\n", "", 1) // retry needs the lock_timeout the old file lacks
+	path := filepath.Join(dir, "check.yaml")
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := run(context.Background(), "check", path)
+	if code != ExitFindings || !strings.Contains(out, "queue-stall: CONFIRMED") {
+		t.Errorf("unsafe: exit %d\n%s%s", code, out, errOut)
 	}
 }

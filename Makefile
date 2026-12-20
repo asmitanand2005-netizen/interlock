@@ -1,4 +1,4 @@
-.PHONY: up down test vet bench-reset lint fuzz plant corpus noise test-long eval
+.PHONY: up down test vet bench-reset lint fuzz plant corpus noise test-long eval regress
 
 # Start PostgreSQL 16 and wait until it accepts connections.
 up:
@@ -10,9 +10,11 @@ up:
 down:
 	docker compose down -v
 
-# Run every Go test. Needs the database from `make up`.
+# Run every Go test. Needs the database from `make up`. Go's default limit
+# of 10 minutes per package is near for the CLI tests run three times over,
+# so the limit is set here, and in CI, to 20.
 test:
-	go test ./...
+	go test -timeout 20m ./...
 
 # The same, plus the tests that take several minutes each.
 test-long:
@@ -42,6 +44,12 @@ fuzz:
 # a test catches each. Needs the database from `make up`.
 plant:
 	go run ./scripts/plantbugs
+
+# Every regression check in regressions/, each with the k and budget it pins
+# and its migration read from migrations/. A finding, a broken run or an
+# unfinished search fails it (about 2.5 minutes).
+regress:
+	go run ./cmd/interlock check regressions
 
 # Run all 40 corpus workloads against their labels (about 8 minutes).
 corpus:
