@@ -1,0 +1,39 @@
+# Written by interlock explore -o. Run it with: interlock replay <this file>
+version: 1
+finding:
+  kind: held-lock
+  mechanism: held-across-group
+  signature: held-lock victim=report/report.2/customers/AccessShareLock/false blocker=migration/migration.2/customers/AccessExclusiveLock/true hold=group
+schedule:
+  - migration.group.begin
+  - migration.1
+  - migration.2
+  - report.1
+  - report.2
+workload:
+  version: 1
+  name: hold-one-wait-on-another-unsafe
+  pattern: hold-one-wait-on-another
+  setup: |
+    CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+    CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+    INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+    INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+  migration:
+    statements:
+      - sql: ALTER TABLE orders ADD COLUMN region text
+        hold: brief
+      - sql: ALTER TABLE customers ADD COLUMN region text
+        hold: brief
+    group:
+      - 1
+      - 2
+  sessions:
+    report:
+      statements:
+        - BEGIN
+        - SELECT count(*) FROM customers
+        - COMMIT
+    writer:
+      statements:
+        - INSERT INTO orders (user_id, customer_id, total) VALUES (2, 2, 20)

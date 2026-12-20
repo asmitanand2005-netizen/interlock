@@ -1,0 +1,43 @@
+# Written by interlock explore -o. Run it with: interlock replay <this file>
+version: 1
+finding:
+  kind: held-lock
+  mechanism: held-lock
+  signature: held-lock victim=api/api.1/malware_analyses/RowExclusiveLock/false blocker=migration/migration.4/malware_analyses/ShareLock/true hold=long
+schedule:
+  - migration.1
+  - migration.2
+  - migration.3.begin
+  - migration.3
+  - migration.3.commit
+  - migration.4.begin
+  - migration.4
+  - api.1
+workload:
+  version: 1
+  name: safedep-add-column
+  pattern: add-column
+  setup: |
+    CREATE TABLE malware_analyses (id bigserial PRIMARY KEY, external_id text UNIQUE, is_malware boolean);
+    INSERT INTO malware_analyses (external_id) SELECT 'job-' || g FROM generate_series(1, 100) g;
+  migration:
+    statements:
+      - sql: ALTER TABLE malware_analyses ADD COLUMN publishers jsonb
+        hold: brief
+      - sql: ALTER TABLE malware_analyses ADD COLUMN downloads jsonb
+        hold: brief
+      - sql: CREATE INDEX idx_malware_analyses_publishers ON malware_analyses USING gin (publishers)
+        hold: long
+      - sql: CREATE INDEX idx_malware_analyses_downloads ON malware_analyses USING gin (downloads)
+        hold: long
+  sessions:
+    api:
+      statements:
+        - INSERT INTO malware_analyses (external_id) VALUES ('job-new') ON CONFLICT DO NOTHING
+    worker:
+      statements:
+        - BEGIN
+        - SELECT id FROM malware_analyses WHERE external_id = 'job-1' FOR UPDATE NOWAIT
+        - UPDATE malware_analyses SET is_malware = false WHERE external_id = 'job-1'
+        - COMMIT
+  source: https://root.sigsegv.in/posts/postgresql-locking-trap/

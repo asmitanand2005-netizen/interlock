@@ -1,0 +1,30 @@
+# Written by interlock explore -o. Run it with: interlock replay <this file>
+version: 1
+finding:
+  kind: held-lock
+  mechanism: held-lock
+  signature: held-lock victim=checkout/checkout.2/orders/RowExclusiveLock/false blocker=migration/migration.1/orders/AccessExclusiveLock/true hold=long
+schedule:
+  - migration.1.begin
+  - migration.1
+  - checkout.1
+  - checkout.2
+workload:
+  version: 1
+  name: set-not-null-unsafe
+  pattern: set-not-null
+  setup: |
+    CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+    CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+    INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+    INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+  migration:
+    statements:
+      - sql: ALTER TABLE orders ALTER COLUMN user_id SET NOT NULL
+        hold: long
+  sessions:
+    checkout:
+      statements:
+        - BEGIN
+        - INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)
+        - COMMIT

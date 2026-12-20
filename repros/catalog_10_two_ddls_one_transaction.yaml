@@ -1,0 +1,36 @@
+# Written by interlock explore -o. Run it with: interlock replay <this file>
+version: 1
+finding:
+  kind: held-lock
+  mechanism: held-across-group
+  signature: held-lock victim=checkout/checkout.2/orders/RowExclusiveLock/false blocker=migration/migration.1/orders/AccessExclusiveLock/true hold=group
+schedule:
+  - migration.group.begin
+  - migration.1
+  - migration.2
+  - checkout.1
+  - checkout.2
+workload:
+  version: 1
+  name: two-ddls-one-transaction-unsafe
+  pattern: two-ddls-one-transaction
+  setup: |
+    CREATE TABLE customers (id bigserial PRIMARY KEY, name text);
+    CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, customer_id bigint, total numeric);
+    INSERT INTO customers (name) SELECT 'customer ' || g FROM generate_series(1, 100) g;
+    INSERT INTO orders (user_id, customer_id, total) SELECT g % 100, 1 + g % 100, g FROM generate_series(1, 1000) g;
+  migration:
+    statements:
+      - sql: ALTER TABLE orders ADD COLUMN region text
+        hold: brief
+      - sql: ALTER TABLE orders ADD COLUMN channel text
+        hold: brief
+    group:
+      - 1
+      - 2
+  sessions:
+    checkout:
+      statements:
+        - BEGIN
+        - INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)
+        - COMMIT

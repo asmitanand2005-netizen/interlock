@@ -59,7 +59,9 @@ jobs:
       # every test three times, because determinism is the core claim. The
       # load test runs once, on its own: it fills the server with CPU-burning
       # queries, which would slow the other packages' tests.
-      - run: go test -race -count=3 -skip TestTimeoutStepUnderLoad ./...
+      # Go's default limit is 10 minutes per package; the CLI tests run three
+      # times under -race come near it.
+      - run: go test -race -count=3 -timeout 20m -skip TestTimeoutStepUnderLoad ./...
       - run: go test -race -count=1 -run TestTimeoutStepUnderLoad ./internal/exec
       # Three of the corpus's five groups against their labels: 23 of the 40
       # workloads. The hard negatives and the noisy variants take longer and
@@ -75,6 +77,14 @@ jobs:
           ./interlock-ci check examples/add_column_unsafe.yaml || code=$?
           test "$code" -eq 1
       - run: ./interlock-ci replay examples/add_column_reproduction.yaml
+      # Each catalog and incident stall, saved with explore -o, must show its
+      # finding again and be confirmed.
+      - name: Every reproduction file shows its stall again
+        run: |
+          for f in repros/*.yaml; do
+            echo "== $f"
+            ./interlock-ci replay "$f" || exit 1
+          done
       - run: ./interlock-ci corpus corpus/stall/catalog
       - run: ./interlock-ci corpus corpus/stall/incident
       - run: ./interlock-ci corpus corpus/safe/forms
