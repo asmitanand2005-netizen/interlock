@@ -376,3 +376,7 @@ to the explanation text, update the expected output with
 | `blind/` | the blind test set, its answers and its result |
 | `scripts/plantbugs` | the deliberate bugs |
 | `docs/DESIGN.md` | why it is built this way |
+
+## License
+
+MIT. See `LICENSE`.
