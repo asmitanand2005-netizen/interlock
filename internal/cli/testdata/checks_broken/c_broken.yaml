@@ -1,0 +1,10 @@
+# A check whose migration file is missing: exit 2, and the others still run.
+version: 1
+name: broken
+setup: CREATE TABLE t (id int)
+migration:
+  file: none.sql
+sessions:
+  a:
+    statements: [SELECT 1]
+check: {k: 2, budget: 10}

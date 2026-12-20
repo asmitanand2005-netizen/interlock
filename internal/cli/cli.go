@@ -155,12 +155,11 @@ func explorePath(ctx context.Context, path, dsn string, maxK int, opts explore.O
 	return search(ctx, w, dsn, maxK, opts, reproPath, out)
 }
 
-// checkPath is explore with the search written in the file, so a check
-// cannot quietly cover less than it did when it was written.
 // checkAll checks one workload file, or every .yaml file in a folder, in
 // name order. For a folder the exit code is the most serious one: a broken
 // run (2), then a finding (1), then an incomplete search (3). A broken file
-// does not stop the others.
+// does not stop the others, and a .yml file counts as broken, so a check
+// cannot be skipped by its file name.
 func checkAll(ctx context.Context, path, dsn string, out io.Writer) (int, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -173,7 +172,11 @@ func checkAll(ctx context.Context, path, dsn string, out io.Writer) (int, error)
 	if err != nil {
 		return ExitError, err
 	}
-	if len(files) == 0 {
+	yml, err := filepath.Glob(filepath.Join(path, "*.yml"))
+	if err != nil {
+		return ExitError, err
+	}
+	if len(files)+len(yml) == 0 {
 		return ExitError, fmt.Errorf("%s: no .yaml workloads", path)
 	}
 	rank := map[int]int{ExitPass: 0, ExitIncomplete: 1, ExitFindings: 2, ExitError: 3}
@@ -181,8 +184,10 @@ func checkAll(ctx context.Context, path, dsn string, out io.Writer) (int, error)
 	var summary []string
 	for _, f := range files {
 		sayf(out, "== %s\n", filepath.ToSlash(f))
-		code, err := checkPath(ctx, f, dsn, out)
+		code, err := checkOne(ctx, f, dsn, out)
 		if err != nil {
+			// Also a cleanup that failed after the search had its result.
+			code = ExitError
 			sayf(out, "error: %v\n", err)
 			if ctx.Err() != nil {
 				return ExitError, err
@@ -194,10 +199,20 @@ func checkAll(ctx context.Context, path, dsn string, out io.Writer) (int, error)
 			worst = code
 		}
 	}
-	sayf(out, "%d checks:\n%s\n", len(files), strings.Join(summary, "\n"))
+	for _, f := range yml {
+		sayf(out, "== %s\nerror: rename it to .yaml; checks run only .yaml files\n\n", filepath.ToSlash(f))
+		summary = append(summary, fmt.Sprintf("  exit %d  %s", ExitError, filepath.ToSlash(f)))
+		worst = ExitError
+	}
+	sayf(out, "%d checks:\n%s\n", len(files)+len(yml), strings.Join(summary, "\n"))
 	return worst, nil
 }
 
+// checkOne checks one file of a folder; tests replace it.
+var checkOne = checkPath
+
+// checkPath is explore with the search written in the file, so a check
+// cannot quietly cover less than it did when it was written.
 func checkPath(ctx context.Context, path, dsn string, out io.Writer) (int, error) {
 	w, err := workload.Load(path)
 	if err != nil {

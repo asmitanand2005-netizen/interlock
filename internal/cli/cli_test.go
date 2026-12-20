@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,11 +46,9 @@ func TestExitCodes(t *testing.T) {
 		{"explore with nothing confirmed", []string{"explore", "testdata/only_row_wait.yaml"}, ExitFindings, []string{"No finding was confirmed (1 not confirmed)"}},
 		{"explore says it ran out after an unconfirmed finding", []string{"explore", "-budget", "12", "testdata/only_row_wait.yaml"}, ExitFindings, []string{"the budget of 12 schedules ran out"}},
 		{"check fails on the unsafe migration", []string{"check", "../../examples/add_column_unsafe.yaml"}, ExitFindings, []string{"queue-stall: CONFIRMED"}},
-		{"check passes on the fixed one", []string{"check", "../../regressions/01_add_column.yaml"}, ExitPass, []string{"search complete (80 schedules)"}},
+		{"check passes on the fixed one", []string{"check", "../../examples/add_column_safe.yaml"}, ExitPass, []string{"search complete (80 schedules)"}},
 		{"check with too small a budget", []string{"check", "testdata/check_small_budget.yaml"}, ExitIncomplete, []string{"INCOMPLETE: the budget of 5 schedules"}},
 		{"check needs its search written down", []string{"check", "testdata/safe.yaml"}, ExitError, []string{"no check"}},
-		{"check of a folder reports the most serious code", []string{"check", "testdata/checks"}, ExitFindings, []string{
-			"== testdata/checks/a_incomplete.yaml", "== testdata/checks/b_unsafe.yaml", "2 checks:", "exit 3  testdata/checks/a_incomplete.yaml", "exit 1  testdata/checks/b_unsafe.yaml"}},
 		{"check takes no other budget", []string{"check", "-budget", "1", "../../examples/add_column_safe.yaml"}, ExitError, []string{"-budget"}},
 		{"replay shows the finding again", []string{"replay", "../../examples/add_column_reproduction.yaml"}, ExitPass, []string{"REPRODUCED"}},
 		{"replay of a deadlock", []string{"replay", "testdata/repro_deadlock.yaml"}, ExitPass, []string{"deadlock: CONFIRMED"}},
@@ -390,8 +389,8 @@ func TestReduceKeepsARetry(t *testing.T) {
 
 // The regression check reads the migration from its file: with the old
 // migration put back in it, the check fails with the stall, as CI would see
-// a reintroduced unsafe migration. (The fixed file passing is "check passes
-// on the fixed one" in TestExitCodes.)
+// a reintroduced unsafe migration. (The fixed files passing is make regress,
+// which CI runs.)
 func TestRegressionCheckFollowsTheMigrationFile(t *testing.T) {
 	data, err := os.ReadFile("../../regressions/01_add_column.yaml")
 	if err != nil {
@@ -423,5 +422,45 @@ func TestRegressionCheckFollowsTheMigrationFile(t *testing.T) {
 	}
 	if code, out, errOut := run(context.Background(), "replay", repro); code != ExitPass {
 		t.Errorf("replay: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+// A folder check exits with the most serious code: a finding over an
+// incomplete search, and a broken or .yml file over both, with every file
+// still run and named in the summary.
+func TestCheckOfAFolder(t *testing.T) {
+	for _, c := range []struct {
+		dir  string
+		code int
+		want []string
+	}{
+		{"testdata/checks", ExitFindings, []string{
+			"2 checks:", "exit 3  testdata/checks/a_incomplete.yaml", "exit 1  testdata/checks/b_unsafe.yaml"}},
+		{"testdata/checks_broken", ExitError, []string{
+			"3 checks:", "exit 1  testdata/checks_broken/b_unsafe.yaml",
+			"exit 2  testdata/checks_broken/c_broken.yaml", "exit 2  testdata/checks_broken/d_named.yml"}},
+	} {
+		code, out, errOut := run(context.Background(), "check", c.dir)
+		if code != c.code {
+			t.Errorf("%s: exit %d, want %d", c.dir, code, c.code)
+		}
+		for _, want := range c.want {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: no %q in\n%s%s", c.dir, want, out, errOut)
+			}
+		}
+	}
+}
+
+// A search that found nothing but then failed to clean up is an error in a
+// folder too, as it is for a single file.
+func TestCheckOfAFolderCountsALateError(t *testing.T) {
+	defer func(f func(context.Context, string, string, io.Writer) (int, error)) { checkOne = f }(checkOne)
+	checkOne = func(context.Context, string, string, io.Writer) (int, error) {
+		return ExitPass, errors.New("cleanup failed")
+	}
+	var out bytes.Buffer
+	if code, err := checkAll(context.Background(), "testdata/checks", "", &out); code != ExitError || err != nil {
+		t.Errorf("exit %d (%v)\n%s", code, err, out.String())
 	}
 }
