@@ -226,6 +226,8 @@ var bugs = []bug{
 		"m.File = \"\" // read", "_ = m // read", "./internal/workload", "TestLoadReadsTheMigrationFile"},
 	{"a bare timeout unit is accepted", "internal/workload/migrationfile.go",
 		"var timeoutValueRE = regexp.MustCompile(`^(?:'([^']*)'|([0-9]+))$`)", "var timeoutValueRE = regexp.MustCompile(`^(?:'([^']*)'|([0-9a-z]+))$`)", "./internal/workload", "TestMigrationFromSQL$"},
+	{"an escape string is split anyway", "internal/workload/migrationfile.go",
+		"escapeStringRE.MatchString(code) {", "false && escapeStringRE.MatchString(code) {", "./internal/workload", "TestMigrationFromSQL$"},
 	{"a ROLLBACK block reads as committed", "internal/workload/migrationfile.go",
 		"w[0] == \"ROLLBACK\" || w[0] == \"ABORT\"", "false && w[0] == \"\"", "./internal/workload", "TestMigrationFromSQL$"},
 	{"a folder check ignores an error", "internal/cli/cli.go",
