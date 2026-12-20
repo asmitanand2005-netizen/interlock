@@ -234,6 +234,8 @@ var bugs = []bug{
 		"switch strings.Join(strings.Fields(strings.ToUpper(code)), \" \") {", "switch \"BEGIN\" {", "./internal/workload", "TestMigrationFromSQL$"},
 	{"upper-case .YAML is skipped", "internal/cli/cli.go",
 		"switch strings.ToLower(filepath.Ext(e.Name())) {", "switch filepath.Ext(e.Name()) {", "./internal/cli", "TestWorkloadFiles"},
+	{"a deadlock candidate gets one try", "internal/reduce/run.go",
+		"tries = deadlockTries", "tries = 1", "./internal/reduce", "TestDeadlockCandidatesGetThreeTries"},
 	{"a ROLLBACK block reads as committed", "internal/workload/migrationfile.go",
 		"w[0] == \"ROLLBACK\" || w[0] == \"ABORT\"", "false && w[0] == \"\"", "./internal/workload", "TestMigrationFromSQL$"},
 	{"a folder check ignores an error", "internal/cli/cli.go",
