@@ -515,6 +515,9 @@ func (e *Executor) settle(ctx context.Context) ([]Statement, [][]string, error) 
 				// Every cycle seen while settling is kept, with the locks of
 				// its sessions as first seen.
 				for _, c := range cs {
+					if forgetPolledCycles {
+						continue
+					}
 					if !slices.ContainsFunc(cycles, func(o []string) bool { return slices.Equal(o, c) }) {
 						cycles = append(cycles, c)
 						if err := e.captureCycleLocks(ctx, c); err != nil {
@@ -923,6 +926,11 @@ func oidOf(rel string) uint64 {
 	}
 	return n
 }
+
+// forgetPolledCycles makes settle act as a poll that saw no cycle in time,
+// while it still waits for PostgreSQL to break the cycle. Only tests set it:
+// a starved poll cannot be made on demand.
+var forgetPolledCycles = false
 
 // errorCycles returns the cycles the deadlock errors among finished name,
 // each once, sorted, in the order the statements appear.

@@ -538,3 +538,19 @@ func TestNamedLocksDropsUnwaitedUncommitted(t *testing.T) {
 		t.Fatalf("namedLocks = %+v\nwant %+v", got, want)
 	}
 }
+
+// When the poll misses a deadlock that PostgreSQL has already broken, the
+// step still has the cycle, from the error, and says where it came from.
+func TestMissedCycleComesFromTheError(t *testing.T) {
+	forgetPolledCycles = true
+	defer func() { forgetPolledCycles = false }()
+	ctx, srv, tpl, plan := fixture(t, "deadlock")
+	trace, err := Run(ctx, srv, tpl, plan, []string{"a.1", "a.2", "b.1", "b.2", "a.3", "b.3", "a.4", "b.4"}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	closing := trace.Steps[5]
+	if !reflect.DeepEqual(closing.Cycle, []string{"a", "b"}) || closing.CycleFrom != "error" || len(closing.CycleLocks) != 0 {
+		t.Fatalf("cycle %v from %q, %d cycle locks\n%s", closing.Cycle, closing.CycleFrom, len(closing.CycleLocks), closing)
+	}
+}
