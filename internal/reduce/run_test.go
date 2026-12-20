@@ -80,3 +80,32 @@ func TestUnresolvedWhenTheScheduleCannotBeFollowed(t *testing.T) {
 		t.Errorf("%v, %v; want unresolved", o, err)
 	}
 }
+
+// A search that never meets the finding reports a miss, with the schedules
+// it ran, not a find.
+func TestRediscoverReportsAMiss(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	srv, err := pg.Open(ctx, pg.DSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = srv.Close(context.WithoutCancel(ctx)) }()
+	w, err := workload.Load("testdata/two_statements.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl, err := srv.NewTemplate(ctx, w.Setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tpl.Drop(context.WithoutCancel(ctx)) }()
+	r := &Result{Candidate: Build(w, Units(w))}
+	// No app session waits for the migration here, so no queue stall can
+	// show up in any schedule.
+	never := oracle.Event{Kind: oracle.QueueStall, Victim: &oracle.Party{Session: "report", Step: "report.2"}, Blocker: &oracle.Party{Session: "migration", Step: "migration.1"}}
+	found, n, err := Rediscover(ctx, srv, tpl, r, never, 2, 1000)
+	if err != nil || found || n == 0 {
+		t.Errorf("found %v after %d schedules (%v), want a miss after a complete search", found, n, err)
+	}
+}

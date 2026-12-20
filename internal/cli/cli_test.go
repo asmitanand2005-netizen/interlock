@@ -372,3 +372,16 @@ func TestReduceShrinksAReproduction(t *testing.T) {
 		t.Errorf("replay: exit %d\n%s%s", code, out, errOut)
 	}
 }
+
+// A reproduction whose schedule has a retry's cleanup step still reduces,
+// and the smaller file replays.
+func TestReduceKeepsARetry(t *testing.T) {
+	small := filepath.Join(t.TempDir(), "small.yaml")
+	code, out, errOut := run(context.Background(), "reduce", "-o", small, "testdata/retry_cleanup_repro.yaml")
+	if code != ExitPass {
+		t.Fatalf("reduce: exit %d\n%s%s", code, out, errOut)
+	}
+	if code, out, errOut := run(context.Background(), "replay", small); code != ExitPass {
+		t.Errorf("replay: exit %d\n%s%s", code, out, errOut)
+	}
+}

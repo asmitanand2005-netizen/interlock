@@ -1,0 +1,45 @@
+# A held lock found after a CREATE INDEX CONCURRENTLY timed out, was
+# cleaned up and retried: the schedule has a migration.1.cleanup step.
+version: 1
+finding:
+  kind: held-lock
+  mechanism: held-lock
+  signature: held-lock victim=reader/reader.1/orders/AccessShareLock/false blocker=migration/migration.2/orders/AccessExclusiveLock/true hold=long
+schedule:
+  - writer.1
+  - writer.2
+  - migration.1
+  - migration.timeout
+  - writer.3
+  - migration.1.cleanup
+  - migration.1
+  - migration.2.begin
+  - migration.2
+  - reader.1
+workload:
+  version: 1
+  name: c7-retry
+  setup: |
+    CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);
+    INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+  migration:
+    settings:
+      lock_timeout: 2s
+    retry: 1
+    statements:
+      - sql: CREATE INDEX CONCURRENTLY orders_user_idx ON orders (user_id)
+        hold: brief
+      - sql: ALTER TABLE orders ADD COLUMN x text
+        hold: long
+  sessions:
+    noise:
+      statements:
+        - SELECT 1
+    reader:
+      statements:
+        - SELECT count(*) FROM orders
+    writer:
+      statements:
+        - BEGIN
+        - INSERT INTO orders (user_id, total) VALUES (1, 10)
+        - COMMIT

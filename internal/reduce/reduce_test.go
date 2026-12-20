@@ -260,3 +260,16 @@ func TestBuildMovesBoundariesTogether(t *testing.T) {
 		t.Errorf("statements %d and %d", Statements(sample()), Statements(with.Workload))
 	}
 }
+
+// A retried CREATE INDEX CONCURRENTLY has a cleanup step before its retry;
+// it keeps its statement's new name, or the schedule cannot be followed.
+func TestBuildKeepsCleanupSteps(t *testing.T) {
+	w := sample()
+	w.Migration.Group = nil
+	c := Build(w, []Unit{{"migration", 3}, {"b", 1}})
+	got := c.Project([]string{"migration.3", "migration.timeout", "migration.3.cleanup", "migration.3", "b.1"})
+	want := []string{"migration.1", "migration.timeout", "migration.1.cleanup", "migration.1", "b.1"}
+	if !slices.Equal(got, want) {
+		t.Errorf("projected %v, want %v", got, want)
+	}
+}

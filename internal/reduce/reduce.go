@@ -93,6 +93,7 @@ func Build(w *workload.Workload, keep []Unit) *Candidate {
 		link(old, new)
 		link(old+".begin", new+".begin")
 		link(old+".commit", new+".commit")
+		link(old+".cleanup", new+".cleanup") // queued before a retry (workload.CleanupStep)
 		if inGroup(n) {
 			nm.Group = append(nm.Group, k)
 		}
