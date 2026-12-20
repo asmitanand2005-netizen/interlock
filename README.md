@@ -38,8 +38,7 @@ again, took only the migration out, and the app went on.
 You need Go (the version in `go.mod`), Docker and GNU make.
 
 ```
-make up      # start PostgreSQL 16 in Docker
-go run ./cmd/interlock explore examples/add_column_unsafe.yaml
+make demo    # start PostgreSQL 16 in Docker and explain the stall above
 go run ./cmd/interlock explore -all examples/add_column_safe.yaml
 make down    # stop it and delete its data
 ```
@@ -129,6 +128,23 @@ sessions:
 - Unknown keys are refused, and errors name the file and line.
 
 ## How it works
+
+```mermaid
+flowchart LR
+  W[workload.yaml<br/>schema, migration, app sessions] --> L[loader]
+  M[migration .sql] -.-> L
+  L --> P[probe<br/>measures each lock hold]
+  P --> S[scheduler<br/>bounded DFS or random]
+  S -->|next schedule| X[executor<br/>fresh database per schedule,<br/>one step at a time]
+  X -->|lock state after each step| O[oracle<br/>queue stall, held lock, deadlock]
+  O -->|outcome| S
+  O -->|finding| C[confirm<br/>replay, take the migration out]
+  C --> E[explanation and<br/>reproduction file]
+  E --> R[reduce<br/>delta debugging]
+  E --> K[check in CI<br/>search the fixed migration]
+```
+
+Why each piece works the way it does is in `docs/DESIGN.md`.
 
 **One statement at a time.** Interlock sends a statement, waits until it
 returns or is waiting for a lock, records the locks, then sends the next one.
@@ -282,8 +298,26 @@ in each of the 6. Details in `blind/RESULT.md`.
 ## Limits
 
 - Only PostgreSQL 16 is supported.
+- One migration session and at most three app sessions, each a straight list
+  of SQL statements.
 - Only table locks are classified. Waits on row locks are reported but never
-  fail a schedule.
+  fail a schedule, so a backfill is assumed to touch rows no app session
+  writes at the same time.
+- A pass covers every schedule within the preemption bound (2 by default),
+  not every possible schedule.
+- The SQL scanner does not understand `E'...'` strings, and splits
+  `BEGIN ATOMIC ... END` function bodies and multi-statement rules at their
+  inner semicolons.
+- A deadlock's cycle is read from PostgreSQL's error detail, which assumes
+  English server messages; the locks seen while polling are the fallback.
+- A migration file may hold one `BEGIN` ... `COMMIT` block; more are refused.
+- Reduction is 1-minimal: removing any one more statement loses the finding,
+  but a smaller set needing two removals at once can be missed.
+- Searches run one at a time; running several in one process is not
+  supported.
+- The corpus was written alongside the tool, and the blind test's single run
+  gave no score (see the evaluation above); one workload from a real project
+  would be a stronger test than either.
 - Time a statement spends without reading a table (`pg_sleep`) is not seen
   when its lock is measured, and an `UPDATE` that reaches many rows through
   an index counts as a small batch.
@@ -330,3 +364,4 @@ to the explanation text, update the expected output with
 | `repros/` | a reproduction file for each catalog and incident stall |
 | `blind/` | the blind test set, its answers and its result |
 | `scripts/plantbugs` | the deliberate bugs |
+| `docs/DESIGN.md` | why it is built this way |
