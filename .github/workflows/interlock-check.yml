@@ -1,0 +1,64 @@
+# Runs every Interlock check in CHECKS against PostgreSQL 16 and fails if any
+# schedule stalls the app, a run breaks, or a search does not finish within
+# its budget.
+#
+# To use it in your own repository, copy this file and set CHECKS to the
+# folder of your workload files. Each one needs a check: {k: ..., budget: ...}
+# section, and should read its migration from the file you deploy
+# (migration: {file: ../migrations/0042.sql}). See the README for the format.
+name: interlock-check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CHECKS: regressions
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+        env:
+          POSTGRES_USER: interlock
+          POSTGRES_PASSWORD: interlock
+          POSTGRES_DB: interlock
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U interlock -d interlock"
+          --health-interval 1s
+          --health-timeout 3s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      # Every run's database is thrown away, so durability buys nothing, and
+      # autovacuum would take locks no schedule controls.
+      - name: Server settings
+        env:
+          PGPASSWORD: interlock
+        run: |
+          psql -h localhost -U interlock -d interlock -v ON_ERROR_STOP=1 \
+            -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET synchronous_commit = off" \
+            -c "ALTER SYSTEM SET autovacuum = off" \
+            -c "SELECT pg_reload_conf()"
+      # In Interlock's own repository this builds the code under test;
+      # anywhere else it installs the latest version.
+      - name: Install interlock
+        run: |
+          if grep -qs '^module github.com/asmitanand2005-netizen/interlock$' go.mod; then
+            go install ./cmd/interlock
+          else
+            go install github.com/asmitanand2005-netizen/interlock/cmd/interlock@latest
+          fi
+      - name: Check every workload
+        env:
+          INTERLOCK_DSN: postgres://interlock:interlock@localhost:5432/interlock?sslmode=disable
+        run: interlock check "$CHECKS"
