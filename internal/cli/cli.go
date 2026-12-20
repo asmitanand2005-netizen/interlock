@@ -34,7 +34,7 @@ const (
 )
 
 const usage = `usage: interlock explore [flags] workload.yaml
-       interlock check [flags] workload.yaml
+       interlock check [flags] workload.yaml|dir
        interlock replay [flags] reproduction.yaml
        interlock reduce -o small.yaml reproduction.yaml
        interlock corpus [flags] dir
@@ -48,7 +48,9 @@ confirms, or at a schedule that fails for another reason. One that is not
 confirmed is reported, exits 1 and does not stop it, so such a search can run
 to its budget. With -o one finding is also written to a reproduction file.
 check does the same search with the k and budget written in the workload file
-(check: {k: 2, budget: 200}). It is meant for CI.
+(check: {k: 2, budget: 200}). It is meant for CI. Given a folder, it checks
+every .yaml file in it and exits with the most serious code (2, then 1,
+then 3).
 replay runs the one schedule in a reproduction file.
 reduce shrinks the workload in a reproduction file to the statements its
 finding needs (delta debugging over statements; a BEGIN goes with its
@@ -121,7 +123,7 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "eval":
 		code, err = evalPath(ctx, fs.Arg(0), *dsn, squawk, outDir, stdout)
 	case "check":
-		code, err = checkPath(ctx, fs.Arg(0), *dsn, stdout)
+		code, err = checkAll(ctx, fs.Arg(0), *dsn, stdout)
 	default:
 		code, err = explorePath(ctx, fs.Arg(0), *dsn, maxK, explore.Options{Budget: budget, All: all}, reproPath, stdout)
 	}
@@ -155,6 +157,47 @@ func explorePath(ctx context.Context, path, dsn string, maxK int, opts explore.O
 
 // checkPath is explore with the search written in the file, so a check
 // cannot quietly cover less than it did when it was written.
+// checkAll checks one workload file, or every .yaml file in a folder, in
+// name order. For a folder the exit code is the most serious one: a broken
+// run (2), then a finding (1), then an incomplete search (3). A broken file
+// does not stop the others.
+func checkAll(ctx context.Context, path, dsn string, out io.Writer) (int, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return ExitError, err
+	}
+	if !info.IsDir() {
+		return checkPath(ctx, path, dsn, out)
+	}
+	files, err := filepath.Glob(filepath.Join(path, "*.yaml"))
+	if err != nil {
+		return ExitError, err
+	}
+	if len(files) == 0 {
+		return ExitError, fmt.Errorf("%s: no .yaml workloads", path)
+	}
+	rank := map[int]int{ExitPass: 0, ExitIncomplete: 1, ExitFindings: 2, ExitError: 3}
+	worst := ExitPass
+	var summary []string
+	for _, f := range files {
+		sayf(out, "== %s\n", filepath.ToSlash(f))
+		code, err := checkPath(ctx, f, dsn, out)
+		if err != nil {
+			sayf(out, "error: %v\n", err)
+			if ctx.Err() != nil {
+				return ExitError, err
+			}
+		}
+		sayln(out)
+		summary = append(summary, fmt.Sprintf("  exit %d  %s", code, filepath.ToSlash(f)))
+		if rank[code] > rank[worst] {
+			worst = code
+		}
+	}
+	sayf(out, "%d checks:\n%s\n", len(files), strings.Join(summary, "\n"))
+	return worst, nil
+}
+
 func checkPath(ctx context.Context, path, dsn string, out io.Writer) (int, error) {
 	w, err := workload.Load(path)
 	if err != nil {
