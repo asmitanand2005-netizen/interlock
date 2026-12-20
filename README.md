@@ -43,6 +43,9 @@ go run ./cmd/interlock explore -all examples/add_column_safe.yaml
 make down    # stop it and delete its data
 ```
 
+The database listens on port 5432, so stop a local PostgreSQL first, or the
+container cannot start.
+
 The second example is the same change with `lock_timeout` and retries. It
 passes in every order tried:
 
@@ -116,7 +119,8 @@ sessions:
       - INSERT INTO orders (user_id, total) VALUES (1, 10)
 ```
 
-- There can be up to three app sessions.
+- There can be up to three app sessions. Each must end every transaction it
+  opens (`COMMIT` or `ROLLBACK`); a session left inside one is refused.
 - `migration` also takes `settings` (such as `lock_timeout`), `retry`, and
   `group` for statements that share one transaction. Or `file:` names the SQL
   script instead: `SET lock_timeout` (quoted, or a whole number of
@@ -125,6 +129,9 @@ sessions:
   `E'...'` strings are refused rather than guessed.
 - `assert` lists queries that must return true at the end.
 - `check` pins the search for `interlock check`.
+- Real timers are refused: no `statement_timeout`, `idle_in_transaction_session_timeout`
+  or other `*_timeout` in settings or statements. Only the migration's
+  `lock_timeout` is accepted, and Interlock plays it as a step.
 - Unknown keys are refused, and errors name the file and line.
 
 ## How it works
@@ -310,7 +317,11 @@ in each of the 6. Details in `blind/RESULT.md`.
   inner semicolons.
 - A deadlock's cycle is read from PostgreSQL's error detail, which assumes
   English server messages; the locks seen while polling are the fallback.
-- A migration file may hold one `BEGIN` ... `COMMIT` block; more are refused.
+- A migration has at most one `group` (one transaction of several
+  statements), and a migration file at most one `BEGIN` ... `COMMIT` block.
+- `retry` is refused for `REINDEX CONCURRENTLY` and `DETACH PARTITION
+  CONCURRENTLY`: a cancelled one leaves state behind that Interlock does not
+  clean up.
 - Reduction is 1-minimal: removing any one more statement loses the finding,
   but a smaller set needing two removals at once can be missed.
 - Searches run one at a time; running several in one process is not

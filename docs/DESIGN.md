@@ -100,8 +100,9 @@ check that a search still finds it.
 A fix changes the migration's steps, so a saved schedule no longer points at
 the same work. The regression check searches the fixed migration again with
 the bound and budget written in its file, and fails if any schedule stalls,
-if a run breaks, or if the budget is too small to finish. It reads the
-migration from the file that is deployed, so the check cannot drift from it.
+if a run breaks, or if the budget is too small to finish. It can read the
+migration from the file that is deployed (`migration: {file: ...}`), as the
+checks in `regressions/` do, so the check cannot drift from it.
 A reproduction file replays the original stall, to show it still happens.
 
 ## Numbers that could have come out differently
