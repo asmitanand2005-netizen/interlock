@@ -103,6 +103,7 @@ jobs:
       # oracle on every run; longer runs are local (make fuzz).
       - run: go test -run '^$' -fuzz=FuzzParse -fuzztime=20s ./internal/workload
       - run: go test -run '^$' -fuzz=FuzzScanSQL -fuzztime=20s ./internal/workload
+      - run: go test -run '^$' -fuzz=FuzzSplitStatements -fuzztime=20s ./internal/workload
       - run: go test -run '^$' -fuzz=FuzzEdges -fuzztime=20s ./internal/oracle
       - run: go test -run '^$' -fuzz=FuzzAnalyze -fuzztime=20s ./internal/oracle
       # A failing fuzz input is saved under testdata/fuzz; keep it so it can

@@ -27,6 +27,11 @@ func WithoutComments(sql string) string {
 	return code
 }
 
+// sqlSpace is the whitespace PostgreSQL 16's lexer skips: space, tab,
+// newline, carriage return and form feed. Not vertical tab: the server
+// answers "syntax error at or near" one.
+const sqlSpace = " \t\n\r\f"
+
 // scan also returns the byte offsets of the semicolons that end statements,
 // the ones outside comments, literals and dollar quotes.
 func scan(sql string, keepLiterals bool) (code string, statements int, ends []int) {
@@ -121,7 +126,7 @@ func scan(sql string, keepLiterals bool) (code string, statements int, ends []in
 			b.WriteByte(c)
 			i++
 		default:
-			if c != ' ' && c != '\t' && c != '\n' && c != '\r' {
+			if !strings.ContainsRune(sqlSpace, rune(c)) {
 				nonEmpty = true
 			}
 			b.WriteByte(c)
@@ -141,7 +146,7 @@ func SplitStatements(sql string) []string {
 	var out []string
 	start := 0
 	for _, e := range append(ends, len(sql)) {
-		piece := strings.TrimSpace(sql[start:e])
+		piece := strings.Trim(sql[start:e], sqlSpace)
 		if _, n := scanSQL(piece); n > 0 {
 			out = append(out, piece)
 		}
@@ -186,7 +191,7 @@ func keyword(sql string) string {
 func words(sql string) []string {
 	code, _ := scanSQL(sql)
 	return strings.FieldsFunc(strings.ToUpper(code), func(r rune) bool {
-		return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == ';' || r == '('
+		return strings.ContainsRune(sqlSpace, r) || r == ';' || r == '('
 	})
 }
 

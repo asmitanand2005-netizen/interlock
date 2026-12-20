@@ -115,3 +115,38 @@ func FuzzScanSQL(f *testing.F) {
 		}
 	})
 }
+
+// FuzzSplitStatements checks the splitter a migration file is read with.
+// Whatever the script, each piece is one statement by the scanner's own
+// count, non-empty and trimmed, the pieces come in the script's order, and
+// there are as many as the scanner counts statements.
+func FuzzSplitStatements(f *testing.F) {
+	for _, s := range []string{
+		"SET lock_timeout = '2s'; ALTER TABLE a ADD COLUMN x int;",
+		"-- h;\nSELECT 1; /* a; */ SELECT 2",
+		"CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ SELECT 1; $$; SELECT 3",
+		`SELECT ";"; SELECT 'x;y'`, "'unterminated; x", ";;;", "",
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, sql string) {
+		pieces := SplitStatements(sql)
+		if _, n := scanSQL(sql); len(pieces) != n {
+			t.Fatalf("%q: %d pieces, but the scanner counts %d statements: %q", sql, len(pieces), n, pieces)
+		}
+		at := 0
+		for _, p := range pieces {
+			if p == "" || p != strings.Trim(p, sqlSpace) {
+				t.Fatalf("%q: piece %q is empty or untrimmed", sql, p)
+			}
+			if _, n := scanSQL(p); n != 1 {
+				t.Fatalf("%q: piece %q holds %d statements", sql, p, n)
+			}
+			i := strings.Index(sql[at:], p)
+			if i < 0 {
+				t.Fatalf("%q: piece %q is not in the script after offset %d", sql, p, at)
+			}
+			at += i + len(p)
+		}
+	})
+}

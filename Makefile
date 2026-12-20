@@ -41,10 +41,12 @@ bench-reset:
 lint:
 	golangci-lint run ./...
 
-# Fuzz the YAML loader, the SQL scanner and the oracle, 2 minutes per target.
+# Fuzz the YAML loader, the SQL scanner and splitter, and the oracle, 2 minutes
+# per target.
 fuzz:
 	go test ./internal/workload -run '^$$' -fuzz=FuzzParse -fuzztime=2m
 	go test ./internal/workload -run '^$$' -fuzz=FuzzScanSQL -fuzztime=2m
+	go test ./internal/workload -run '^$$' -fuzz=FuzzSplitStatements -fuzztime=2m
 	go test ./internal/oracle -run '^$$' -fuzz=FuzzEdges -fuzztime=2m
 	go test ./internal/oracle -run '^$$' -fuzz=FuzzAnalyze -fuzztime=2m
 
