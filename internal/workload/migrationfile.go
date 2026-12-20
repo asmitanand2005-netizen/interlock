@@ -32,6 +32,7 @@ func (w *Workload) readMigrationFile(dir string) error {
 		return fmt.Errorf("migration.file %s: %w", m.File, err)
 	}
 	m.Settings, m.Statements, m.Group = got.Settings, got.Statements, got.Group
+	m.File = "" // read; from here on the statements are the migration
 	return nil
 }
 

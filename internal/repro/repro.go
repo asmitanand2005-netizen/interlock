@@ -46,8 +46,6 @@ func New(plan *workload.Plan, schedule []string, ev oracle.Event) File {
 	w := *plan.Workload
 	trimSQL(&w)
 	w.Expect, w.ExpectFinding, w.Mechanism, w.Check = "", "", "", nil
-	// The file holds what was deployed; the copy is what ran.
-	w.Migration.File = ""
 	return File{
 		Version:  Version,
 		Finding:  Finding{Kind: string(ev.Kind), Mechanism: ev.Mechanism(), Signature: ev.Key()},

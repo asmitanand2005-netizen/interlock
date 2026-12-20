@@ -85,7 +85,7 @@ func TestLoadReadsTheMigrationFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m := w.Migration; m.Settings["lock_timeout"] != "2s" || m.Retry != 3 || len(m.Statements) != 1 || m.Statements[0].SQL != "ALTER TABLE orders ADD COLUMN status text" {
+	if m := w.Migration; m.Settings["lock_timeout"] != "2s" || m.Retry != 3 || len(m.Statements) != 1 || m.Statements[0].SQL != "ALTER TABLE orders ADD COLUMN status text" || m.File != "" {
 		t.Errorf("%+v", m)
 	}
 	if _, err := Load(write("missing.yaml", "migrations/none.sql")); err == nil {
@@ -101,5 +101,16 @@ func TestLoadReadsTheMigrationFile(t *testing.T) {
 	}
 	if _, err := Parse([]byte(strings.Replace(body, "%s", "migrations/0001.sql", 1))); err == nil {
 		t.Error("Parse with no folder read a migration file")
+	}
+}
+
+// A workload that holds both a file name and statements, as a hand-written
+// reproduction might, is refused wherever it is validated.
+func TestValidateRefusesFileAndStatements(t *testing.T) {
+	w := &Workload{Version: 1, Name: "w",
+		Migration: Migration{File: "0001.sql", Statements: []MigrationStmt{{SQL: "ALTER TABLE a ADD COLUMN x int"}}},
+		Sessions:  map[string]Session{"a": {Statements: []string{"SELECT 1"}}}}
+	if err := w.Validate(); err == nil || !strings.Contains(err.Error(), "not both") {
+		t.Errorf("got %v", err)
 	}
 }

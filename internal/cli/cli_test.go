@@ -415,4 +415,13 @@ func TestRegressionCheckFollowsTheMigrationFile(t *testing.T) {
 	if code != ExitFindings || !strings.Contains(out, "queue-stall: CONFIRMED") {
 		t.Errorf("unsafe: exit %d\n%s%s", code, out, errOut)
 	}
+	// Its reproduction file holds the statements that ran, not the file
+	// name, so it replays on its own.
+	repro := filepath.Join(dir, "repro.yaml")
+	if code, out, errOut := run(context.Background(), "explore", "-o", repro, path); code != ExitFindings {
+		t.Fatalf("explore: exit %d\n%s%s", code, out, errOut)
+	}
+	if code, out, errOut := run(context.Background(), "replay", repro); code != ExitPass {
+		t.Errorf("replay: exit %d\n%s%s", code, out, errOut)
+	}
 }
