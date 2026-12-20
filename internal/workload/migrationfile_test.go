@@ -132,8 +132,17 @@ func TestMigrationFromSQLReadsTheTimeoutAsPostgresDoes(t *testing.T) {
 			t.Errorf("%q: %v, %v; want %s", sql, m.Settings, err, want)
 		}
 	}
-	// A comment that mentions E'...' is not a string.
-	if _, err := MigrationFromSQL("-- no E'...' here\nALTER TABLE a ADD COLUMN x int;"); err != nil {
-		t.Errorf("comment: %v", err)
+	// Only a real escape string is refused: not a comment that mentions one,
+	// not an ordinary string that ends in e, not one inside a dollar-quoted
+	// body, which splits correctly.
+	for _, sql := range []string{
+		"-- no E'...' here\nALTER TABLE a ADD COLUMN x int;",
+		"ALTER TABLE t ADD COLUMN grade text DEFAULT 'e';",
+		"COMMENT ON TABLE t IS 'vitamin e';",
+		"CREATE FUNCTION f() RETURNS text LANGUAGE sql AS $$ SELECT E'a' $$;",
+	} {
+		if _, err := MigrationFromSQL(sql); err != nil {
+			t.Errorf("%q: %v", sql, err)
+		}
 	}
 }

@@ -54,7 +54,10 @@ func (w *Workload) readMigrationFile(dir string) error {
 // left to be measured.
 func MigrationFromSQL(sql string) (Migration, error) {
 	var m Migration
-	if escapeStringRE.MatchString(WithoutComments(sql)) {
+	// Literal contents are blanked first, so 'e' or 'vitamin e' is not taken
+	// for the start of one, and an E'...' inside a dollar-quoted body (which
+	// splits correctly) is not seen.
+	if code, _ := scanSQL(sql); escapeStringRE.MatchString(code) {
 		return m, fmt.Errorf("escape strings (E'...') are not supported in a migration file: write the value with standard quoting")
 	}
 	open := false
@@ -80,7 +83,7 @@ func MigrationFromSQL(sql string) (Migration, error) {
 			continue
 		case txnEnd:
 			if !open {
-				return m, fmt.Errorf("COMMIT without BEGIN")
+				return m, fmt.Errorf("%q without BEGIN", code)
 			}
 			if w := strings.Fields(strings.ToUpper(code)); w[0] == "ROLLBACK" || w[0] == "ABORT" {
 				return m, fmt.Errorf("%q undoes the transaction; only a block that ends in COMMIT is supported", code)
