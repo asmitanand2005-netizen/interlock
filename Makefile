@@ -57,5 +57,4 @@ noise:
 SQUAWK ?=
 eval:
 	go build -o bin/ ./cmd/interlock
-	mkdir -p results
 	bin/interlock eval -squawk "$(SQUAWK)" -o results eval.yaml

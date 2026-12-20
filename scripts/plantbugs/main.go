@@ -194,6 +194,23 @@ var bugs = []bug{
 		"string(e.Kind) == w.ExpectFinding && e.Mechanism() == w.Mechanism", "true", "./internal/eval", "TestHit"},
 	{"a group is not one transaction for squawk", "internal/eval/squawk.go",
 		"b.WriteString(\"BEGIN;\\n\")", "b.WriteString(\"\")", "./internal/eval", "TestMigrationSQL"},
+	// Reduction.
+	{"a BEGIN goes without its COMMIT", "internal/reduce/reduce.go",
+		"kept[Unit{name, c + 1}] = true", "_ = c", "./internal/reduce", "TestBuildMovesBoundariesTogether"},
+	{"ddmin never tries complements", "internal/reduce/ddmin.go",
+		"if !reduced && n > 2 {", "if false {", "./internal/reduce", "TestDDMin"},
+	{"ddmin stops before it is 1-minimal", "internal/reduce/ddmin.go",
+		"n = min(2*n, len(units))", "break", "./internal/reduce", "TestDDMin"},
+	{"a reduced finding needs no holder", "internal/reduce/reduce.go",
+		"if len(orig.Holders) == 0 {", "if true {", "./internal/reduce", "TestMatches"},
+	{"a deadlock matches any cycle", "internal/reduce/reduce.go",
+		"return slices.Equal(orig.Cycle, got.Cycle)", "return true", "./internal/reduce", "TestMatches"},
+	{"reduced step names are not mapped back", "internal/reduce/reduce.go",
+		"a.Step == toOld[b.Step]", "a.Step == b.Step", "./internal/reduce", "TestMatches"},
+	{"an unresolved candidate keeps the finding", "internal/reduce/run.go",
+		"case errors.Is(err, exec.ErrNotEnabled):\n\t\treturn Unresolved, nil", "case errors.Is(err, exec.ErrNotEnabled):\n\t\treturn Kept, nil", "./internal/reduce", "TestUnresolvedWhen"},
+	{"a retry's cleanup step loses its name", "internal/reduce/reduce.go",
+		"link(old+\".cleanup\", new+\".cleanup\")", "_ = new", "./internal/reduce", "TestBuildKeepsCleanup"},
 }
 
 func main() {

@@ -17,6 +17,7 @@ import (
 	"github.com/asmitanand2005-netizen/interlock/internal/explore"
 	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
 	"github.com/asmitanand2005-netizen/interlock/internal/pg"
+	"github.com/asmitanand2005-netizen/interlock/internal/reduce"
 	"github.com/asmitanand2005-netizen/interlock/internal/repro"
 	"github.com/asmitanand2005-netizen/interlock/internal/workload"
 )
@@ -55,6 +56,9 @@ func TestExitCodes(t *testing.T) {
 		{"explore checks the output first", []string{"explore", "-o", "testdata/none/r.yaml", "testdata/unsafe.yaml"}, ExitError, []string{"folder does not exist"}},
 		{"replay of something else", []string{"replay", "testdata/repro_other.yaml"}, ExitFindings, []string{"NOT REPRODUCED"}},
 		{"replay of a workload", []string{"replay", "testdata/safe.yaml"}, ExitError, []string{"not found"}},
+		{"reduce needs -o", []string{"reduce", "../../examples/add_column_reproduction.yaml"}, ExitError, []string{"-o is required"}},
+		{"reduce never overwrites", []string{"reduce", "-o", "testdata/safe.yaml", "../../examples/add_column_reproduction.yaml"}, ExitError, []string{"exists already"}},
+		{"reduce of a workload", []string{"reduce", "-o", "testdata/none/s.yaml", "testdata/safe.yaml"}, ExitError, []string{"folder does not exist"}},
 		{"corpus as expected", []string{"corpus", "testdata/corpus_ok"}, ExitPass, []string{
 			"stall/stall            1 of 1 as expected",
 			"findings confirmed by taking the migration out: 1 of 1",
@@ -339,5 +343,45 @@ func TestConcludeAfterAnError(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a finding that was not tested was saved (%v)", err)
+	}
+}
+
+// A noisy workload's reproduction shrinks to a smaller one that replays.
+func TestReduceShrinksAReproduction(t *testing.T) {
+	dir := t.TempDir()
+	big, small := filepath.Join(dir, "big.yaml"), filepath.Join(dir, "small.yaml")
+	if code, out, errOut := run(context.Background(), "explore", "-o", big, "../../corpus/stall/noisy/03_create_index.yaml"); code != ExitFindings {
+		t.Fatalf("explore: exit %d\n%s%s", code, out, errOut)
+	}
+	code, out, errOut := run(context.Background(), "reduce", "-o", small, big)
+	if code != ExitPass || !strings.Contains(out, "wrote "+small) {
+		t.Fatalf("reduce: exit %d\n%s%s", code, out, errOut)
+	}
+	b, err := repro.Load(big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := repro.Load(small)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, m := reduce.Statements(&b.Workload), reduce.Statements(&s.Workload); m >= n || s.Finding.Kind != b.Finding.Kind || len(s.Schedule) >= len(b.Schedule) {
+		t.Errorf("%d to %d statements, %v to %v", n, m, b.Schedule, s.Schedule)
+	}
+	if code, out, errOut := run(context.Background(), "replay", small); code != ExitPass {
+		t.Errorf("replay: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+// A reproduction whose schedule has a retry's cleanup step still reduces,
+// and the smaller file replays.
+func TestReduceKeepsARetry(t *testing.T) {
+	small := filepath.Join(t.TempDir(), "small.yaml")
+	code, out, errOut := run(context.Background(), "reduce", "-o", small, "testdata/retry_cleanup_repro.yaml")
+	if code != ExitPass {
+		t.Fatalf("reduce: exit %d\n%s%s", code, out, errOut)
+	}
+	if code, out, errOut := run(context.Background(), "replay", small); code != ExitPass {
+		t.Errorf("replay: exit %d\n%s%s", code, out, errOut)
 	}
 }

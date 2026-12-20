@@ -34,6 +34,14 @@ type Config struct {
 		Seed  uint64 `yaml:"seed"`
 	} `yaml:"orders"`
 	Resets int `yaml:"resets"` // timed resets per CREATE DATABASE strategy
+	Reduce struct {
+		// Groups are the corpus groups whose findings are reduced.
+		Groups []string `yaml:"groups"`
+		// Minimum is the folder, under Corpus, of the case each reduced
+		// workload was made from, under the same file name: its known
+		// minimal form.
+		Minimum string `yaml:"minimum"`
+	} `yaml:"reduce"`
 	Squawk struct {
 		// LockRules are the squawk rules whose warning is about a lock
 		// blocking traffic; the others (rerunnable statements, a

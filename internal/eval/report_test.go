@@ -211,3 +211,18 @@ func TestMarkdownWithNoBoundedHit(t *testing.T) {
 		t.Errorf("baseline row:\n%s", md)
 	}
 }
+
+// A configured lock rule that never fires anywhere is listed, so a
+// misspelled one cannot quietly lower squawk's counts.
+func TestNeverRaised(t *testing.T) {
+	corpus := []SquawkRow{{Rules: []string{"require-lock-timeout", "prefer-robust-stmts"}}}
+	traffic := []SquawkRow{{Rules: []string{"changing-column-type"}}}
+	got := neverRaised([]string{"require-lock-timeout", "changing-column-type", "requir-lock-timeout"}, corpus, traffic)
+	if len(got) != 1 || got[0] != "requir-lock-timeout" {
+		t.Errorf("%v", got)
+	}
+	md := Markdown(&Report{Squawk: &Squawk{NeverRaised: got}})
+	if !strings.Contains(md, "never raised on any of these migrations (a misspelled name would show here): requir-lock-timeout.") {
+		t.Errorf("not shown:\n%s", md)
+	}
+}

@@ -188,7 +188,7 @@ all, so the other 12 could not raise a false stall alarm.
 
 `make eval` runs everything fixed in `eval.yaml` and writes
 `results/eval.json` and `results/eval.md`, which has every table. The run in
-`results/` is from commit `f38998d` on PostgreSQL 16.16 and took 41 minutes.
+`results/` is from commit `b15a89c` on PostgreSQL 16.16 and took 48 minutes.
 Every search used k <= 2 and a budget of 1000 schedules.
 
 | Measure | Result |
@@ -201,7 +201,7 @@ Every search used k <= 2 and a budget of 1000 schedules.
 | Findings confirmed by taking the migration out | 38 of 38 |
 | Measured hold agreeing with the workload | 63 of 63 statements |
 | Prefix replays, all matching | 7145 (41153 steps compared) |
-| Median reset, `FILE_COPY` / `WAL_LOG` | 13.1 ms / 16.1 ms |
+| Median reset, `FILE_COPY` / `WAL_LOG` | 16.0 ms / 20.3 ms |
 
 **Bounded search against random scheduling**, on the 10 noisy variants.
 Random scheduling ran 300 seeded schedules on each. Bounded search stopped at
@@ -230,6 +230,18 @@ scheduling on other programs. What bounded search adds is the guarantee: a searc
 that completes with no failure means no schedule within k preemptions stalls.
 On variant 08 random scheduling found nothing in 300 schedules.
 
+**Reduction.** Each noisy variant's confirmed finding was shrunk by delta
+debugging over statements, keeping the finding's primary edge and one of its
+holders, with a `BEGIN` and its `COMMIT` removed together. Median 12
+statements before, 2 after. A fresh search of each reduced workload, with no
+schedule, found the same finding again in 10 of 10. The result matched the
+catalog case the variant was generated from in 3 of 10. In the other 7 the
+catalog case turned out not to be the minimum for that finding: in 4 the
+blocked `INSERT` needs no transaction around it, in 2 the finding the search
+met first had a generated `SELECT` as its victim, and in 1 a single statement
+in the migration's transaction was enough to hold the lock. `interlock reduce`
+does the same for any reproduction file.
+
 **squawk 2.75.0 on the same migrations.** It gave a lock warning on 23 of 23
 stall workloads and on 7 of 17 safe controls. Three extra workloads in
 `eval/traffic`, where the answer depends on the traffic, show the
@@ -239,9 +251,10 @@ transaction (squawk gives no lock warning, a write waits for the held lock),
 and a foreign key whose stall lands on the parent table. Interlock gave the
 labelled answer on all three.
 
-**Blind test.** Fourteen workloads written by a separate author from a brief
-and the PostgreSQL documentation, checked by a second person in plain `psql`,
-and committed before Interlock ran on them (`blind/`). The single run gave no
+**Blind test.** Fourteen workloads written from a brief and the PostgreSQL
+documentation, without access to Interlock's code, cases or results, then
+checked separately in plain `psql`, and committed before Interlock ran on them
+(`blind/`). The single run gave no
 score: Interlock's loader refused case 12, whose session ends inside an open
 transaction, which the brief had wrongly said was allowed, and `corpus` stops
 at the first file it refuses. Run afterwards one file at a time on the same
@@ -270,7 +283,7 @@ make lint       # golangci-lint, the same version as CI
 make fuzz       # fuzz the YAML loader, the SQL scanner and the classifier
 make plant      # plant deliberate bugs one by one; a test must catch each
 make noise      # write the noisy workloads again from their seeds
-make eval SQUAWK=path/to/squawk   # the whole evaluation, about 40 minutes
+make eval SQUAWK=path/to/squawk   # the whole evaluation, about 50 minutes
 ```
 
 Tests connect to the database from `make up`; set `INTERLOCK_DSN` to use
@@ -286,6 +299,7 @@ to the explanation text, update the expected output with
 | `internal/pg` | connections, database copies, lock views |
 | `internal/exec` | runs a schedule step by step |
 | `internal/explore` | chooses the schedules |
+| `internal/reduce` | shrinks a workload to the statements a finding needs |
 | `internal/probe` | measures how long a statement holds its lock |
 | `internal/oracle` | classifies what a schedule showed |
 | `internal/confirm` | takes the migration out to confirm a finding |

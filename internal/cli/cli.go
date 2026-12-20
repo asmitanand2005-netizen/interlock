@@ -36,6 +36,7 @@ const (
 const usage = `usage: interlock explore [flags] workload.yaml
        interlock check [flags] workload.yaml
        interlock replay [flags] reproduction.yaml
+       interlock reduce -o small.yaml reproduction.yaml
        interlock corpus [flags] dir
        interlock eval [flags] eval.yaml
 
@@ -49,6 +50,9 @@ to its budget. With -o one finding is also written to a reproduction file.
 check does the same search with the k and budget written in the workload file
 (check: {k: 2, budget: 200}). It is meant for CI.
 replay runs the one schedule in a reproduction file.
+reduce shrinks the workload in a reproduction file to the statements its
+finding needs (delta debugging over statements; a BEGIN goes with its
+COMMIT) and writes the result, with its schedule, to -o.
 corpus does the same for every workload under dir and compares what it
 finds with what each file expects.
 
@@ -69,7 +73,7 @@ Flags:
 // the exit code. ctx is cancelled on Ctrl-C; every run's database is
 // dropped on the way out.
 func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || !slices.Contains([]string{"explore", "check", "replay", "corpus", "eval"}, args[0]) {
+	if len(args) == 0 || !slices.Contains([]string{"explore", "check", "replay", "reduce", "corpus", "eval"}, args[0]) {
 		say(stderr, usage)
 		return ExitError
 	}
@@ -84,6 +88,9 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if cmd == "explore" || cmd == "corpus" {
 		fs.IntVar(&maxK, "k", maxK, "largest preemption bound")
 		fs.IntVar(&budget, "budget", budget, "most schedules to run (for corpus: per workload)")
+	}
+	if cmd == "reduce" {
+		fs.StringVar(&reproPath, "o", "", "the reproduction file to write the reduced workload to")
 	}
 	if cmd == "explore" {
 		fs.BoolVar(&all, "all", false, "run every schedule instead of stopping at the first confirmed finding or other failure")
@@ -109,6 +116,8 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		code, err = corpusPath(ctx, fs.Arg(0), *dsn, maxK, budget, stdout)
 	case "replay":
 		code, err = replayPath(ctx, fs.Arg(0), *dsn, stdout)
+	case "reduce":
+		code, err = reducePath(ctx, fs.Arg(0), *dsn, reproPath, stdout)
 	case "eval":
 		code, err = evalPath(ctx, fs.Arg(0), *dsn, squawk, outDir, stdout)
 	case "check":

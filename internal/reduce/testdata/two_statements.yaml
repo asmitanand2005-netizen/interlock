@@ -1,0 +1,19 @@
+# The first migration statement waits behind the report's open read, so a
+# schedule that names the second one next cannot be followed.
+version: 1
+name: two-statements
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, total numeric);
+  INSERT INTO orders (total) SELECT g FROM generate_series(1, 100) g;
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+      hold: brief
+    - sql: ALTER TABLE orders ADD COLUMN note text
+      hold: brief
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT

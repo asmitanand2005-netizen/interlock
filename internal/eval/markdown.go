@@ -82,6 +82,26 @@ func Markdown(r *Report) string {
 		}
 	}
 
+	if len(r.Reductions) > 0 {
+		d := r.Reduced
+		p("\n## Reduction\n\n")
+		p("Each finding the search confirmed is shrunk by ddmin over statements, keeping the finding's primary edge and one of its holders (a deadlock: its cycle). The result is compared with the case the workload was generated from, the known minimum, and searched again from scratch with no schedule (k <= %d, budget %d).\n\n", c.K, c.Budget)
+		p("Median %.1f statements before, %.1f after. The known minimal case recovered in %d of %d. Found again from scratch in %d of %d (%.0f%%). Errors: %d.\n\n",
+			d.MedianBefore, d.MedianAfter, d.Core, d.N, d.Rediscovered, d.N, pct(d.Rediscovered, d.N), d.Errors)
+		p("| Workload | Before | After | Candidates run (unresolved) | Minimal case | Found again (schedules) | Seconds |\n| --- | --- | --- | --- | --- | --- | --- |\n")
+		for _, x := range r.Reductions {
+			if x.Error != "" {
+				p("| %s | error: %s | | | | | %.0f |\n", x.Path, x.Error, x.Seconds)
+				continue
+			}
+			core := "yes"
+			if !x.Core {
+				core = "no: " + x.Why
+			}
+			p("| %s | %d | %d | %d (%d) | %s | %s (%d) | %.0f |\n", x.Path, x.Before, x.After, x.Tests, x.Unresolved, core, yes(x.Rediscovered), x.Schedules, x.Seconds)
+		}
+	}
+
 	p("\n## Reset time\n\n| Strategy | Runs | Median ms |\n| --- | --- | --- |\n")
 	for _, x := range r.Reset {
 		p("| %s | %d | %.1f |\n", x.Strategy, x.Runs, x.MedianMS)
@@ -113,6 +133,9 @@ func Markdown(r *Report) string {
 				}
 				p("| %s | %s | %s | %s | %s | %s |\n", x.Path, x.Expect, x.Interlock, yes(x.OK), list(x.LockRules), list(other))
 			}
+		}
+		if len(s.NeverRaised) > 0 {
+			p("\nLock rules listed in `eval.yaml` that squawk never raised on any of these migrations (a misspelled name would show here): %s.\n", strings.Join(s.NeverRaised, ", "))
 		}
 	}
 
@@ -159,4 +182,11 @@ func list(xs []string) string {
 		return "-"
 	}
 	return strings.Join(xs, ", ")
+}
+
+func pct(n, total int) float64 {
+	if total == 0 {
+		return 0
+	}
+	return 100 * float64(n) / float64(total)
 }

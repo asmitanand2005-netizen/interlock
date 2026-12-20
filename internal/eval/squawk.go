@@ -22,6 +22,10 @@ type Squawk struct {
 	Rows    []SquawkRow `json:"rows"`
 	// Traffic are the traffic-dependent workloads, apart from the counts.
 	Traffic []SquawkRow `json:"traffic,omitempty"`
+	// NeverRaised lists the configured lock rules squawk raised on no
+	// migration at all, corpus or traffic: a rule that does not exist, or
+	// is misspelled, quietly counts nothing and shows up here.
+	NeverRaised []string `json:"never_raised,omitempty"`
 	// Over stall workloads: how many squawk gave a lock warning for, and
 	// how many Interlock found. Over safe controls: how many squawk gave a
 	// lock warning for (Interlock's own false alarms are in Totals).
@@ -141,4 +145,19 @@ func lint(ctx context.Context, bin, path string) ([]string, error) {
 	}
 	slices.Sort(rules)
 	return rules, nil
+}
+
+// neverRaised returns the rules in want that no row raised.
+func neverRaised(want []string, rows ...[]SquawkRow) []string {
+	var out []string
+	for _, rule := range want {
+		raised := false
+		for _, rs := range rows {
+			raised = raised || slices.ContainsFunc(rs, func(r SquawkRow) bool { return slices.Contains(r.Rules, rule) })
+		}
+		if !raised {
+			out = append(out, rule)
+		}
+	}
+	return out
 }

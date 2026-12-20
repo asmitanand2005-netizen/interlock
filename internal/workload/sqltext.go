@@ -325,3 +325,25 @@ func AssertQuery(sql string) string {
 	}
 	return s
 }
+
+// Transactions maps the index of each BEGIN in stmts to the index of the
+// COMMIT or ROLLBACK that closes it. A transaction ended or opened by AND
+// CHAIN is left out: its boundary statement belongs to two transactions.
+func Transactions(stmts []string) map[int]int {
+	out := map[int]int{}
+	open, chained := -1, false
+	for i, s := range stmts {
+		switch transactionEffect(s) {
+		case txnBegin:
+			open, chained = i, false
+		case txnChain:
+			open, chained = i, true
+		case txnEnd:
+			if open >= 0 && !chained {
+				out[open] = i
+			}
+			open = -1
+		}
+	}
+	return out
+}

@@ -438,3 +438,12 @@ func TestLocksThroughout(t *testing.T) {
 		}
 	}
 }
+
+func TestTransactions(t *testing.T) {
+	stmts := []string{"SELECT 1", "BEGIN", "SELECT 2", "SAVEPOINT a", "COMMIT", "start transaction", "ROLLBACK", "BEGIN", "COMMIT AND CHAIN", "COMMIT", "END"}
+	got := Transactions(stmts)
+	want := map[int]int{1: 4, 5: 6}
+	if len(got) != len(want) || got[1] != 4 || got[5] != 6 {
+		t.Errorf("%v, want %v", got, want)
+	}
+}
