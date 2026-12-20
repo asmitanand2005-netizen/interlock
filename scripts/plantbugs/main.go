@@ -211,6 +211,21 @@ var bugs = []bug{
 		"case errors.Is(err, exec.ErrNotEnabled):\n\t\treturn Unresolved, nil", "case errors.Is(err, exec.ErrNotEnabled):\n\t\treturn Kept, nil", "./internal/reduce", "TestUnresolvedWhen"},
 	{"a retry's cleanup step loses its name", "internal/reduce/reduce.go",
 		"link(old+\".cleanup\", new+\".cleanup\")", "_ = new", "./internal/reduce", "TestBuildKeepsCleanup"},
+	// Migration files and checks.
+	{"a migration file's lock_timeout is dropped", "internal/workload/migrationfile.go",
+		"m.Settings = map[string]string{\"lock_timeout\": strings.TrimSpace(v[1])}", "_ = v", "./internal/workload", "TestMigrationFromSQL|TestLoadReadsTheMigrationFile"},
+	{"a migration file's transaction is not a group", "internal/workload/migrationfile.go",
+		"m.Group = append(m.Group, len(m.Statements))", "_ = open", "./internal/workload", "TestMigrationFromSQL"},
+	{"a script is never split", "internal/workload/sqltext.go",
+		"ends = append(ends, i)", "_ = ends", "./internal/workload", "TestSplitStatements"},
+	{"a migration file is read from the current folder", "internal/workload/migrationfile.go",
+		"filepath.Join(dir, filepath.FromSlash(m.File))", "filepath.FromSlash(m.File)", "./internal/workload", "TestLoadReadsTheMigrationFile"},
+	{"a folder check keeps the first exit code", "internal/cli/cli.go",
+		"if rank[code] > rank[worst] {", "if rank[code] > rank[worst] && worst == ExitPass {", "./internal/cli", "TestExitCodes/check_of_a_folder"},
+	{"a loaded migration keeps its file name", "internal/workload/migrationfile.go",
+		"m.File = \"\" // read", "_ = m // read", "./internal/workload", "TestLoadReadsTheMigrationFile"},
+	{"a file name beside statements is accepted", "internal/workload/workload.go",
+		"if m.File != \"\" {\n\t\treturn fmt.Errorf(\"migration.file %s: give", "if false {\n\t\treturn fmt.Errorf(\"migration.file %s: give", "./internal/workload", "TestValidateRefusesFileAndStatements"},
 }
 
 func main() {
