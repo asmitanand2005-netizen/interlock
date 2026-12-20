@@ -109,7 +109,7 @@ jobs:
       # A failing fuzz input is saved under testdata/fuzz; keep it so it can
       # be turned into a regression test.
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fuzz-failures
           path: |
