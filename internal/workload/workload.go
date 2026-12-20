@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -68,6 +69,11 @@ var Mechanisms = []string{"queue-behind-read", "queue-behind-write", "held-lock"
 // Migration is the migration session: DDL statements the engine wraps in
 // transactions itself.
 type Migration struct {
+	// File, when set, is the SQL file the migration is read from, relative
+	// to the workload file: the file that gets deployed, so a check cannot
+	// drift from it. Its statements, lock_timeout and transaction replace
+	// statements, settings and group, which must then be left out.
+	File       string            `yaml:"file,omitempty"`
 	Settings   map[string]string `yaml:"settings,omitempty"`
 	Retry      int               `yaml:"retry,omitempty"`
 	Statements []MigrationStmt   `yaml:"statements"`
@@ -91,7 +97,7 @@ func Load(path string) (*Workload, error) {
 	if err != nil {
 		return nil, err
 	}
-	w, err := Parse(data)
+	w, err := parse(data, filepath.Dir(path))
 	if err != nil {
 		var le *LineError
 		if errors.As(err, &le) {
@@ -116,7 +122,11 @@ var yamlLineRE = regexp.MustCompile(`^yaml: (?:unmarshal errors:\n\s*)?line (\d+
 // Parse decodes YAML and validates it. Unknown keys are an error, so a typo
 // such as "statments" fails loudly instead of being ignored. Errors carry
 // the line they are about (a *LineError) whenever it can be found.
-func Parse(data []byte) (*Workload, error) {
+func Parse(data []byte) (*Workload, error) { return parse(data, "") }
+
+// parse is Parse with the folder a migration file is read from; "" refuses
+// one, since there is nowhere to read it from.
+func parse(data []byte, dir string) (*Workload, error) {
 	var w Workload
 	dec := yaml.NewDecoder(strings.NewReader(string(data)))
 	dec.KnownFields(true)
@@ -126,6 +136,9 @@ func Parse(data []byte) (*Workload, error) {
 			return nil, &LineError{Line: line, Msg: m[2]}
 		}
 		return nil, fmt.Errorf("parse: %w", err)
+	}
+	if err := w.readMigrationFile(dir); err != nil {
+		return nil, err
 	}
 	if err := w.Validate(); err != nil {
 		var root yaml.Node

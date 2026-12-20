@@ -1,0 +1,105 @@
+package workload
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestSplitStatements(t *testing.T) {
+	sql := `-- header; not a statement
+SET lock_timeout = '2s';
+ALTER TABLE a ADD COLUMN note text DEFAULT 'x; y';  -- trailing; comment
+/* a; block */ CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ SELECT 1; $$;
+SELECT ";" FROM a
+`
+	want := []string{
+		"-- header; not a statement\nSET lock_timeout = '2s'",
+		"ALTER TABLE a ADD COLUMN note text DEFAULT 'x; y'",
+		"-- trailing; comment\n/* a; block */ CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ SELECT 1; $$",
+		`SELECT ";" FROM a`,
+	}
+	if got := SplitStatements(sql); !slices.Equal(got, want) {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+	if got := SplitStatements("-- nothing\n;;  /* here */ ;"); len(got) != 0 {
+		t.Errorf("comments only: %q", got)
+	}
+}
+
+func TestMigrationFromSQL(t *testing.T) {
+	m, err := MigrationFromSQL(`SET lock_timeout TO '2s';
+ALTER TABLE a ADD COLUMN x int;
+BEGIN;
+ALTER TABLE a ADD COLUMN y int;
+ALTER TABLE b ADD COLUMN z int;
+COMMIT;
+CREATE INDEX CONCURRENTLY a_x ON a (x);
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Settings["lock_timeout"] != "2s" || len(m.Statements) != 4 || !slices.Equal(m.Group, []int{2, 3}) {
+		t.Errorf("%+v", m)
+	}
+	if m.Statements[3].SQL != "CREATE INDEX CONCURRENTLY a_x ON a (x)" || m.Statements[0].Hold != "" {
+		t.Errorf("statements %+v", m.Statements)
+	}
+	for name, sql := range map[string]string{
+		"timeout late":   "ALTER TABLE a ADD COLUMN x int; SET lock_timeout = '2s';",
+		"two groups":     "BEGIN; ALTER TABLE a ADD COLUMN x int; COMMIT; BEGIN; ALTER TABLE a ADD COLUMN y int; COMMIT;",
+		"open":           "BEGIN; ALTER TABLE a ADD COLUMN x int;",
+		"stray commit":   "ALTER TABLE a ADD COLUMN x int; COMMIT;",
+		"empty group":    "BEGIN; COMMIT; ALTER TABLE a ADD COLUMN x int;",
+		"savepoint":      "BEGIN; SAVEPOINT s; ALTER TABLE a ADD COLUMN x int; COMMIT;",
+		"no statements":  "-- nothing here\n",
+		"timeout inside": "BEGIN; SET lock_timeout = '2s'; ALTER TABLE a ADD COLUMN x int; COMMIT;",
+	} {
+		if _, err := MigrationFromSQL(sql); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// A workload can name its migration's file, read relative to itself, and
+// then gets the same migration as one that lists it.
+func TestLoadReadsTheMigrationFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "migrations"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "migrations", "0001.sql"), []byte("SET lock_timeout = '2s';\nALTER TABLE orders ADD COLUMN status text;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	body := "version: 1\nname: w\nsetup: CREATE TABLE orders (id int)\nmigration:\n  file: %s\n  retry: 3\nsessions:\n  report:\n    statements: [SELECT 1]\n"
+	write := func(name, file string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(strings.Replace(body, "%s", file, 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	w, err := Load(write("ok.yaml", "migrations/0001.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := w.Migration; m.Settings["lock_timeout"] != "2s" || m.Retry != 3 || len(m.Statements) != 1 || m.Statements[0].SQL != "ALTER TABLE orders ADD COLUMN status text" {
+		t.Errorf("%+v", m)
+	}
+	if _, err := Load(write("missing.yaml", "migrations/none.sql")); err == nil {
+		t.Error("a missing migration file was accepted")
+	}
+	both := strings.Replace(body, "  retry: 3\n", "  retry: 3\n  statements:\n    - sql: ALTER TABLE orders ADD COLUMN x int\n", 1)
+	p := filepath.Join(dir, "both.yaml")
+	if err := os.WriteFile(p, []byte(strings.Replace(both, "%s", "migrations/0001.sql", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "leave out statements") {
+		t.Errorf("file and statements both: %v", err)
+	}
+	if _, err := Parse([]byte(strings.Replace(body, "%s", "migrations/0001.sql", 1))); err == nil {
+		t.Error("Parse with no folder read a migration file")
+	}
+}
