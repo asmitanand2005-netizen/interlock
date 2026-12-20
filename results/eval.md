@@ -1,6 +1,6 @@
 # Evaluation
 
-Written by `make eval` from `results/eval.json`. Commit `f38998d565f5770d1036d898b8a548bcf993322b`, PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1), run 2026-12-19 19:15 UTC, 2437 s in all.
+Written by `make eval` from `results/eval.json`. Commit `b15a89c28601a70664f1028ae1f72893c5c2d02e`, PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1), run 2026-12-20 04:45 UTC, 2889 s in all.
 
 Fixed in `eval.yaml` before the run: k <= 2, a budget of 1000 schedules per search for every scheduler, 300 random schedules per workload (seed 20261220), 20 session orders for bounded search (seed 20261220).
 
@@ -70,23 +70,42 @@ A hit is a schedule whose report holds the labelled finding (kind and mechanism)
 
 | Workload | Random hits | p (95% CI) | 1/p | Distinct schedules | Random first hit | Bounded, executor's order | Bounded over orders: median (min to max) | Orders without a hit | Wall time random / bounded (s) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| corpus/stall/noisy/01_add_column.yaml | 1 of 300 | 0.003 (0.001 to 0.019) | 300.0 | 294 | 190 | 90 | 90.5 (26 to 155) | 0 | 70 / 397 |
-| corpus/stall/noisy/02_add_column_volatile_default.yaml | 83 of 300 | 0.277 (0.229 to 0.330) | 3.6 | 296 | 7 | 16 | 17.0 (8 to 19) | 0 | 68 / 76 |
-| corpus/stall/noisy/03_create_index.yaml | 59 of 300 | 0.197 (0.156 to 0.245) | 5.1 | 290 | 4 | 14 | 15.0 (10 to 33) | 0 | 65 / 90 |
-| corpus/stall/noisy/04_drop_index.yaml | 13 of 300 | 0.043 (0.025 to 0.073) | 23.1 | 252 | 48 | 64 | 64.5 (26 to 103) | 0 | 66 / 275 |
-| corpus/stall/noisy/05_change_column_type.yaml | 34 of 300 | 0.113 (0.082 to 0.154) | 8.8 | 298 | 1 | 16 | 17.0 (13 to 47) | 0 | 68 / 127 |
-| corpus/stall/noisy/06_set_not_null.yaml | 56 of 300 | 0.187 (0.147 to 0.235) | 5.4 | 73 | 10 | 3 | 4.0 (3 to 4) | 0 | 62 / 16 |
-| corpus/stall/noisy/07_add_check.yaml | 85 of 300 | 0.283 (0.235 to 0.337) | 3.5 | 60 | 5 | 3 | 7.0 (3 to 7) | 0 | 64 / 22 |
-| corpus/stall/noisy/08_add_foreign_key.yaml | 0 of 300 | 0.000 (0.000 to 0.013) | - | 231 | none | 34 | 27.0 (12 to 47) | 0 | 68 / 132 |
-| corpus/stall/noisy/09_hold_one_wait_on_another.yaml | 47 of 300 | 0.157 (0.120 to 0.202) | 6.4 | 297 | 2 | 43 | 43.0 (17 to 68) | 0 | 68 / 183 |
-| corpus/stall/noisy/10_two_ddls_one_transaction.yaml | 168 of 300 | 0.560 (0.503 to 0.615) | 1.8 | 97 | 3 | 3 | 12.0 (3 to 12) | 0 | 64 / 35 |
+| corpus/stall/noisy/01_add_column.yaml | 1 of 300 | 0.003 (0.001 to 0.019) | 300.0 | 294 | 190 | 90 | 90.5 (26 to 155) | 0 | 82 / 467 |
+| corpus/stall/noisy/02_add_column_volatile_default.yaml | 83 of 300 | 0.277 (0.229 to 0.330) | 3.6 | 296 | 7 | 16 | 17.0 (8 to 19) | 0 | 87 / 90 |
+| corpus/stall/noisy/03_create_index.yaml | 59 of 300 | 0.197 (0.156 to 0.245) | 5.1 | 290 | 4 | 14 | 15.0 (10 to 33) | 0 | 78 / 103 |
+| corpus/stall/noisy/04_drop_index.yaml | 13 of 300 | 0.043 (0.025 to 0.073) | 23.1 | 252 | 48 | 64 | 64.5 (26 to 103) | 0 | 77 / 314 |
+| corpus/stall/noisy/05_change_column_type.yaml | 34 of 300 | 0.113 (0.082 to 0.154) | 8.8 | 298 | 1 | 16 | 17.0 (13 to 47) | 0 | 78 / 144 |
+| corpus/stall/noisy/06_set_not_null.yaml | 56 of 300 | 0.187 (0.147 to 0.235) | 5.4 | 73 | 10 | 3 | 4.0 (3 to 4) | 0 | 70 / 17 |
+| corpus/stall/noisy/07_add_check.yaml | 85 of 300 | 0.283 (0.235 to 0.337) | 3.5 | 60 | 5 | 3 | 7.0 (3 to 7) | 0 | 71 / 25 |
+| corpus/stall/noisy/08_add_foreign_key.yaml | 0 of 300 | 0.000 (0.000 to 0.013) | - | 231 | none | 34 | 27.0 (12 to 47) | 0 | 77 / 150 |
+| corpus/stall/noisy/09_hold_one_wait_on_another.yaml | 47 of 300 | 0.157 (0.120 to 0.202) | 6.4 | 297 | 2 | 43 | 43.0 (17 to 68) | 0 | 77 / 210 |
+| corpus/stall/noisy/10_two_ddls_one_transaction.yaml | 168 of 300 | 0.560 (0.503 to 0.615) | 1.8 | 97 | 3 | 3 | 12.0 (3 to 12) | 0 | 72 / 39 |
+
+## Reduction
+
+Each finding the search confirmed is shrunk by ddmin over statements, keeping the finding's primary edge and one of its holders (a deadlock: its cycle). The result is compared with the case the workload was generated from, the known minimum, and searched again from scratch with no schedule (k <= 2, budget 1000).
+
+Median 12.0 statements before, 2.0 after. The known minimal case recovered in 3 of 10. Found again from scratch in 10 of 10 (100%). Errors: 0.
+
+| Workload | Before | After | Candidates run (unresolved) | Minimal case | Found again (schedules) | Seconds |
+| --- | --- | --- | --- | --- | --- | --- |
+| corpus/stall/noisy/01_add_column.yaml | 14 | 5 | 34 (1) | yes | yes (10) | 9 |
+| corpus/stall/noisy/02_add_column_volatile_default.yaml | 12 | 2 | 15 (1) | no: session checkout kept ["INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)"], the minimum has ["BEGIN" "INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)" "COMMIT"] | yes (3) | 3 |
+| corpus/stall/noisy/03_create_index.yaml | 10 | 2 | 12 (1) | no: session checkout kept ["INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)"], the minimum has ["BEGIN" "INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)" "COMMIT"] | yes (3) | 3 |
+| corpus/stall/noisy/04_drop_index.yaml | 10 | 5 | 24 (1) | yes | yes (10) | 7 |
+| corpus/stall/noisy/05_change_column_type.yaml | 12 | 2 | 23 (1) | no: session checkout kept ["INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)"], the minimum has ["BEGIN" "INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)" "COMMIT"] | yes (3) | 4 |
+| corpus/stall/noisy/06_set_not_null.yaml | 10 | 2 | 18 (1) | no: session checkout kept ["INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)"], the minimum has ["BEGIN" "INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)" "COMMIT"] | yes (3) | 4 |
+| corpus/stall/noisy/07_add_check.yaml | 11 | 2 | 5 (1) | no: session checkout kept ["SELECT max(id) FROM orders"], the minimum has ["BEGIN" "INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)" "COMMIT"] | yes (3) | 1 |
+| corpus/stall/noisy/08_add_foreign_key.yaml | 13 | 5 | 43 (1) | yes | yes (22) | 13 |
+| corpus/stall/noisy/09_hold_one_wait_on_another.yaml | 13 | 6 | 44 (2) | no: session writer kept ["SELECT max(id) FROM orders"], the minimum has ["INSERT INTO orders (user_id, customer_id, total) VALUES (2, 2, 20)"] | yes (27) | 14 |
+| corpus/stall/noisy/10_two_ddls_one_transaction.yaml | 12 | 2 | 12 (3) | no: different migration statements | yes (3) | 2 |
 
 ## Reset time
 
 | Strategy | Runs | Median ms |
 | --- | --- | --- |
-| WAL_LOG | 50 | 16.1 |
-| FILE_COPY | 50 | 13.1 |
+| WAL_LOG | 50 | 20.3 |
+| FILE_COPY | 50 | 16.0 |
 
 ## squawk on the same migrations
 
@@ -142,6 +161,8 @@ Workloads where the right answer depends on the traffic (`eval/traffic`, written
 | eval/traffic/01_create_index_with_readers_only.yaml | safe | nothing | yes | require-concurrent-index-creation, require-lock-timeout | prefer-robust-stmts, require-statement-timeout |
 | eval/traffic/02_grouped_columns_with_lock_timeout.yaml | stall | held-lock (held-across-group) | yes | - | require-statement-timeout |
 | eval/traffic/03_foreign_key_victim_on_parent.yaml | stall | queue-stall (queue-behind-write) | yes | adding-foreign-key-constraint, constraint-missing-not-valid, require-lock-timeout | prefer-robust-stmts, require-statement-timeout |
+
+Lock rules listed in `eval.yaml` that squawk never raised on any of these migrations (a misspelled name would show here): adding-serial-primary-key-field, disallowed-unique-constraint, prefer-repack, require-concurrent-partition-detach, require-concurrent-reindex.
 
 ## Every workload
 
