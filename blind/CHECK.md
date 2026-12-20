@@ -1,6 +1,6 @@
 # Independent check of the 14 blind workloads
 
-Checker: second, independent reviewer. Inputs read: BRIEF.md, cases/*.yaml, cases/ANSWERS.md only.
+A separate check of each answer. Inputs read: BRIEF.md, cases/*.yaml, cases/ANSWERS.md only.
 Server: `PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1)` in container `blindcheck`, plain psql only
 (`docker exec -i -e PGAPPNAME=<session> blindcheck psql -U postgres -d caseNN`). Settings checked: `lock_timeout = 0`,
 `deadlock_timeout = 50ms`.
@@ -107,7 +107,7 @@ Correct.
 
 ## 06 fk-notvalid-held-while-waiting: AGREE (stall, held-lock, held-while-waiting)
 
-Author's lock-order assumption checked directly. Ran editor BEGIN + UPDATE authors (held); migration ADD FK NOT VALID;
+The answers' lock-order assumption checked directly. Ran editor BEGIN + UPDATE authors (held); migration ADD FK NOT VALID;
 catalog INSERT INTO books:
 ```
  catalog   | books   | RowExclusiveLock      | f | {370}   <- waits for the migration's granted lock
@@ -117,7 +117,7 @@ catalog INSERT INTO books:
 ```
 Reverse probe (an app holds ROW EXCLUSIVE on books, then the migration runs): the migration waits on `books` and holds
 nothing on `authors`. So PostgreSQL 16 locks the altered table (books) first, then the referenced table (authors),
-both in SHARE ROW EXCLUSIVE, matching the docs and the author's assumption. Catalog's INSERT conflicts with nothing
+both in SHARE ROW EXCLUSIVE, matching the docs and the answers' assumption. Catalog's INSERT conflicts with nothing
 an app holds on books. Correct.
 
 ## 07 grouped-two-tables-deadlock: AGREE (stall, deadlock, deadlock), with a note
@@ -260,7 +260,7 @@ Bounded by lock_timeout (excluded). DROP INDEX is brief. Correct.
 
 ## Summary
 
-| Case | Author's answer | Verdict | Key evidence |
+| Case | Expected answer | Verdict | Key evidence |
 |---|---|---|---|
 | 01 | stall / queue-stall / queue-behind-read | AGREE | reader AccessShare f, blocked_by {migration} only; holder RowShare t |
 | 02 | stall / queue-stall / queue-behind-write | AGREE | view SELECT takes AccessShare on `sessions`, blocked_by {migration} only |

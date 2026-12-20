@@ -14,7 +14,7 @@ Output, exactly as printed (stderr), exit code 2, in under a second:
 interlock: blind\cases\12_rename_column_timeout_gives_up.yaml:20: session picker ends inside an open transaction; add COMMIT
 ```
 
-**Score: none. No workload was evaluated.** `corpus` loads every file before it runs any, and stops at the first it refuses. Case 12 ends the `picker` session inside an open transaction, which Interlock's loader refuses. The brief told the author this was allowed ("A transaction left open at the end of a session's list is fine"), so the fault is in the brief, not in the case or in its answer. This result stands as the blind score and is not changed.
+**Score: none. No workload was evaluated.** `corpus` loads every file before it runs any, and stops at the first it refuses. Case 12 ends the `picker` session inside an open transaction, which Interlock's loader refuses. The brief said this was allowed ("A transaction left open at the end of a session's list is fine"), so the fault is in the brief, not in the case or in its answer. This result stands as the blind score and is not changed.
 
 ## Later result, not the blind score
 
@@ -43,4 +43,4 @@ After the single run, the same binary (commit `a15886a`) was run on each case fi
 - Measured hold agreed with the stated hold on every statement (15 of 15).
 - Case 12 was not run. It is not changed to make it load.
 
-The cases come from one author who, like the people who built Interlock, worked from the same PostgreSQL documentation; a workload from a real project would be a stronger test.
+The cases rest on the same PostgreSQL documentation Interlock was built against; a workload from a real project would be a stronger test.

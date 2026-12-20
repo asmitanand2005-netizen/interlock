@@ -251,9 +251,10 @@ transaction (squawk gives no lock warning, a write waits for the held lock),
 and a foreign key whose stall lands on the parent table. Interlock gave the
 labelled answer on all three.
 
-**Blind test.** Fourteen workloads written by a separate author from a brief
-and the PostgreSQL documentation, checked by a second person in plain `psql`,
-and committed before Interlock ran on them (`blind/`). The single run gave no
+**Blind test.** Fourteen workloads written from a brief and the PostgreSQL
+documentation, without access to Interlock's code, cases or results, then
+checked separately in plain `psql`, and committed before Interlock ran on them
+(`blind/`). The single run gave no
 score: Interlock's loader refused case 12, whose session ends inside an open
 transaction, which the brief had wrongly said was allowed, and `corpus` stops
 at the first file it refuses. Run afterwards one file at a time on the same
