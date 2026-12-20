@@ -217,20 +217,22 @@ func TestMigrationDeadlockChain(t *testing.T) {
 	}
 }
 
-// The same deadlock with polls 300ms apart, far longer than PostgreSQL's
-// 50ms deadlock check, so the cycle is often broken before any poll sees
-// it. To force that path every time, the polled cycle is then removed from
-// the trace: the victim's error alone (its DETAIL names the cycle and the
-// waits) must give the same finding and the same chain.
+// The same deadlock read from the victim's error alone, as when a poll is
+// starved and misses the cycle. Polls are spaced out, but the first one runs
+// as soon as the step is sent and usually still sees the cycle, so everything
+// the poll and the fallback recorded is removed from the trace: the error's
+// DETAIL (which names the cycle and the waits) must give the same finding
+// and the same chain.
 func TestMigrationDeadlockUnseenByPoll(t *testing.T) {
 	unseen := 0
 	for i := 0; i < 3; i++ {
 		ctx, plan, e := openWith(t, filepath.Join("testdata", "migration_deadlock.yaml"), exec.Options{Poll: 300 * time.Millisecond})
 		tr := steps(t, ctx, e, "a.1", "a.2", "migration.group.begin", "migration.1", "migration.2", "a.3")
-		if tr.Steps[5].Cycle == nil {
+		if tr.Steps[5].CycleFrom != "poll" {
 			unseen++
 		}
-		tr.Steps[5].Cycle, tr.Steps[5].CycleLocks = nil, nil
+		s := &tr.Steps[5]
+		s.Cycle, s.Cycles, s.CycleLocks, s.CycleFrom = nil, nil, nil, ""
 		rep := oracle.Analyze(plan, tr)
 		f := rep.Findings()
 		if len(f) != 1 || f[0].Kind != oracle.Deadlock || len(f[0].Waits) != 2 {
