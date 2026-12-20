@@ -27,6 +27,10 @@ func WithoutComments(sql string) string {
 	return code
 }
 
+// sqlSpace is the whitespace PostgreSQL's lexer skips: space, tab, newline,
+// carriage return, form feed and vertical tab, and nothing else.
+const sqlSpace = " \t\n\r\f\v"
+
 // scan also returns the byte offsets of the semicolons that end statements,
 // the ones outside comments, literals and dollar quotes.
 func scan(sql string, keepLiterals bool) (code string, statements int, ends []int) {
@@ -121,7 +125,7 @@ func scan(sql string, keepLiterals bool) (code string, statements int, ends []in
 			b.WriteByte(c)
 			i++
 		default:
-			if c != ' ' && c != '\t' && c != '\n' && c != '\r' {
+			if !strings.ContainsRune(sqlSpace, rune(c)) {
 				nonEmpty = true
 			}
 			b.WriteByte(c)
@@ -141,7 +145,7 @@ func SplitStatements(sql string) []string {
 	var out []string
 	start := 0
 	for _, e := range append(ends, len(sql)) {
-		piece := strings.TrimSpace(sql[start:e])
+		piece := strings.Trim(sql[start:e], sqlSpace)
 		if _, n := scanSQL(piece); n > 0 {
 			out = append(out, piece)
 		}
