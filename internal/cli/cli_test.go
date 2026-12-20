@@ -464,3 +464,33 @@ func TestCheckOfAFolderCountsALateError(t *testing.T) {
 		t.Errorf("exit %d (%v)\n%s", code, err, out.String())
 	}
 }
+
+// The extension is matched in any case, and the order is by name.
+func TestWorkloadFiles(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"b.YAML", "a.yaml", "c.Yml", "d.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "e.yaml"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	yaml, yml, err := workloadFiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := func(xs []string) []string {
+		var out []string
+		for _, x := range xs {
+			out = append(out, filepath.Base(x))
+		}
+		return out
+	}
+	if got := base(yaml); strings.Join(got, " ") != "a.yaml b.YAML" {
+		t.Errorf(".yaml files %v", got)
+	}
+	if got := base(yml); strings.Join(got, " ") != "c.Yml" {
+		t.Errorf(".yml files %v", got)
+	}
+}

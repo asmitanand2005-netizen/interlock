@@ -168,11 +168,7 @@ func checkAll(ctx context.Context, path, dsn string, out io.Writer) (int, error)
 	if !info.IsDir() {
 		return checkPath(ctx, path, dsn, out)
 	}
-	files, err := filepath.Glob(filepath.Join(path, "*.yaml"))
-	if err != nil {
-		return ExitError, err
-	}
-	yml, err := filepath.Glob(filepath.Join(path, "*.yml"))
+	files, yml, err := workloadFiles(path)
 	if err != nil {
 		return ExitError, err
 	}
@@ -206,6 +202,28 @@ func checkAll(ctx context.Context, path, dsn string, out io.Writer) (int, error)
 	}
 	sayf(out, "%d checks:\n%s\n", len(files)+len(yml), strings.Join(summary, "\n"))
 	return worst, nil
+}
+
+// workloadFiles lists a folder's .yaml files and, apart, its .yml ones, in
+// name order. The extension is matched in any case, so FOO.YAML is not
+// skipped on a file system that tells cases apart.
+func workloadFiles(dir string) (yaml, yml []string, err error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		switch strings.ToLower(filepath.Ext(e.Name())) {
+		case ".yaml":
+			yaml = append(yaml, filepath.Join(dir, e.Name()))
+		case ".yml":
+			yml = append(yml, filepath.Join(dir, e.Name()))
+		}
+	}
+	return yaml, yml, nil
 }
 
 // checkOne checks one file of a folder; tests replace it.
