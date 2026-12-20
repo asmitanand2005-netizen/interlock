@@ -17,6 +17,17 @@ jobs:
         with:
           version: v2.16.0
 
+  # Known vulnerabilities in the dependencies and the standard library that
+  # the code actually reaches.
+  vuln:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
   test:
     runs-on: ubuntu-latest
     services:

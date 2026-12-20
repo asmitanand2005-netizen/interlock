@@ -1,8 +1,16 @@
-.PHONY: up down test vet bench-reset lint fuzz plant corpus noise test-long eval regress
+.PHONY: up down demo test vet bench-reset lint fuzz plant corpus noise test-long eval regress
 
 # Start PostgreSQL 16 and wait until it accepts connections.
 up:
 	docker compose up -d --wait
+
+# Start PostgreSQL and show one stall found, explained and confirmed. The
+# search exits 1 because it finds the stall, so make goes on past it; the
+# replay of the saved stall then exits 0 only if it shows up again and is
+# confirmed, so a broken run (a database that is not there, say) fails.
+demo: up
+	-go run ./cmd/interlock explore examples/add_column_unsafe.yaml
+	go run ./cmd/interlock replay examples/add_column_reproduction.yaml
 
 # Stop PostgreSQL and delete its data. The compose project is named
 # "interlock" for every checkout, so this stops the database that other

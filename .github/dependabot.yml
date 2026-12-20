@@ -1,0 +1,12 @@
+# Weekly pull requests for Go module and GitHub Actions updates. The
+# PostgreSQL image is pinned by digest on purpose and bumped by hand.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
