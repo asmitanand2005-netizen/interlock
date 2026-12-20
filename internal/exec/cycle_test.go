@@ -31,3 +31,24 @@ func TestFindCycles(t *testing.T) {
 		})
 	}
 }
+
+// When the poll misses a cycle, the deadlock errors still name theirs: each
+// once, in order, and nothing from statements that were not deadlock
+// victims.
+func TestErrorCycles(t *testing.T) {
+	finished := []Statement{
+		{Step: "a.3", Deadlock: true, Cycle: []string{"a", "b"}},
+		{Step: "b.3", Outcome: Done},
+		{Step: "c.2", Deadlock: true, Cycle: []string{"a", "b"}},
+		{Step: "d.1", Deadlock: true, Cycle: []string{"c", "migration"}},
+		{Step: "e.1", Deadlock: true},
+	}
+	got := errorCycles(finished)
+	want := [][]string{{"a", "b"}, {"c", "migration"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if errorCycles(nil) != nil {
+		t.Error("cycles from nothing")
+	}
+}

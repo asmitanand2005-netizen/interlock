@@ -24,8 +24,13 @@ const (
 	// never fire first. The per-step timeout below catches anything stuck.
 	engineLockTimeout = "1h"
 	// deadlockTimeout is how long a waiter sleeps before running PostgreSQL's
-	// deadlock check. The default, 1s, would cost a second per deadlock case.
-	deadlockTimeout = "50ms"
+	// deadlock check, and so how long the poll has to see a cycle before
+	// PostgreSQL breaks it. The default, 1s, would cost a second per deadlock
+	// case. 50ms was too short on a busy machine: the poll, starved of CPU,
+	// missed cycles (a second cycle closing in the same step, which the error
+	// does not name, was then lost); 200ms gave none missed in 150 runs under
+	// the same load.
+	deadlockTimeout = "200ms"
 )
 
 // offTimers are set to 0 on every session.
@@ -367,8 +372,18 @@ func (e *Executor) observe(ctx context.Context, id, sent string, early []Stateme
 	finished = append(early, finished...)
 	sort.Slice(finished, func(i, j int) bool { return finished[i].Step < finished[j].Step })
 	res.Finished, res.Cycles, res.CycleLocks = finished, cycles, e.cycleLocks
-	if len(cycles) > 0 {
-		res.Cycle = cycles[0]
+	switch {
+	case len(cycles) > 0:
+		res.CycleFrom = "poll"
+	default:
+		// A poll starved of CPU can miss a cycle PostgreSQL has already
+		// broken; the deadlock errors still name theirs.
+		if res.Cycles = errorCycles(finished); len(res.Cycles) > 0 {
+			res.CycleFrom = "error"
+		}
+	}
+	if len(res.Cycles) > 0 {
+		res.Cycle = res.Cycles[0]
 	}
 	if f, ok := res.Finish(sent); ok {
 		res.Outcome = f.Outcome
@@ -416,7 +431,7 @@ func (e *Executor) Wait(ctx context.Context, name string) ([]Statement, error) {
 // session commits, rolls back or errors. If every in-flight statement is
 // waiting and none of them is in a cycle, nothing can change until the
 // executor sends another step. A cycle is a deadlock in the making:
-// PostgreSQL's deadlock check runs deadlock_timeout (50ms) after the wait
+// PostgreSQL's deadlock check runs deadlock_timeout (200ms) after the wait
 // starts and either aborts one session (40P01) or reorders a wait queue, so
 // the executor keeps polling until the cycle is gone.
 func (e *Executor) settle(ctx context.Context) ([]Statement, [][]string, error) {
@@ -469,7 +484,7 @@ func (e *Executor) settle(ctx context.Context) ([]Statement, [][]string, error) 
 
 		// 3. Who waits for whom? Checked whenever two or more statements
 		// wait, even while another still runs: a cycle can form beside a
-		// slow statement, and PostgreSQL breaks it 50ms later. The run is
+		// slow statement, and PostgreSQL breaks it 200ms later. The run is
 		// stable only when everything waits and there is no cycle.
 		if len(stuck) >= 2 || allWaiting {
 			blockers, err := pg.BlockingPIDs(ctx, e.monitor, stuckPIDs)
@@ -907,4 +922,16 @@ func oidOf(rel string) uint64 {
 		return 0
 	}
 	return n
+}
+
+// errorCycles returns the cycles the deadlock errors among finished name,
+// each once, sorted, in the order the statements appear.
+func errorCycles(finished []Statement) [][]string {
+	var out [][]string
+	for _, f := range finished {
+		if f.Deadlock && len(f.Cycle) > 0 && !slices.ContainsFunc(out, func(c []string) bool { return slices.Equal(c, f.Cycle) }) {
+			out = append(out, slices.Clone(f.Cycle))
+		}
+	}
+	return out
 }

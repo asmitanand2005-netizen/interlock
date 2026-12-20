@@ -252,7 +252,7 @@ func (m *Migration) validate() error {
 			return fmt.Errorf("migration setting %q is not a valid name", k)
 		}
 		if k == "deadlock_timeout" {
-			return fmt.Errorf("migration setting deadlock_timeout is set by the engine (50ms on every session)")
+			return fmt.Errorf("migration setting deadlock_timeout is set by the engine (200ms on every session)")
 		}
 		if strings.HasSuffix(k, "_timeout") && k != "lock_timeout" {
 			return fmt.Errorf("migration setting %s is a real timer, and the engine pauses between steps for as long as a schedule needs, so it would fire at random; only lock_timeout is supported (the engine plays it as the migration.timeout step)", k)

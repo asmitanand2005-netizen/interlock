@@ -77,8 +77,12 @@ type StepResult struct {
 	Cycles [][]string `json:"cycles,omitempty"`
 	// CycleLocks are the cycles' sessions' locks when each cycle was first
 	// seen: who waited for what, before PostgreSQL broke it.
-	CycleLocks []Lock   `json:"cycle_locks,omitempty"`
-	Snapshot   Snapshot `json:"snapshot"`
+	CycleLocks []Lock `json:"cycle_locks,omitempty"`
+	// CycleFrom says where the cycles came from: "poll" when the lock poll
+	// saw them, "error" when it missed them and they are the ones the
+	// deadlock errors name (then CycleLocks is empty), "" when there is none.
+	CycleFrom string   `json:"cycle_from,omitempty"`
+	Snapshot  Snapshot `json:"snapshot"`
 }
 
 // String renders the result as stable text: names, outcomes, SQLSTATE codes
