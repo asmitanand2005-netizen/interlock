@@ -47,7 +47,7 @@ plant:
 
 # Every regression check in regressions/, each with the k and budget it pins
 # and its migration read from migrations/. A finding, a broken run or an
-# unfinished search fails it (about 2.5 minutes).
+# unfinished search fails it (2 to 3 minutes).
 regress:
 	go run ./cmd/interlock check regressions
 

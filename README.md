@@ -119,7 +119,11 @@ sessions:
 
 - There can be up to three app sessions.
 - `migration` also takes `settings` (such as `lock_timeout`), `retry`, and
-  `group` for statements that share one transaction.
+  `group` for statements that share one transaction. Or `file:` names the SQL
+  script instead: `SET lock_timeout` (quoted, or a whole number of
+  milliseconds) must come before the first statement, and the script may hold
+  one `BEGIN` ... `COMMIT` block. `ROLLBACK`, savepoints, `AND CHAIN` and
+  `E'...'` strings are refused rather than guessed.
 - `assert` lists queries that must return true at the end.
 - `check` pins the search for `interlock check`.
 - Unknown keys are refused, and errors name the file and line.
@@ -296,6 +300,7 @@ make lint       # golangci-lint, the same version as CI
 make fuzz       # fuzz the YAML loader, the SQL scanner and the classifier
 make plant      # plant deliberate bugs one by one; a test must catch each
 make noise      # write the noisy workloads again from their seeds
+make regress    # every check in regressions/, 2 to 3 minutes
 make eval SQUAWK=path/to/squawk   # the whole evaluation, about 50 minutes
 ```
 
