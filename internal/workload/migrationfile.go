@@ -81,7 +81,7 @@ func MigrationFromSQL(sql string) (Migration, error) {
 			}
 			// The engine opens the group's transaction itself, with no
 			// options, so READ ONLY or an isolation level would be lost.
-			switch strings.Join(strings.Fields(strings.ToUpper(code)), " ") {
+			switch strings.Join(words(code), " ") {
 			case "BEGIN", "BEGIN WORK", "BEGIN TRANSACTION", "START TRANSACTION":
 			default:
 				return m, fmt.Errorf("%q: options on BEGIN are not supported in a migration file", code)

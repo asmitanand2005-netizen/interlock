@@ -27,9 +27,10 @@ func WithoutComments(sql string) string {
 	return code
 }
 
-// sqlSpace is the whitespace PostgreSQL's lexer skips: space, tab, newline,
-// carriage return, form feed and vertical tab, and nothing else.
-const sqlSpace = " \t\n\r\f\v"
+// sqlSpace is the whitespace PostgreSQL 16's lexer skips: space, tab,
+// newline, carriage return and form feed. Not vertical tab: the server
+// answers "syntax error at or near" one.
+const sqlSpace = " \t\n\r\f"
 
 // scan also returns the byte offsets of the semicolons that end statements,
 // the ones outside comments, literals and dollar quotes.
@@ -190,7 +191,7 @@ func keyword(sql string) string {
 func words(sql string) []string {
 	code, _ := scanSQL(sql)
 	return strings.FieldsFunc(strings.ToUpper(code), func(r rune) bool {
-		return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == ';' || r == '('
+		return strings.ContainsRune(sqlSpace, r) || r == ';' || r == '('
 	})
 }
 

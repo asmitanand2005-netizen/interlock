@@ -59,6 +59,7 @@ CREATE INDEX CONCURRENTLY a_x ON a (x);
 		"bare unit":      "SET lock_timeout = 2s; ALTER TABLE a ADD COLUMN x int;",
 		"read only":      "BEGIN READ ONLY; ALTER TABLE a ADD COLUMN x int; COMMIT;",
 		"isolation":      "START TRANSACTION ISOLATION LEVEL SERIALIZABLE; ALTER TABLE a ADD COLUMN x int; COMMIT;",
+		"vertical tab":   "BEGIN\vWORK; ALTER TABLE a ADD COLUMN x int; COMMIT;",
 		"rollback":       "BEGIN; ALTER TABLE a ADD COLUMN x int; ROLLBACK;",
 		"abort":          "BEGIN; ALTER TABLE a ADD COLUMN x int; ABORT;",
 		"escape string":  "ALTER TABLE a ADD COLUMN x text DEFAULT E'it\\'s; here';",
@@ -151,10 +152,25 @@ func TestMigrationFromSQLReadsTheTimeoutAsPostgresDoes(t *testing.T) {
 
 // BEGIN with no options, in any of its spellings, opens the group.
 func TestMigrationFromSQLAcceptsPlainBegin(t *testing.T) {
-	for _, begin := range []string{"BEGIN", "begin work", "BEGIN TRANSACTION", "START   TRANSACTION"} {
+	for _, begin := range []string{"BEGIN", "begin work", "BEGIN TRANSACTION", "START   TRANSACTION", "BEGIN\fWORK"} {
 		m, err := MigrationFromSQL(begin + "; ALTER TABLE a ADD COLUMN x int; COMMIT;")
 		if err != nil || len(m.Group) != 1 {
 			t.Errorf("%q: %+v, %v", begin, m, err)
 		}
+	}
+}
+
+// Whitespace is PostgreSQL 16's: form feed separates words, vertical tab is
+// not whitespace at all (the server refuses it), and COMMIT spelled with a
+// form feed still closes the block.
+func TestPostgresWhitespace(t *testing.T) {
+	if got := SplitStatements("SELECT 1;\v"); len(got) != 2 || got[1] != "\v" {
+		t.Errorf("a trailing vertical tab is a statement to PostgreSQL: %q", got)
+	}
+	if got := SplitStatements("SELECT 1;\f"); len(got) != 1 {
+		t.Errorf("a trailing form feed is whitespace: %q", got)
+	}
+	if m, err := MigrationFromSQL("BEGIN; ALTER TABLE a ADD COLUMN x int; COMMIT\fWORK;"); err != nil || len(m.Group) != 1 {
+		t.Errorf("COMMIT with a form feed: %+v, %v", m, err)
 	}
 }
