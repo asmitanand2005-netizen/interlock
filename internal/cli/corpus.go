@@ -43,7 +43,11 @@ func corpusPath(ctx context.Context, path, dsn string, maxK, budget int, out io.
 		if rerr != nil {
 			rel = c.Path
 		}
-		sayf(out, row, strings.TrimSuffix(filepath.ToSlash(rel), ".yaml"), c.Expected(), r.Saw(), r.Verdict, foundAt(r), schedules(r), confirmed(r), searchState(r))
+		name := filepath.ToSlash(rel)
+		if ext := filepath.Ext(name); strings.EqualFold(ext, ".yaml") {
+			name = strings.TrimSuffix(name, ext)
+		}
+		sayf(out, row, name, c.Expected(), r.Saw(), r.Verdict, foundAt(r), schedules(r), confirmed(r), searchState(r))
 		if r.Err != nil {
 			sayf(out, "    %v\n", r.Err)
 		}
