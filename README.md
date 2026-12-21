@@ -269,7 +269,7 @@ all, so the other 12 could not raise a false stall alarm.
 
 `make eval` runs everything fixed in `eval.yaml` and writes
 `results/eval.json` and `results/eval.md`, which has every table. The run in
-`results/` is from commit `2b49faa` on PostgreSQL 16.16 and took 49 minutes.
+`results/` is from commit `2953c13` on PostgreSQL 16.16 and took 48 minutes.
 `eval.yaml` gained its `reduce` section after the first run, so the whole
 evaluation was run again; the bound, budget, seeds and squawk rules never
 changed.
@@ -285,7 +285,7 @@ Every search used k <= 2 and a budget of 1000 schedules.
 | Findings confirmed by taking the migration out | 38 of 38 |
 | Measured hold agreeing with the workload | 63 of 63 statements |
 | Prefix replays, all matching | 7145 (41153 steps compared) |
-| Median reset, `FILE_COPY` / `WAL_LOG` | 15.3 ms / 20.5 ms |
+| Median reset, `FILE_COPY` / `WAL_LOG` | 16.2 ms / 19.5 ms |
 
 **Bounded search against random scheduling**, on the 10 noisy variants.
 Random scheduling ran 300 seeded schedules on each. Bounded search stopped at
