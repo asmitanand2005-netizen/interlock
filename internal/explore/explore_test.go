@@ -2,11 +2,13 @@ package explore
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/asmitanand2005-netizen/interlock/internal/exec"
 	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
 	"github.com/asmitanand2005-netizen/interlock/internal/pg"
 	"github.com/asmitanand2005-netizen/interlock/internal/workload"
@@ -140,5 +142,41 @@ func TestStopWhen(t *testing.T) {
 	}
 	if rest.First == nil || rest.First.Number != plain.First.Number || rest.Stopped != nil || !rest.Complete || rest.Runs <= plain.Runs {
 		t.Fatalf("a search for something else must go on to the end: %+v", rest)
+	}
+}
+
+// An app statement that fails on its own (here a misspelt table) takes no
+// lock, so the search stops with an error instead of passing.
+func TestAppStatementErrorStopsTheSearch(t *testing.T) {
+	ctx, srv, tpl, plan := setup(t, "app_typo")
+	res, err := Explore(ctx, srv, tpl, plan, NewDFS(2), Options{})
+	if !errors.Is(err, ErrAppStatement) || !strings.Contains(err.Error(), "report.2") || !strings.Contains(err.Error(), "42P01") {
+		t.Fatalf("got %v", err)
+	}
+	if res.Passed != 0 || res.Runs != 1 {
+		t.Errorf("want it stopped at the first schedule: %+v", res)
+	}
+}
+
+// Lock and concurrency errors in app sessions are outcomes, not broken
+// workloads; anything else is reported, the first one found.
+func TestAppFailure(t *testing.T) {
+	fail := func(step, code string) exec.Statement {
+		return exec.Statement{Step: step, Outcome: exec.Failed, Code: code}
+	}
+	for _, c := range []struct {
+		finished []exec.Statement
+		want     string
+	}{
+		{[]exec.Statement{fail("a.2", "40P01"), fail("a.3", "25P02")}, ""},
+		{[]exec.Statement{fail("a.2", "40001"), fail("b.1", "55P03"), fail("b.2", "57014")}, ""},
+		{[]exec.Statement{fail("migration.1", "42P01")}, ""},
+		{[]exec.Statement{{Step: "a.1", Outcome: exec.Done}, fail("a.2", "23505")}, "a.2"},
+		{[]exec.Statement{fail("a.2", "40P01"), fail("b.1", "42703")}, "b.1"},
+	} {
+		got := AppFailure(&exec.Trace{Steps: []exec.StepResult{{Finished: c.finished}}})
+		if (got == nil) != (c.want == "") || got != nil && got.Step != c.want {
+			t.Errorf("%+v: got %+v, want %q", c.finished, got, c.want)
+		}
 	}
 }

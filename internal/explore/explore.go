@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/asmitanand2005-netizen/interlock/internal/exec"
@@ -45,6 +46,33 @@ func Classify(plan *workload.Plan, rep oracle.Report) Outcome {
 		return GaveUpSafely
 	}
 	return Fail
+}
+
+// ErrAppStatement is an app statement that failed for a reason that is not
+// part of running concurrently: a typo, a missing table or column, a broken
+// constraint. Such a statement takes no lock, so a run that ignored it
+// could pass a workload that never tested anything.
+var ErrAppStatement = errors.New("app statement failed")
+
+// AppFailure returns the first app statement in the trace that failed with
+// an error other than a lock or concurrency outcome: a deadlock or
+// serialization failure (class 40), NOWAIT's 55P03, a cancel (57014), or
+// 25P02 for a statement after such an error in the same transaction (any
+// other first error is itself reported).
+func AppFailure(tr *exec.Trace) *exec.Statement {
+	for _, step := range tr.Steps {
+		for i, st := range step.Finished {
+			if st.Outcome != exec.Failed || sessionOf(st.Step) == workload.MigrationSession {
+				continue
+			}
+			switch {
+			case strings.HasPrefix(st.Code, "40"), st.Code == "55P03", st.Code == "57014", st.Code == "25P02":
+				continue
+			}
+			return &step.Finished[i]
+		}
+	}
+	return nil
 }
 
 // Fair reports whether every lock_timeout was retried. The engine retries a
@@ -173,6 +201,10 @@ func Explore(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *worklo
 				return res, err
 			}
 			return res, fmt.Errorf("schedule %d (%v): %w", res.Runs, trace.Schedule, err)
+		}
+		if st := AppFailure(trace); st != nil {
+			finish()
+			return res, fmt.Errorf("schedule %d (%v): %w: %s: %s (SQLSTATE %s); every app statement must succeed in every order, or it takes no lock and no stall can be found", res.Runs, trace.Schedule, ErrAppStatement, st.Step, st.Message, st.Code)
 		}
 		rep := oracle.Analyze(plan, trace)
 		o := Classify(plan, rep)
