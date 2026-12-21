@@ -88,29 +88,93 @@ func Measure(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workload.
 	if len(w.Migration.Statements) == 0 {
 		return nil, nil
 	}
-	db, err := tpl.NewRun(ctx, pg.FileCopy)
-	if err != nil {
-		return nil, fmt.Errorf("probe: %w", err)
-	}
-	defer func() {
-		if derr := tpl.DropRun(context.WithoutCancel(ctx), db); derr != nil {
-			err = errors.Join(err, fmt.Errorf("probe: %w", derr))
-		}
-	}()
-	conn, err := srv.Connect(ctx, db, "interlock:probe")
-	if err != nil {
-		return nil, fmt.Errorf("probe: %w", err)
-	}
-	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
-	if err := prepare(ctx, conn, w); err != nil {
-		return nil, fmt.Errorf("probe: %w", err)
-	}
-
 	for i, s := range w.Migration.Statements {
 		if workload.LocksThroughout(s.SQL) {
 			return nil, fmt.Errorf("migration statement %d (%s) blocks the app for as long as it works, and PostgreSQL runs it only outside a transaction, so the engine cannot pause it to show that; this workload cannot be explored", i+1, strings.TrimSpace(s.SQL))
 		}
 	}
+	if holds, err = measurePass(ctx, srv, tpl, w, nil); err != nil {
+		return nil, err
+	}
+	// An app session that changes the schema can change what a migration
+	// statement must do (dropping the CHECK that lets SET NOT NULL skip its
+	// scan, say). Each statement is measured again after the app's DDL, and
+	// a hold long either way is long: the search may meet either state.
+	ddl := appDDL(w)
+	if len(ddl) == 0 {
+		return holds, nil
+	}
+	again, err := measurePass(ctx, srv, tpl, w, ddl)
+	if err != nil {
+		return nil, err
+	}
+	for i := range holds {
+		if i < len(again) && again[i].Measured == workload.HoldLong && holds[i].Measured == workload.HoldBrief {
+			holds[i].Measured = workload.HoldLong
+			holds[i].Why = "after an app session's schema change, " + again[i].Why
+		}
+	}
+	return holds, nil
+}
+
+// appDDL lists the app sessions' schema changes, in session order.
+func appDDL(w *workload.Workload) []string {
+	var out []string
+	for _, name := range w.SessionNames() {
+		for _, s := range w.Sessions[name].Statements {
+			switch word, _, _ := strings.Cut(workload.Normalize(s), " "); word {
+			case "ALTER", "CREATE", "DROP":
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
+// fresh opens a new copy of the template with the migration's settings,
+// pre applied (each in its own transaction; one that fails is skipped) and
+// then the migration's first upto statements.
+func fresh(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workload.Workload, pre []string, upto int) (*pgx.Conn, func(), error) {
+	db, err := tpl.NewRun(ctx, pg.FileCopy)
+	if err != nil {
+		return nil, nil, err
+	}
+	conn, err := srv.Connect(ctx, db, "interlock:probe")
+	if err != nil {
+		_ = tpl.DropRun(context.WithoutCancel(ctx), db)
+		return nil, nil, err
+	}
+	done := func() {
+		_ = conn.Close(context.WithoutCancel(ctx))
+		_ = tpl.DropRun(context.WithoutCancel(ctx), db)
+	}
+	if err := prepare(ctx, conn, w); err != nil {
+		done()
+		return nil, nil, err
+	}
+	for _, s := range pre {
+		if _, err := apply(ctx, conn, s); err != nil && (ctx.Err() != nil || conn.IsClosed()) {
+			done()
+			return nil, nil, err
+		}
+	}
+	for _, s := range w.Migration.Statements[:upto] {
+		if _, err := apply(ctx, conn, s.SQL); err != nil {
+			done()
+			return nil, nil, err
+		}
+	}
+	return conn, done, nil
+}
+
+// measurePass probes every migration statement on a fresh copy with pre
+// applied first.
+func measurePass(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workload.Workload, pre []string) (holds []Hold, err error) {
+	conn, done, err := fresh(ctx, srv, tpl, w, pre, 0)
+	if err != nil {
+		return nil, fmt.Errorf("probe: %w", err)
+	}
+	defer done()
 	failed := 0
 	for i, s := range w.Migration.Statements {
 		h := Hold{Statement: i + 1, SQL: strings.TrimSpace(s.SQL), Stated: s.Hold, Guess: workload.GuessHold(s.SQL)}
@@ -137,10 +201,110 @@ func Measure(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workload.
 		if err != nil {
 			return nil, fmt.Errorf("probe: %w", err)
 		}
-		h.Measured, h.Why = judge(h.SQL, before, after, strong)
+		var scanned []string
+		h.Measured, h.Why, scanned = judge(h.SQL, before, after, len(strong) > 0)
+		// A statement that read one table and holds a strong lock on
+		// another may take that lock only after reading (a DO block that
+		// checks data, then alters a table). Which came first is seen by
+		// pausing the read and looking at what is already held.
+		if len(scanned) > 0 && len(strong) > 0 && !overlaps(scanned, strong) {
+			held, err := heldWhileReading(ctx, srv, tpl, w, pre, i, scanned, strong)
+			if err != nil {
+				return nil, fmt.Errorf("probe statement %d: %w", i+1, err)
+			}
+			if !held {
+				h.Measured = workload.HoldBrief
+				h.Why = fmt.Sprintf("reads %s before it locks %s, and the read holds no lock that blocks the app", list(scanned), list(strong))
+			}
+		}
 		holds = append(holds, h)
 	}
 	return holds, nil
+}
+
+func overlaps(a, b []string) bool {
+	return slices.ContainsFunc(a, func(s string) bool { return slices.Contains(b, s) })
+}
+
+// heldWhileReading replays the migration up to statement i on a fresh copy,
+// then runs it, in a transaction that is rolled back, with each table it
+// read locked by a second session, so it pauses at that read. It reports
+// whether, paused at some read, the statement already held one of its
+// strong locks: then the lock is held while it reads, a long hold.
+func heldWhileReading(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workload.Workload, pre []string, i int, scanned, strong []string) (bool, error) {
+	for _, table := range scanned {
+		held, err := pauseAt(ctx, srv, tpl, w, pre, i, table, strong)
+		if err != nil || held {
+			return held, err
+		}
+	}
+	return false, nil
+}
+
+func pauseAt(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workload.Workload, pre []string, i int, table string, strong []string) (bool, error) {
+	conn, done, err := fresh(ctx, srv, tpl, w, pre, i)
+	if err != nil {
+		return false, err
+	}
+	defer done()
+	gate, err := srv.Connect(ctx, conn.Config().Database, "interlock:probe-gate")
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = gate.Close(context.WithoutCancel(ctx)) }()
+	bctx, cancel := pg.Bounded(ctx)
+	defer cancel()
+	if _, err := gate.Exec(bctx, "BEGIN"); err != nil {
+		return false, err
+	}
+	if _, err := gate.Exec(bctx, "LOCK TABLE "+pgx.Identifier{table}.Sanitize()+" IN ACCESS EXCLUSIVE MODE"); err != nil {
+		// Another session's temporary table, say: the read cannot be
+		// paused, so the hold stays long.
+		return true, nil
+	}
+	var pid uint32
+	if err := conn.QueryRow(bctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+		return false, err
+	}
+	if _, err := conn.Exec(bctx, "BEGIN"); err != nil {
+		return false, err
+	}
+	ran := make(chan error, 1)
+	go func() { _, err := conn.Exec(bctx, w.Migration.Statements[i].SQL); ran <- err }()
+	held := false
+	for {
+		var waiting bool
+		var got []string
+		err := gate.QueryRow(bctx, `
+			SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted),
+			       coalesce(array_agg(c.relname) FILTER (WHERE l.granted AND l.mode IN
+			         ('ShareUpdateExclusiveLock', 'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock')), '{}')
+			FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE l.pid = $1`, pid).Scan(&waiting, &got)
+		if err != nil {
+			return false, err
+		}
+		if waiting {
+			held = overlaps(got, strong)
+			break
+		}
+		select {
+		case <-ran:
+			// It finished without reading the gated table: no pause, so
+			// nothing to learn from this table.
+			_, _ = gate.Exec(bctx, "ROLLBACK")
+			_, _ = conn.Exec(context.WithoutCancel(ctx), "ROLLBACK")
+			return false, nil
+		case <-bctx.Done():
+			return false, bctx.Err()
+		default:
+		}
+	}
+	if _, err := gate.Exec(bctx, "ROLLBACK"); err != nil {
+		return false, err
+	}
+	<-ran
+	_, _ = conn.Exec(context.WithoutCancel(ctx), "ROLLBACK")
+	return held, nil
 }
 
 // Apply returns a copy of w whose migration statements carry the holds the
@@ -182,16 +346,16 @@ func prepare(ctx context.Context, conn *pgx.Conn, w *workload.Workload) error {
 // committing, the statement held a table lock stronger than ROW EXCLUSIVE:
 // one that blocks writers, taken by the statement itself or by a function
 // it calls.
-func apply(ctx context.Context, conn *pgx.Conn, sql string) (strong bool, err error) {
+func apply(ctx context.Context, conn *pgx.Conn, sql string) (strong []string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, pg.SetupTimeout)
 	defer cancel()
 	if workload.NoTransaction(sql) {
 		_, err := conn.Exec(ctx, sql)
-		return false, err
+		return nil, err
 	}
 	tx, err := conn.Begin(ctx)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }() // after Commit it does nothing
 	if isDML(sql) {
@@ -200,17 +364,17 @@ func apply(ctx context.Context, conn *pgx.Conn, sql string) (strong bool, err er
 		// it uses the index when one fits, as it would on a big table, and a
 		// scan that still happens is one the statement cannot avoid.
 		if _, err := tx.Exec(ctx, "SET LOCAL enable_seqscan = off"); err != nil {
-			return false, err
+			return nil, err
 		}
 	}
 	if _, err := tx.Exec(ctx, sql); err != nil {
-		return false, err
+		return nil, err
 	}
 	if err := tx.QueryRow(ctx, `
-		SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+		SELECT coalesce(array_agg(DISTINCT c.relname), '{}') FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
 		WHERE l.pid = pg_backend_pid() AND l.granted AND c.relkind IN ('r', 'p', 'm')
-		  AND l.mode IN ('ShareUpdateExclusiveLock', 'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock'))`).Scan(&strong); err != nil {
-		return false, err
+		  AND l.mode IN ('ShareUpdateExclusiveLock', 'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock')`).Scan(&strong); err != nil {
+		return nil, err
 	}
 	return strong, tx.Commit(ctx)
 }
@@ -251,15 +415,15 @@ func relations(ctx context.Context, conn *pgx.Conn) (map[uint32]relation, error)
 // judge turns what changed into a hold and a reason. Relations the
 // statement created or dropped are not compared. strong says the statement
 // held a lock that blocks writers.
-func judge(sql string, before, after map[uint32]relation, strong bool) (hold, why string) {
+func judge(sql string, before, after map[uint32]relation, strong bool) (hold, why string, scannedOnly []string) {
 	if workload.NoTransaction(sql) {
-		return workload.HoldBrief, "runs outside a transaction, so it is one step whatever it reads"
+		return workload.HoldBrief, "runs outside a transaction, so it is one step whatever it reads", nil
 	}
 	norm := workload.Normalize(sql)
 	if strings.HasPrefix(norm, "ANALYZE") {
 		// It samples the table while holding SHARE UPDATE EXCLUSIVE, and
 		// sampling moves none of the counters read here.
-		return workload.HoldLong, "samples the table"
+		return workload.HoldLong, "samples the table", nil
 	}
 	// TRUNCATE gives the table a new, empty file, and rebuilds its indexes
 	// over no rows: the counters cannot tell that from a rewrite of an empty
@@ -288,13 +452,13 @@ func judge(sql string, before, after map[uint32]relation, strong bool) (hold, wh
 	}
 	switch {
 	case len(rewritten) > 0:
-		return workload.HoldLong, "rewrote " + list(rewritten)
+		return workload.HoldLong, "rewrote " + list(rewritten), nil
 	case len(scanned) > 0:
-		return workload.HoldLong, "scanned " + list(scanned)
+		return workload.HoldLong, "scanned " + list(scanned), scanned
 	case truncate:
-		return workload.HoldBrief, "empties the table without reading it"
+		return workload.HoldBrief, "empties the table without reading it", nil
 	}
-	return workload.HoldBrief, "no scan and no rewrite"
+	return workload.HoldBrief, "no scan and no rewrite", nil
 }
 
 func list(names []string) string {
