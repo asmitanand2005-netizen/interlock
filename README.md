@@ -490,7 +490,7 @@ to the explanation text, update the expected output with
 | `results/` | the last evaluation run |
 | `regressions/`, `migrations/` | a check for each pattern's safe form, and the migration files they read |
 | `repros/` | a reproduction file for each catalog and incident stall |
-| `blind/` | the blind test set, its answers and its result |
+| `blind/`, `blind2/`, `blind3/` | the three blind test sets, their answers and results |
 | `scripts/plantbugs` | the deliberate bugs |
 | `scripts/difftest` | random workloads judged a second way, by timing |
 | `realworld/` | workloads modelled on a real project's migrations |
