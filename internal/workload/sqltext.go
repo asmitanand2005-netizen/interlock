@@ -167,8 +167,17 @@ var dollarTagRE = regexp.MustCompile(`^\$([A-Za-z_][A-Za-z0-9_]*)?\$`)
 // than one SQL statement. One step must be one statement: "INSERT ...;
 // COMMIT" would end a transaction behind the loader's back.
 func checkSingle(where, sql string) error {
-	_, n := scanSQL(sql)
+	code, n := scanSQL(sql)
 	switch {
+	case escapeStringRE.MatchString(code):
+		// The scanner does not read E'...' (a backslash can escape its
+		// quote), so it could count two statements as one and let a COMMIT
+		// past the transaction checks.
+		return fmt.Errorf("%s: escape strings (E'...') are not supported: write the value with standard quoting", where)
+	case twoPhase(sql):
+		// COMMIT PREPARED is not a COMMIT: inside a transaction it fails
+		// and leaves the transaction open.
+		return fmt.Errorf("%s: two-phase commit (PREPARE TRANSACTION, COMMIT or ROLLBACK PREPARED) is not supported", where)
 	case n == 0:
 		return fmt.Errorf("%s is empty", where)
 	case n > 1:
@@ -237,6 +246,13 @@ func transactionEffect(sql string) txnEffect {
 	return txnNone
 }
 
+// twoPhase reports whether a statement is PREPARE TRANSACTION, COMMIT
+// PREPARED or ROLLBACK PREPARED.
+func twoPhase(sql string) bool {
+	w := words(sql)
+	return len(w) >= 2 && (w[0] == "PREPARE" && w[1] == "TRANSACTION" || (w[0] == "COMMIT" || w[0] == "ROLLBACK") && w[1] == "PREPARED")
+}
+
 // noTransactionRE matches the statements PostgreSQL refuses to run inside a
 // transaction block: the CONCURRENTLY forms of CREATE and DROP INDEX,
 // REINDEX and DETACH PARTITION; every VACUUM; REINDEX of a whole schema,
@@ -292,8 +308,13 @@ func LocksThroughout(sql string) bool {
 
 var (
 	setRE = regexp.MustCompile(`^(SET( SESSION| LOCAL)? ([A-Z_][A-Z0-9_.$]*)|RESET ([A-Z_][A-Z0-9_.$]*))`)
-	// set_config('..._timeout', ...) inside any statement; literals kept.
-	setConfigRE = regexp.MustCompile(`SET_CONFIG\s*\(\s*'([A-Z0-9_.$]*_TIMEOUT)'`)
+	// The same with the name as a quoted identifier, SET "statement_timeout",
+	// which PostgreSQL accepts (setting names ignore case) and Normalize
+	// blanks.
+	quotedSetRE = regexp.MustCompile(`^(?:SET(?:\s+SESSION|\s+LOCAL)?|RESET)\s+"([^"]*)"`)
+	// set_config('..._timeout', ...) inside any statement, the name quoted
+	// or dollar-quoted; literals kept.
+	setConfigRE = regexp.MustCompile(`SET_CONFIG\s*\(\s*(?:'([^']*_TIMEOUT)'|\$[A-Z_]*\$([^$]*_TIMEOUT)\$)`)
 )
 
 // setsTimer reports whether a statement sets or resets a timer setting
@@ -310,8 +331,12 @@ func setsTimer(sql string) (string, bool) {
 			return strings.ToLower(name), true
 		}
 	}
-	if m := setConfigRE.FindStringSubmatch(strings.ToUpper(WithoutComments(sql))); m != nil {
+	upper := strings.ToUpper(strings.TrimSpace(WithoutComments(sql)))
+	if m := quotedSetRE.FindStringSubmatch(upper); m != nil && strings.HasSuffix(m[1], "_TIMEOUT") {
 		return strings.ToLower(m[1]), true
+	}
+	if m := setConfigRE.FindStringSubmatch(upper); m != nil {
+		return strings.ToLower(m[1] + m[2]), true
 	}
 	return "", false
 }

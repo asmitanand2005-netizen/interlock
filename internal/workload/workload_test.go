@@ -210,6 +210,26 @@ func TestValidateErrors(t *testing.T) {
 			w.Sessions["app"] = Session{Statements: []string{"BEGIN", "SET LOCAL idle_in_transaction_session_timeout = 100", "COMMIT"}}
 		}, "app sessions run without timers"},
 		{"discard all in app", func(w *Workload) { w.Sessions["app"] = Session{Statements: []string{"DISCARD ALL"}} }, "all is a real timer"},
+		{"escape string in app", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"BEGIN", `SELECT E'\''; COMMIT; SELECT '\'`, "COMMIT"}}
+		}, "escape strings"},
+		{"commit prepared in app", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"BEGIN", "SELECT 1", "COMMIT PREPARED 'x'"}}
+		}, "two-phase commit"},
+		{"prepare transaction in app", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"BEGIN", "SELECT 1", "PREPARE TRANSACTION 'x'", "COMMIT"}}
+		}, "two-phase commit"},
+		{"escape string in assert", func(w *Workload) { w.Assert = []string{`SELECT E'a' = 'a'`} }, "escape strings"},
+		{"quoted timer name in app", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{`SET "statement_timeout" = '1ms'`}}
+		}, "statement_timeout is a real timer"},
+		{"quoted mixed-case timer name in app", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"BEGIN", `SET LOCAL "Lock_Timeout" TO 5`, "COMMIT"}}
+		}, "lock_timeout is a real timer"},
+		{"quoted reset in migration", func(w *Workload) { w.Migration.Statements[0].SQL = `RESET "statement_timeout"` }, "statement_timeout is a real timer"},
+		{"dollar-quoted set_config in app", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"SELECT set_config($$statement_timeout$$, '1', false)"}}
+		}, "statement_timeout is a real timer"},
 		{"reset deadlock_timeout in app", func(w *Workload) { w.Sessions["app"] = Session{Statements: []string{"RESET deadlock_timeout"}} }, "real timer"},
 		{"vacuum long", func(w *Workload) { w.Migration.Statements[0] = MigrationStmt{SQL: "VACUUM FULL t", Hold: HoldLong} }, "only outside"},
 		{"vacuum in group", func(w *Workload) {
