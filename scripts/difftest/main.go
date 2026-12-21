@@ -212,7 +212,7 @@ func run(ctx context.Context, srv *pg.Server, tpl *pg.Template, w workload, sche
 	noteMig := func(err error) {
 		note(err)
 		var pe *pgconn.PgError
-		if err != nil && !(errors.As(err, &pe) && (pe.Code == "40P01" || pe.Code == "55P03")) {
+		if err != nil && (!errors.As(err, &pe) || pe.Code != "40P01" && pe.Code != "55P03") {
 			out.broken = err
 		}
 	}
@@ -355,7 +355,11 @@ func interlock(bin, path string) (string, error) {
 	return fmt.Sprintf("exit %d", code), fmt.Errorf("%s", strings.TrimSpace(string(out)))
 }
 
-func main() {
+func main() { os.Exit(realMain()) }
+
+// realMain runs the comparison and returns the exit code: 0 when every
+// judged workload agrees, 1 on a disagreement, 2 when it cannot start.
+func realMain() int {
 	n := flag.Int("n", 40, "workloads to generate")
 	seed := flag.Uint64("seed", 1, "random seed")
 	bin := flag.String("interlock", "bin/interlock", "interlock binary")
@@ -365,13 +369,13 @@ func main() {
 	srv, err := pg.Open(ctx, pg.DSN())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		return 2
 	}
 	defer func() { _ = srv.Close(context.WithoutCancel(ctx)) }()
 	if *dir == "" {
 		if *dir, err = os.MkdirTemp("", "difftest"); err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			os.Exit(2)
+			return 2
 		}
 	}
 	r := rand.New(rand.NewPCG(*seed, 0))
@@ -382,7 +386,7 @@ func main() {
 		path := filepath.Join(*dir, name+".yaml")
 		if err := os.WriteFile(path, []byte(w.yaml(name)), 0o644); err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			os.Exit(2)
+			return 2
 		}
 		truth, why, err := judge(ctx, srv, w)
 		if err != nil {
@@ -408,8 +412,9 @@ func main() {
 	}
 	fmt.Printf("%d workloads: %d agree, %d disagree, %d could not be judged\n", *n, agree, disagree, broken)
 	if disagree > 0 {
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 func firstLine(s string) string {
