@@ -1,0 +1,31 @@
+# Expected: stall, held-lock, held-across-group
+# Reasoning: ALTER COLUMN TYPE int -> bigint rewrites the table under ACCESS EXCLUSIVE, and a validating
+# ADD CONSTRAINT CHECK scans it, also ACCESS EXCLUSIVE (sql-altertable.html, SET DATA TYPE and Notes). Both run in
+# one group, so ACCESS EXCLUSIVE is held from statement 1 to the end of statement 2. Order: migration statement 1
+# starts, billing INSERT (ROW EXCLUSIVE) or dashboard SELECT (ACCESS SHARE) waits, as both conflict with ACCESS
+# EXCLUSIVE (explicit-locking.html Table 13.2). App statements are all autocommit, so the migration never queues.
+version: 1
+name: group-rewrite-then-validate
+setup: |
+  CREATE TABLE invoices (id bigserial PRIMARY KEY, customer_id int NOT NULL, amount_cents int NOT NULL);
+  INSERT INTO invoices (customer_id, amount_cents) SELECT g % 500, (g * 7) % 10000 FROM generate_series(1, 50000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE invoices ALTER COLUMN amount_cents TYPE bigint
+      hold: long
+    - sql: ALTER TABLE invoices ADD CONSTRAINT invoices_amount_nonneg CHECK (amount_cents >= 0)
+      hold: long
+  group: [1, 2]
+sessions:
+  billing:
+    statements:
+      - INSERT INTO invoices (customer_id, amount_cents) VALUES (42, 1999)
+  dashboard:
+    statements:
+      - SELECT sum(amount_cents) FROM invoices WHERE customer_id = 42
+expect: stall
+expect_finding: held-lock
+mechanism: held-across-group
+assert:
+  - SELECT data_type = 'bigint' FROM information_schema.columns WHERE table_name = 'invoices' AND column_name = 'amount_cents'
+  - SELECT count(*) = 1 FROM pg_constraint WHERE conname = 'invoices_amount_nonneg' AND convalidated

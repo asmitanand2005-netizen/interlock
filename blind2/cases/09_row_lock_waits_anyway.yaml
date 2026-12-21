@@ -1,0 +1,28 @@
+# Expected: safe
+# Reasoning: SET DEFAULT takes ACCESS EXCLUSIVE, brief (sql-altertable.html). SELECT ... FOR UPDATE takes ROW SHARE
+# plus a FOR UPDATE row lock, UPDATE takes ROW EXCLUSIVE plus a row lock (explicit-locking.html 13.3.1, 13.3.2,
+# Tables 13.2 and 13.3; sql-select.html, The Locking Clause). The migration can only wait while claimer holds
+# row id = 1 locked. Order: claimer BEGIN, claimer SELECT ... FOR UPDATE, migration waits, worker UPDATE of
+# id = 1 queues behind the migration; it would wait anyway for claimer's row lock (FOR UPDATE conflicts with
+# UPDATE, Table 13.3), so it is not a queue-stall. After claimer commits the migration's lock is instant.
+version: 1
+name: row-lock-waits-anyway
+setup: |
+  CREATE TABLE jobs (id int PRIMARY KEY, state text NOT NULL, attempts int NOT NULL DEFAULT 0);
+  INSERT INTO jobs (id, state) SELECT g, 'queued' FROM generate_series(1, 200) g;
+migration:
+  statements:
+    - sql: ALTER TABLE jobs ALTER COLUMN state SET DEFAULT 'queued'
+      hold: brief
+sessions:
+  claimer:
+    statements:
+      - BEGIN
+      - SELECT id, state FROM jobs WHERE id = 1 FOR UPDATE
+      - COMMIT
+  worker:
+    statements:
+      - UPDATE jobs SET attempts = attempts + 1 WHERE id = 1
+expect: safe
+assert:
+  - SELECT column_default IS NOT NULL FROM information_schema.columns WHERE table_name = 'jobs' AND column_name = 'state'

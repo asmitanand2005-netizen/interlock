@@ -1,0 +1,35 @@
+# Expected: stall, deadlock, deadlock
+# Reasoning: ADD FOREIGN KEY takes SHARE ROW EXCLUSIVE on orders and on customers (sql-altertable.html,
+# ADD table_constraint notes). Order: alice BEGIN, alice UPDATE customers, bob BEGIN, bob UPDATE customers (each
+# ROW EXCLUSIVE), migration locks orders then waits on customers (SHARE ROW EXCLUSIVE conflicts with ROW
+# EXCLUSIVE, explicit-locking.html Table 13.2), alice INSERT orders and bob INSERT orders wait on the migration's
+# orders lock: two cycles, both through the migration, are open at once; PostgreSQL reports 40P01
+# (explicit-locking.html 13.3.4). lock_timeout (large) keeps the held/queued waits from being findings.
+version: 1
+name: fk-two-cycles-deadlock
+setup: |
+  CREATE TABLE customers (id int PRIMARY KEY, name text NOT NULL);
+  CREATE TABLE orders (id int PRIMARY KEY, customer_id int NOT NULL, note text);
+  INSERT INTO customers (id, name) SELECT g, 'customer ' || g FROM generate_series(1, 100) g;
+  INSERT INTO orders (id, customer_id, note) SELECT g, 1 + g % 100, 'n' FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 10min}
+  statements:
+    - sql: ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID
+      hold: brief
+sessions:
+  alice:
+    statements:
+      - BEGIN
+      - UPDATE customers SET name = 'Alice B' WHERE id = 1
+      - INSERT INTO orders (id, customer_id, note) VALUES (2001, 1, 'gift')
+      - COMMIT
+  bob:
+    statements:
+      - BEGIN
+      - UPDATE customers SET name = 'Bob C' WHERE id = 2
+      - INSERT INTO orders (id, customer_id, note) VALUES (2002, 2, 'rush')
+      - COMMIT
+expect: stall
+expect_finding: deadlock
+mechanism: deadlock

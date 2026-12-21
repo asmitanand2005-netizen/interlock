@@ -1,0 +1,33 @@
+# Expected: stall, held-lock, held-across-group
+# Reasoning: ADD FOREIGN KEY ... NOT VALID takes SHARE ROW EXCLUSIVE on orders (the referencing
+# table) and on customers (sql-altertable.html, ADD table_constraint); VALIDATE CONSTRAINT then scans
+# orders under SHARE UPDATE EXCLUSIVE. Both run in one group, so SHARE ROW EXCLUSIVE on orders is
+# held through the validating scan. writer's INSERT takes ROW EXCLUSIVE on orders, which conflicts
+# with SHARE ROW EXCLUSIVE (explicit-locking.html, 13.3.1, Table 13.2). Order: migration stmt 1,
+# writer INSERT (waits), migration stmt 2 scans, commit. lookup's SELECT (ACCESS SHARE) never waits.
+version: 1
+name: fk-notvalid-validate-grouped
+setup: |
+  CREATE TABLE customers (id int PRIMARY KEY, name text NOT NULL);
+  INSERT INTO customers SELECT g, 'customer ' || g FROM generate_series(1, 1000) g;
+  CREATE TABLE orders (id bigserial PRIMARY KEY, customer_id int NOT NULL, amount numeric NOT NULL);
+  INSERT INTO orders (customer_id, amount) SELECT 1 + g % 1000, g FROM generate_series(1, 200000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID
+      hold: brief
+    - sql: ALTER TABLE orders VALIDATE CONSTRAINT orders_customer_fk
+      hold: long
+  group: [1, 2]
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (customer_id, amount) VALUES (7, 19.99)
+  lookup:
+    statements:
+      - SELECT name FROM customers WHERE id = 7
+expect: stall
+expect_finding: held-lock
+mechanism: held-across-group
+assert:
+  - SELECT convalidated FROM pg_constraint WHERE conname = 'orders_customer_fk'

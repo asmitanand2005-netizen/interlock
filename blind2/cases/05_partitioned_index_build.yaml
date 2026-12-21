@@ -1,0 +1,30 @@
+# Expected: stall, held-lock, held-lock
+# Reasoning: CREATE INDEX (without CONCURRENTLY) takes SHARE and builds the index on every partition
+# of the partitioned table, locking out writes until done (explicit-locking.html, 13.3.1;
+# sql-createindex.html; concurrent builds on partitioned tables are not supported). ingest's INSERT
+# takes ROW EXCLUSIVE on readings, which conflicts with SHARE (Table 13.2), so it waits while the
+# migration's own long build holds the lock. Order: migration starts the build, ingest INSERT waits.
+# dashboard's SELECT (ACCESS SHARE) does not conflict and never waits; no app transaction stays open.
+version: 1
+name: partitioned-index-build
+setup: |
+  CREATE TABLE readings (sensor_id int NOT NULL, day date NOT NULL, value numeric NOT NULL) PARTITION BY RANGE (day);
+  CREATE TABLE readings_2024_01 PARTITION OF readings FOR VALUES FROM ('2024-01-01') TO ('2024-02-01');
+  CREATE TABLE readings_2024_02 PARTITION OF readings FOR VALUES FROM ('2024-02-01') TO ('2024-03-01');
+  INSERT INTO readings SELECT g % 500, DATE '2024-01-01' + (g % 60), g * 0.5 FROM generate_series(1, 200000) g;
+migration:
+  statements:
+    - sql: CREATE INDEX readings_sensor_idx ON readings (sensor_id)
+      hold: long
+sessions:
+  ingest:
+    statements:
+      - INSERT INTO readings (sensor_id, day, value) VALUES (42, DATE '2024-01-15', 3.5)
+  dashboard:
+    statements:
+      - SELECT avg(value) FROM readings WHERE sensor_id = 42
+expect: stall
+expect_finding: held-lock
+mechanism: held-lock
+assert:
+  - SELECT count(*) = 1 FROM pg_indexes WHERE indexname = 'readings_sensor_idx'

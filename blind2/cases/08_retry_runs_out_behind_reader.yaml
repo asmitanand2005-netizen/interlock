@@ -1,0 +1,30 @@
+# Expected: safe
+# Reasoning: ADD COLUMN with no default takes ACCESS EXCLUSIVE briefly (sql-altertable.html, Description/Notes;
+# explicit-locking.html 13.3.1). Order: auditor BEGIN, auditor SELECT (ACCESS SHARE held), migration ALTER waits
+# (ACCESS EXCLUSIVE conflicts with ACCESS SHARE, Table 13.2), teller INSERT (ROW EXCLUSIVE, no conflict with
+# ACCESS SHARE) queues behind the migration: it really waits for the migration. lock_timeout bounds that wait
+# (runtime-config-client.html, lock_timeout); with retry 1 both attempts can time out while auditor stays open,
+# so the migration gives up: still not a finding. Once granted, the lock is instant.
+version: 1
+name: retry-runs-out-behind-reader
+setup: |
+  CREATE TABLE accounts (id int PRIMARY KEY, owner text NOT NULL, balance numeric NOT NULL DEFAULT 0);
+  INSERT INTO accounts (id, owner, balance) SELECT g, 'owner' || g, g * 3 FROM generate_series(1, 500) g;
+migration:
+  settings: {lock_timeout: 1s}
+  retry: 1
+  statements:
+    - sql: ALTER TABLE accounts ADD COLUMN closed_at timestamptz
+      hold: brief
+sessions:
+  auditor:
+    statements:
+      - BEGIN
+      - SELECT sum(balance) FROM accounts
+      - COMMIT
+  teller:
+    statements:
+      - INSERT INTO accounts (id, owner, balance) VALUES (1001, 'walk-in', 50)
+expect: safe
+assert:
+  - SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = 'accounts' AND column_name = 'closed_at'

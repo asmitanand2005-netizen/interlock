@@ -1,0 +1,31 @@
+# Expected: safe
+# Reasoning: ADD COLUMN without a default takes ACCESS EXCLUSIVE briefly (sql-altertable.html, default
+# lock; no rewrite). agent's open UPDATE holds ROW EXCLUSIVE and a row lock on ticket 1
+# (explicit-locking.html, 13.3.1 and 13.3.2). Order: agent BEGIN, agent UPDATE; migration waits;
+# claimer's SELECT ... FOR UPDATE and closer's UPDATE, both of ticket 1, queue behind the migration,
+# but each would wait for agent's row lock anyway (FOR UPDATE and FOR NO KEY UPDATE conflict, Table 13.3).
+# No app statement touches another row, so none waits only because of the migration.
+version: 1
+name: row-lock-waiters-three-sessions
+setup: |
+  CREATE TABLE tickets (id int PRIMARY KEY, status text NOT NULL, assignee text);
+  INSERT INTO tickets SELECT g, 'open', NULL FROM generate_series(1, 500) g;
+migration:
+  statements:
+    - sql: ALTER TABLE tickets ADD COLUMN escalated boolean
+      hold: brief
+sessions:
+  agent:
+    statements:
+      - BEGIN
+      - UPDATE tickets SET assignee = 'dana' WHERE id = 1
+      - COMMIT
+  claimer:
+    statements:
+      - SELECT id FROM tickets WHERE id = 1 FOR UPDATE
+  closer:
+    statements:
+      - UPDATE tickets SET status = 'closed' WHERE id = 1
+expect: safe
+assert:
+  - SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = 'tickets' AND column_name = 'escalated'
