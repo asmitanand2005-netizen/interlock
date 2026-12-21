@@ -128,7 +128,7 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		code, err = explorePath(ctx, fs.Arg(0), *dsn, maxK, explore.Options{Budget: budget, All: all}, reproPath, stdout)
 	}
 	if err != nil {
-		if ctx.Err() != nil && !errors.Is(err, errCleanup) {
+		if ctx.Err() != nil && !errors.Is(err, errCleanup) && !errors.Is(err, pg.ErrDropFailed) {
 			sayln(stderr, "interlock: interrupted; the run's databases were dropped")
 		} else {
 			sayf(stderr, "interlock: %v\n", err)

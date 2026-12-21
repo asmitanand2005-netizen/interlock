@@ -153,15 +153,14 @@ type Template struct {
 // The name gets a random suffix so that two test packages (which go test runs
 // in parallel) never fight over one template.
 func (s *Server) NewTemplate(ctx context.Context, setup string) (*Template, error) {
-	name := LeftoverPrefix + randomSuffix()
+	name := templateName()
 	if err := s.adminExec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 		return nil, fmt.Errorf("create template: %w", err)
 	}
 	t := &Template{s: s, Name: name}
 	conn, err := s.Connect(ctx, name, "interlock:setup")
 	if err != nil {
-		_ = t.Drop(ctx)
-		return nil, err
+		return nil, t.dropAfter(ctx, err)
 	}
 	// Simple protocol, so setup may hold many statements separated by ';'.
 	sctx, cancel := context.WithTimeout(ctx, SetupTimeout)
@@ -176,10 +175,27 @@ func (s *Server) NewTemplate(ctx context.Context, setup string) (*Template, erro
 		err = closeErr
 	}
 	if err != nil {
-		_ = t.Drop(ctx)
-		return nil, fmt.Errorf("setup: %w", err)
+		return nil, t.dropAfter(ctx, fmt.Errorf("setup: %w", err))
 	}
 	return t, nil
+}
+
+// ErrDropFailed marks a template that failed to build and could not be
+// dropped either, so it is left on the server.
+var ErrDropFailed = errors.New("drop failed")
+
+// templateName names a new template; tests replace it.
+var templateName = func() string { return LeftoverPrefix + randomSuffix() }
+
+// dropAfter drops a template that failed to build and returns err, joined
+// with the drop's own error if that failed too. The drop runs even when ctx
+// was cancelled (an interrupt during setup), or the database would be left
+// behind while the caller reports it dropped.
+func (t *Template) dropAfter(ctx context.Context, err error) error {
+	if derr := t.Drop(context.WithoutCancel(ctx)); derr != nil {
+		return errors.Join(err, fmt.Errorf("%w: template %s: %w", ErrDropFailed, t.Name, derr))
+	}
+	return err
 }
 
 // NewRun creates a fresh copy of the template and returns its name.
