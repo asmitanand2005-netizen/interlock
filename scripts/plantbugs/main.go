@@ -325,7 +325,7 @@ var bugs = []bug{
 	{"the session's temp tables are left out of the counters", "internal/probe/probe.go",
 		" OR n.oid = pg_my_temp_schema()", "", "./internal/probe", "TestHiddenWork"},
 	{"TRUNCATE is brief whatever its trigger reads", "internal/probe/probe.go",
-		"\tif strings.HasPrefix(norm, \"ANALYZE\") {", "\tif strings.HasPrefix(norm, \"TRUNCATE\") {\n\t\treturn workload.HoldBrief, \"empties the table\"\n\t}\n\tif strings.HasPrefix(norm, \"ANALYZE\") {", "./internal/probe", "TestHiddenWork"},
+		"\tif strings.HasPrefix(norm, \"ANALYZE\") {", "\tif strings.HasPrefix(norm, \"TRUNCATE\") {\n\t\treturn workload.HoldBrief, \"empties the table\", nil\n\t}\n\tif strings.HasPrefix(norm, \"ANALYZE\") {", "./internal/probe", "TestHiddenWork"},
 	{"ANALYZE is measured brief", "internal/probe/probe.go",
 		"return workload.HoldLong, \"samples the table\"", "return workload.HoldBrief, \"samples the table\"", "./internal/probe", "TestHiddenWork"},
 	{"a plain VACUUM is accepted", "internal/workload/sqltext.go",
