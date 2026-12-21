@@ -1,6 +1,6 @@
-# Independent check of the 14 blind workloads
+# Check of the 14 blind workloads
 
-A separate check of each answer. Inputs read: BRIEF.md, cases/*.yaml, cases/ANSWERS.md only.
+A separate check of each answer. Inputs read: BRIEF.md, cases/*.yaml, ANSWERS.md only.
 Server: `PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1)` in container `blindcheck`, plain psql only
 (`docker exec -i -e PGAPPNAME=<session> blindcheck psql -U postgres -d caseNN`). Settings checked: `lock_timeout = 0`,
 `deadlock_timeout = 50ms`.

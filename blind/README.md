@@ -5,17 +5,20 @@ Fourteen workloads written from a brief and the PostgreSQL documentation, withou
 - `BRIEF.md`: the brief, as given, and the only input besides the PostgreSQL documentation.
 - `cases/`: the workloads, each with its expected answer and the reasoning at the top.
 - `ANSWERS.md`: the answers in one table.
-- `CHECK.md`: the second check, case by case.
+- `CHECK.md`: the separate check, case by case.
+- `RESULT.md`: the single run, and a later run reported apart from it.
 
 ## The run
 
-These files, the answers and this README are committed before Interlock runs on them. It runs once, on commit `a15886a` (frozen before the cases were written), with:
+The cases, the answers and the check were committed (`4b7bb77`) before Interlock ran on them and have not changed since; only the wording of the Markdown files was edited later. Interlock ran once, on commit `a15886a`, committed before the cases, with:
 
 ```
 interlock corpus -k 2 -budget 1000 blind/cases
 ```
 
-The score is published as it comes out, misses and false alarms included. The cases, the answers and that score never change. A later fix to Interlock is reported separately, as a later result.
+**It gave no score.** The loader refused case 12, whose `picker` session ends inside an open transaction, which the brief had wrongly said was allowed, and `corpus` stops at the first file it refuses, so no workload was evaluated. That result stands and is not changed.
+
+Run afterwards one file at a time with the same binary and the files unchanged, reported apart from the score: the 13 other cases all gave the labelled answer, 7 of 7 stalls and 6 of 6 safe, with a false alarm possible in each of the 6 (an app statement did wait for the migration). Both runs, with the exact output, are in `RESULT.md`.
 
 ## Points recorded as unclear while the cases were written
 
