@@ -157,6 +157,13 @@ sessions:
 
 Every key and rule is in [`docs/WORKLOAD.md`](docs/WORKLOAD.md).
 
+**Where the sessions come from.** You write them: the app's transactions
+that touch the tables the migration changes, kept to the statements that
+take locks, such as a report that reads in a transaction, a writer, and a
+job that locks rows. Interlock does not capture traffic. A session stands
+for a kind of transaction, not for every connection, since two sessions that
+run the same statements add schedules but no new kind of wait.
+
 **Choosing k and budget.** k is the most times a schedule switches away from
 a session that could have gone on. The default, 2, covers every stall in the
 corpus, all of which need one switch. The number of schedules grows quickly
