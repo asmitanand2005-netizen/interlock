@@ -58,6 +58,7 @@ func TestExitCodes(t *testing.T) {
 		{"explore checks the output first", []string{"explore", "-o", "testdata/none/r.yaml", "testdata/unsafe.yaml"}, ExitError, []string{"folder does not exist"}},
 		{"replay of something else", []string{"replay", "testdata/repro_other.yaml"}, ExitFindings, []string{"NOT REPRODUCED"}},
 		{"replay stops on an app error", []string{"replay", "testdata/repro_app_error.yaml"}, ExitError, []string{"app statement failed: report.2", "42P01"}},
+		{"replay stops on a timer even when the finding shows", []string{"replay", "testdata/repro_hidden_timer.yaml"}, ExitError, []string{"app statement failed: timer.2", "57014"}},
 		{"replay of a workload", []string{"replay", "testdata/safe.yaml"}, ExitError, []string{"not found"}},
 		{"reduce needs -o", []string{"reduce", "../../examples/add_column_reproduction.yaml"}, ExitError, []string{"-o is required"}},
 		{"reduce never overwrites", []string{"reduce", "-o", "testdata/safe.yaml", "../../examples/add_column_reproduction.yaml"}, ExitError, []string{"exists already"}},

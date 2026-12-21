@@ -169,6 +169,14 @@ func TestScheduleAppError(t *testing.T) {
 	dup := exec.Statement{Step: "w.1", Outcome: exec.Failed, Code: "23505"}
 	timer := exec.Statement{Step: "w.1", Outcome: exec.Failed, Code: "57014", Message: "canceling statement due to statement timeout"}
 	found := oracle.Report{Events: []oracle.Event{{Kind: oracle.QueueStall}}}
+	two := &workload.Plan{Sessions: []workload.SessionPlan{
+		{Name: "w", Steps: []workload.Step{{ID: "w.1", Session: "w", SQL: "INSERT INTO t VALUES (1)"}, {ID: "w.2", Session: "w", SQL: "COMMIT"}}},
+		{Name: "x", Steps: []workload.Step{{ID: "x.1", Session: "x", SQL: "SELECT pg_sleep(1)"}}},
+	}}
+	later := &exec.Trace{Steps: []exec.StepResult{{Finished: []exec.Statement{dup, {Step: "x.1", Outcome: exec.Failed, Code: "57014"}}}}}
+	if err := ScheduleAppError(two, later, found); err == nil || !strings.Contains(err.Error(), "x.1") || !strings.Contains(err.Error(), "timer") {
+		t.Errorf("a timer after an accepted error, with a finding: %v", err)
+	}
 	for _, c := range []struct {
 		st      exec.Statement
 		rep     oracle.Report
@@ -177,6 +185,8 @@ func TestScheduleAppError(t *testing.T) {
 		{dup, found, false},
 		{dup, oracle.Report{}, true},
 		{timer, found, true},
+		{exec.Statement{Step: "w.1", Outcome: exec.Failed, Code: "57P05"}, found, true},
+		{exec.Statement{Step: "w.1", Outcome: exec.Failed, Code: "25P03"}, found, true},
 		{exec.Statement{Step: "w.1", Outcome: exec.Done}, oracle.Report{}, false},
 	} {
 		if err := ScheduleAppError(plan, trace(c.st), c.rep); (err != nil) != c.wantErr {
@@ -246,6 +256,10 @@ func TestAppFailure(t *testing.T) {
 		{[]exec.Statement{fail("d.2", "57014")}, "d.2"},
 		{[]exec.Statement{fail("e.2", "42P01")}, "e.2"},
 		{[]exec.Statement{fail("d.2", "22012")}, ""},
+		{[]exec.Statement{fail("d.2", "P0001"), fail("c.3", "44000")}, ""},
+		{[]exec.Statement{fail("d.2", "21000")}, ""},
+		{[]exec.Statement{fail("b.1", "57P05")}, "b.1"},
+		{[]exec.Statement{fail("b.1", "25P03")}, "b.1"},
 		{[]exec.Statement{fail("migration.1", "42P01")}, ""},
 		{[]exec.Statement{fail("c.3", "23505"), fail("d.2", "23505")}, ""},
 		{[]exec.Statement{fail("b.2", "57014")}, "b.2"},
