@@ -364,6 +364,9 @@ func TestNoTransaction(t *testing.T) {
 		"ALTER DATABASE d SET work_mem = '4MB'":                  false,
 		"REINDEX (CONCURRENTLY false) TABLE t":                   false,
 		"REINDEX (CONCURRENTLY false) SCHEMA app":                true,
+		"REINDEX (CONCURRENTLY 'false') TABLE t":                 false,
+		"REINDEX (CONCURRENTLY 'OFF') INDEX i":                   false,
+		"REINDEX (CONCURRENTLY 'true') TABLE t":                  true,
 		"ALTER TABLE t ADD COLUMN c text":                        false,
 		"CREATE INDEX i ON t (a) -- CONCURRENTLY":                false,
 		"CREATE INDEX \"CONCURRENTLY\" ON t (a)":                 false,
@@ -543,5 +546,36 @@ func TestUserMappingStaysInTheDatabase(t *testing.T) {
 	}
 	if !OutlivesRun("ALTER USER bob SET statement_timeout = 1") {
 		t.Error("ALTER USER not refused")
+	}
+}
+
+// A file holds one workload: a second YAML document is refused, not
+// silently dropped. A leading "---" is still fine.
+func TestOneDocumentPerFile(t *testing.T) {
+	const doc = `version: 1
+name: a
+migration:
+  statements:
+    - sql: SELECT 1
+sessions:
+  r:
+    statements: [SELECT 1]
+`
+	if _, err := Parse([]byte(doc + "---\n" + doc)); err == nil || !strings.Contains(err.Error(), "more than one YAML document") {
+		t.Errorf("two documents: %v", err)
+	}
+	if _, err := Parse([]byte("---\n" + doc)); err != nil {
+		t.Errorf("a leading ---: %v", err)
+	}
+}
+
+// REINDEX with CONCURRENTLY switched off by a quoted value runs in a
+// transaction and holds its locks throughout, like a plain REINDEX.
+func TestQuotedConcurrentlyOff(t *testing.T) {
+	if !LocksThroughout("REINDEX (CONCURRENTLY 'false') SCHEMA app") {
+		t.Error("REINDEX SCHEMA with CONCURRENTLY 'false' not refused")
+	}
+	if NoTransaction("REINDEX (CONCURRENTLY 'false') TABLE live") {
+		t.Error("REINDEX TABLE with CONCURRENTLY 'false' read as outside a transaction")
 	}
 }
