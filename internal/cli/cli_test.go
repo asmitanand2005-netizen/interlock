@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -492,5 +493,27 @@ func TestWorkloadFiles(t *testing.T) {
 	}
 	if got := base(yml); strings.Join(got, " ") != "c.Yml" {
 		t.Errorf(".yml files %v", got)
+	}
+}
+
+// An interrupted run is reported as cleanly undone only when no drop and no
+// close failed, including a template's drop inside a corpus run.
+func TestCleanlyInterrupted(t *testing.T) {
+	done, cancel := context.WithCancel(context.Background())
+	cancel()
+	drop := fmt.Errorf("corpus: %w", fmt.Errorf("%w: connection lost", pg.ErrDropFailed))
+	for _, c := range []struct {
+		ctx  context.Context
+		err  error
+		want bool
+	}{
+		{done, context.Canceled, true},
+		{done, errors.Join(context.Canceled, drop), false},
+		{done, cleanupErr(errors.New("close")), false},
+		{context.Background(), errors.New("broken"), false},
+	} {
+		if got := cleanlyInterrupted(c.ctx, c.err); got != c.want {
+			t.Errorf("%v: %v, want %v", c.err, got, c.want)
+		}
 	}
 }

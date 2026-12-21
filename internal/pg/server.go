@@ -180,8 +180,8 @@ func (s *Server) NewTemplate(ctx context.Context, setup string) (*Template, erro
 	return t, nil
 }
 
-// ErrDropFailed marks a template that failed to build and could not be
-// dropped either, so it is left on the server.
+// ErrDropFailed marks a template, or one of its copies, that could not be
+// dropped, so it is left on the server.
 var ErrDropFailed = errors.New("drop failed")
 
 // templateName names a new template; tests replace it.
@@ -193,7 +193,7 @@ var templateName = func() string { return LeftoverPrefix + randomSuffix() }
 // behind while the caller reports it dropped.
 func (t *Template) dropAfter(ctx context.Context, err error) error {
 	if derr := t.Drop(context.WithoutCancel(ctx)); derr != nil {
-		return errors.Join(err, fmt.Errorf("%w: template %s: %w", ErrDropFailed, t.Name, derr))
+		return errors.Join(err, fmt.Errorf("template %s: %w", t.Name, derr))
 	}
 	return err
 }
@@ -251,15 +251,15 @@ func (s *Server) databases(ctx context.Context, prefix string) ([]string, error)
 func (t *Template) Drop(ctx context.Context) error {
 	runs, err := t.s.databases(ctx, t.Name+"_run_")
 	if err != nil {
-		return fmt.Errorf("list run databases: %w", err)
+		return fmt.Errorf("%w: list run databases: %w", ErrDropFailed, err)
 	}
 	for _, r := range runs {
 		if err := t.DropRun(ctx, r); err != nil {
-			return err
+			return fmt.Errorf("%w: %w", ErrDropFailed, err)
 		}
 	}
 	if err := t.DropRun(ctx, t.Name); err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrDropFailed, err)
 	}
 	if len(runs) > 0 {
 		return fmt.Errorf("run databases outlived their run: %v", runs)
