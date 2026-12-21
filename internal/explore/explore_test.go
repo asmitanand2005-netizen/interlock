@@ -159,6 +159,42 @@ func TestAppStatementErrorStopsTheSearch(t *testing.T) {
 	}
 }
 
+// A finding stands when an app statement fails later in the schedule,
+// unless a timer cancelled it; with no finding, any failure ends the search.
+func TestScheduleAppError(t *testing.T) {
+	plan := &workload.Plan{Sessions: []workload.SessionPlan{{Name: "w", Steps: []workload.Step{{ID: "w.1", Session: "w", SQL: "INSERT INTO t VALUES (1)"}}}}}
+	trace := func(st exec.Statement) *exec.Trace {
+		return &exec.Trace{Steps: []exec.StepResult{{Finished: []exec.Statement{st}}}}
+	}
+	dup := exec.Statement{Step: "w.1", Outcome: exec.Failed, Code: "23505"}
+	timer := exec.Statement{Step: "w.1", Outcome: exec.Failed, Code: "57014", Message: "canceling statement due to statement timeout"}
+	found := oracle.Report{Events: []oracle.Event{{Kind: oracle.QueueStall}}}
+	for _, c := range []struct {
+		st      exec.Statement
+		rep     oracle.Report
+		wantErr bool
+	}{
+		{dup, found, false},
+		{dup, oracle.Report{}, true},
+		{timer, found, true},
+		{exec.Statement{Step: "w.1", Outcome: exec.Done}, oracle.Report{}, false},
+	} {
+		if err := ScheduleAppError(plan, trace(c.st), c.rep); (err != nil) != c.wantErr {
+			t.Errorf("%+v with %d findings: %v", c.st, len(c.rep.Findings()), err)
+		}
+	}
+}
+
+// A timer set where the loader cannot see it, inside a DO block, still
+// stops the run: the statement it cancels is reported.
+func TestHiddenTimerStopsTheSearch(t *testing.T) {
+	ctx, srv, tpl, plan := setup(t, "app_hidden_timer")
+	_, err := Explore(ctx, srv, tpl, plan, NewDFS(2), Options{})
+	if !errors.Is(err, ErrAppStatement) || !strings.Contains(err.Error(), "57014") {
+		t.Fatalf("got %v", err)
+	}
+}
+
 // An insert that may hit a duplicate key, inside a savepoint the session
 // rolls back to, is the app's own error handling: the run goes on and finds
 // the stall the open read makes.
@@ -193,13 +229,23 @@ func TestAppFailure(t *testing.T) {
 		steps("b", "SELECT 1", "SELECT 2", "SELECT 3"),
 		steps("c", "BEGIN", "SAVEPOINT s", "INSERT INTO t VALUES (1)", "ROLLBACK TO SAVEPOINT s", "COMMIT"),
 		steps("d", "BEGIN", "INSERT INTO t VALUES (1)", "abort"),
+		steps("e", "BEGIN", "SELECT count(*) FROM ordrs", "ROLLBACK"),
 	}}
+	timeout := func(step string) exec.Statement {
+		return exec.Statement{Step: step, Outcome: exec.Failed, Code: "55P03", Message: "canceling statement due to lock timeout"}
+	}
+	nowait := exec.Statement{Step: "b.1", Outcome: exec.Failed, Code: "55P03", Message: `could not obtain lock on relation "t"`}
 	for _, c := range []struct {
 		finished []exec.Statement
 		want     string
 	}{
 		{[]exec.Statement{fail("a.2", "40P01"), fail("a.3", "25P02")}, ""},
-		{[]exec.Statement{fail("a.2", "40001"), fail("b.1", "55P03")}, ""},
+		{[]exec.Statement{fail("a.2", "40001"), nowait}, ""},
+		{[]exec.Statement{timeout("b.1")}, "b.1"},
+		{[]exec.Statement{timeout("d.2")}, "d.2"},
+		{[]exec.Statement{fail("d.2", "57014")}, "d.2"},
+		{[]exec.Statement{fail("e.2", "42P01")}, "e.2"},
+		{[]exec.Statement{fail("d.2", "22012")}, ""},
 		{[]exec.Statement{fail("migration.1", "42P01")}, ""},
 		{[]exec.Statement{fail("c.3", "23505"), fail("d.2", "23505")}, ""},
 		{[]exec.Statement{fail("b.2", "57014")}, "b.2"},

@@ -60,14 +60,38 @@ func AppError(st *exec.Statement) error {
 	return fmt.Errorf("%w: %s: %s (SQLSTATE %s); every app statement must succeed in every order, unless the session rolls back after it", ErrAppStatement, st.Step, st.Message, st.Code)
 }
 
+// ScheduleAppError is the error that ends a search at this schedule
+// because an app statement failed, or nil. A finding the schedule showed
+// stands even if an app statement failed afterwards (a queued INSERT that
+// then hits a duplicate key), unless a timer cancelled one: a real timer
+// would have changed what the schedule showed.
+func ScheduleAppError(plan *workload.Plan, tr *exec.Trace, rep oracle.Report) error {
+	st := AppFailure(plan, tr)
+	if st == nil || len(rep.Findings()) > 0 && !cancelled(st) {
+		return nil
+	}
+	return AppError(st)
+}
+
+// cancelled reports whether a statement was cancelled by a timer:
+// statement_timeout (57014) or a real lock_timeout (55P03 with "canceling
+// statement", where NOWAIT's says "could not obtain lock"). The engine
+// cancels only the migration, so in an app session this is a real timer,
+// however it was set: in a function's SET clause, a DO block, the role.
+// The test reads PostgreSQL's English message, as the deadlock detail does.
+func cancelled(st *exec.Statement) bool {
+	return st.Code == "57014" || st.Code == "55P03" && strings.HasPrefix(st.Message, "canceling statement")
+}
+
 // AppFailure returns the first app statement in the trace that failed with
 // an error other than a lock or concurrency outcome: a deadlock or
 // serialization failure (class 40), NOWAIT's 55P03, or 25P02 for a
 // statement after an error in the same transaction (the first error is
-// itself checked). An error the session handles, by rolling back (to a
-// savepoint or the whole transaction) as its next statement, is accepted.
-// A cancel (57014) is not: the engine cancels only the migration, so an app
-// statement cancelled means a real timer reached it.
+// itself checked). A data error (class 22 or 23, such as a duplicate key)
+// that the session handles, by rolling back (to a savepoint or the whole
+// transaction) as its next statement, is accepted; a typo (class 42) is
+// not, since it means the statement never did what the workload says. A
+// statement cancelled by a timer is always returned (see cancelled).
 func AppFailure(plan *workload.Plan, tr *exec.Trace) *exec.Statement {
 	next := map[string]string{}
 	for _, sp := range plan.Sessions {
@@ -80,8 +104,12 @@ func AppFailure(plan *workload.Plan, tr *exec.Trace) *exec.Statement {
 			if st.Outcome != exec.Failed || sessionOf(st.Step) == workload.MigrationSession {
 				continue
 			}
+			dataErr := strings.HasPrefix(st.Code, "22") || strings.HasPrefix(st.Code, "23")
 			switch {
-			case strings.HasPrefix(st.Code, "40"), st.Code == "55P03", st.Code == "25P02", workload.RollsBack(next[st.Step]):
+			case cancelled(&st):
+			case strings.HasPrefix(st.Code, "40"), st.Code == "55P03", st.Code == "25P02":
+				continue
+			case dataErr && workload.RollsBack(next[st.Step]):
 				continue
 			}
 			return &step.Finished[i]
@@ -218,13 +246,9 @@ func Explore(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *worklo
 			return res, fmt.Errorf("schedule %d (%v): %w", res.Runs, trace.Schedule, err)
 		}
 		rep := oracle.Analyze(plan, trace)
-		// A finding the schedule showed stands even if an app statement
-		// failed afterwards (a queued INSERT that then hits a duplicate key).
-		if len(rep.Findings()) == 0 {
-			if st := AppFailure(plan, trace); st != nil {
-				finish()
-				return res, fmt.Errorf("schedule %d (%v): %w", res.Runs, trace.Schedule, AppError(st))
-			}
+		if err := ScheduleAppError(plan, trace, rep); err != nil {
+			finish()
+			return res, fmt.Errorf("schedule %d (%v): %w", res.Runs, trace.Schedule, err)
 		}
 		o := Classify(plan, rep)
 		if slices.ContainsFunc(rep.Events, func(e oracle.Event) bool { return e.Victim != nil }) {

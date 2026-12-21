@@ -56,12 +56,14 @@ func try(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *workload.P
 	case err != nil:
 		return Gone, err
 	}
+	rep := oracle.Analyze(plan, trace)
 	// A candidate in which an app statement fails (a ROLLBACK TO whose
-	// SAVEPOINT was removed, say) is not a valid workload.
-	if explore.AppFailure(plan, trace) != nil {
+	// SAVEPOINT was removed, say) is not a valid workload, by the same rule
+	// as the search.
+	if explore.ScheduleAppError(plan, trace, rep) != nil {
 		return Unresolved, nil
 	}
-	if slices.ContainsFunc(oracle.Analyze(plan, trace).Findings(), func(e oracle.Event) bool { return Matches(ev, e, c.ToOld) }) {
+	if slices.ContainsFunc(rep.Findings(), func(e oracle.Event) bool { return Matches(ev, e, c.ToOld) }) {
 		return Kept, nil
 	}
 	return Gone, nil

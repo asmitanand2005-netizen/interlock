@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/asmitanand2005-netizen/interlock/internal/corpus"
+	"github.com/asmitanand2005-netizen/interlock/internal/explore"
 	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
 	"github.com/asmitanand2005-netizen/interlock/internal/pg"
 	"github.com/asmitanand2005-netizen/interlock/internal/probe"
@@ -78,6 +79,49 @@ func TestUnresolvedWhenTheScheduleCannotBeFollowed(t *testing.T) {
 	test := NewTest(ctx, srv, tpl, w, schedule, oracle.Event{Kind: oracle.QueueStall, Step: 3})
 	if o, err := test(Units(w)); err != nil || o != Unresolved {
 		t.Errorf("%v, %v; want unresolved", o, err)
+	}
+}
+
+// A candidate in which an app statement fails is unresolved, not a loss of
+// the finding: here the ROLLBACK TO, once its SAVEPOINT is gone, aborts the
+// transaction, so the read never locks.
+func TestUnresolvedWhenAnAppStatementFails(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	srv, err := pg.Open(ctx, pg.DSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = srv.Close(context.WithoutCancel(ctx)) }()
+	w, err := workload.Load("testdata/savepoint.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl, err := srv.NewTemplate(ctx, w.Setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tpl.Drop(context.WithoutCancel(ctx)) }()
+	plan, err := workload.Compile(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := explore.Explore(ctx, srv, tpl, plan, explore.NewDFS(2), explore.Options{})
+	if err != nil || res.Stopped == nil || len(res.Stopped.Report.Findings()) == 0 {
+		t.Fatalf("no stall to reduce: %+v, %v", res, err)
+	}
+	test := NewTest(ctx, srv, tpl, w, res.Stopped.Schedule, res.Stopped.Report.Findings()[0])
+	if o, err := test(Units(w)); err != nil || o != Kept {
+		t.Fatalf("the whole workload: %v, %v; want kept", o, err)
+	}
+	var keep []Unit
+	for _, u := range Units(w) {
+		if u.String() != "report.2" {
+			keep = append(keep, u)
+		}
+	}
+	if o, err := test(keep); err != nil || o != Unresolved {
+		t.Errorf("without the SAVEPOINT: %v, %v; want unresolved", o, err)
 	}
 }
 
