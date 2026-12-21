@@ -1,7 +1,7 @@
 # Workload format
 
-A workload is one YAML file: the tables, the migration, and what the app
-does at the same time. Unknown keys are refused, and errors name the file,
+A workload is one YAML file, holding one YAML document: the tables, the
+migration, and what the app does at the same time. Unknown keys are refused, and errors name the file,
 and the line where there is one.
 
 ```yaml
