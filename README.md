@@ -378,11 +378,11 @@ Details in `blind3/RESULT.md`.
 reported apart from the blind scores, which do not change): run again with
 the files unchanged, the second set gives 12 of 14 by its answers and the
 third 13 of 14. The row-lock false alarms now pass, refuted by confirmation.
-The two cases still counted against Interlock in the third set and one in
-the second are the `CREATE INDEX CONCURRENTLY` deadlock, which is real (the
-answers were wrong); the other in the second set broke with an engine error,
-a replay that differed because one step released two sessions that then
-raced for the same row. Details at the end of each `RESULT.md`.
+The one case still counted against Interlock in the third set, and one of
+the two in the second, is the `CREATE INDEX CONCURRENTLY` deadlock, which is
+real (the answers were wrong); the other in the second set broke with an
+engine error, a replay that differed because one step released two sessions
+that then raced for the same row. Details at the end of each `RESULT.md`.
 
 **Differential test.** `scripts/difftest` generates random small workloads
 (a brief migration statement, optionally with `lock_timeout`, and one or two
