@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "commit": "b15a89c28601a70664f1028ae1f72893c5c2d02e",
+  "commit": "81d276b401046da57bee14cdb5038c5c11da4ec9",
   "postgres": "16.16 (Debian 16.16-1.pgdg13+1)",
-  "started": "2026-12-20T04:45:19Z",
-  "seconds": 2889.0416331,
+  "started": "2026-12-21T09:23:41Z",
+  "seconds": 3236.8188866,
   "config": {
     "Version": 1,
     "Corpus": "corpus",
@@ -75,7 +75,7 @@
       "checked_steps": 474,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 18.2474302
+      "seconds": 20.1340066
     },
     {
       "path": "corpus/safe/forms/02_add_column_volatile_default.yaml",
@@ -105,7 +105,7 @@
       "checked_steps": 109,
       "holds": 4,
       "holds_agree": 4,
-      "seconds": 6.2665953
+      "seconds": 6.6933340999999995
     },
     {
       "path": "corpus/safe/forms/03_create_index.yaml",
@@ -135,7 +135,7 @@
       "checked_steps": 3,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 0.9280439
+      "seconds": 0.9813441
     },
     {
       "path": "corpus/safe/forms/04_drop_index.yaml",
@@ -165,7 +165,7 @@
       "checked_steps": 37,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 4.7028377
+      "seconds": 4.9382516
     },
     {
       "path": "corpus/safe/forms/05_change_column_type.yaml",
@@ -195,7 +195,7 @@
       "checked_steps": 321,
       "holds": 6,
       "holds_agree": 6,
-      "seconds": 14.3238201
+      "seconds": 13.5197392
     },
     {
       "path": "corpus/safe/forms/06_set_not_null.yaml",
@@ -225,7 +225,7 @@
       "checked_steps": 329,
       "holds": 4,
       "holds_agree": 4,
-      "seconds": 12.212105
+      "seconds": 13.0115244
     },
     {
       "path": "corpus/safe/forms/07_add_check.yaml",
@@ -255,7 +255,7 @@
       "checked_steps": 81,
       "holds": 2,
       "holds_agree": 2,
-      "seconds": 5.171083
+      "seconds": 5.5652946
     },
     {
       "path": "corpus/safe/forms/08_add_foreign_key.yaml",
@@ -285,7 +285,7 @@
       "checked_steps": 898,
       "holds": 2,
       "holds_agree": 2,
-      "seconds": 41.1053395
+      "seconds": 44.2528259
     },
     {
       "path": "corpus/safe/forms/09_hold_one_wait_on_another.yaml",
@@ -315,7 +315,7 @@
       "checked_steps": 912,
       "holds": 2,
       "holds_agree": 2,
-      "seconds": 35.0800998
+      "seconds": 37.5730506
     },
     {
       "path": "corpus/safe/forms/10_two_ddls_one_transaction.yaml",
@@ -345,7 +345,7 @@
       "checked_steps": 81,
       "holds": 2,
       "holds_agree": 2,
-      "seconds": 4.3214479
+      "seconds": 4.6721333000000005
     },
     {
       "path": "corpus/safe/negatives/01_app_waits_on_app.yaml",
@@ -375,7 +375,7 @@
       "checked_steps": 1297,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 64.4673253
+      "seconds": 70.7636383
     },
     {
       "path": "corpus/safe/negatives/02_concurrent_index_waits.yaml",
@@ -405,7 +405,7 @@
       "checked_steps": 37,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 4.681983
+      "seconds": 4.9348405
     },
     {
       "path": "corpus/safe/negatives/03_queued_with_no_victim.yaml",
@@ -435,7 +435,7 @@
       "checked_steps": 3,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 0.9067176
+      "seconds": 0.9973476
     },
     {
       "path": "corpus/safe/negatives/04_for_update_and_create_index.yaml",
@@ -465,7 +465,7 @@
       "checked_steps": 849,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 46.1337186
+      "seconds": 51.4454042
     },
     {
       "path": "corpus/safe/negatives/05_blocked_by_app_and_migration.yaml",
@@ -495,7 +495,7 @@
       "checked_steps": 37,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 4.6823371
+      "seconds": 5.0377054
     },
     {
       "path": "corpus/safe/negatives/06_row_lock_wait.yaml",
@@ -525,7 +525,7 @@
       "checked_steps": 37,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 4.6443589
+      "seconds": 4.87388
     },
     {
       "path": "corpus/safe/negatives/07_bounded_queue.yaml",
@@ -555,7 +555,7 @@
       "checked_steps": 1342,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 71.9941956
+      "seconds": 77.1888713
     },
     {
       "path": "corpus/stall/catalog/01_add_column.yaml",
@@ -584,7 +584,7 @@
       "checked_steps": 15,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 2.5212255
+      "seconds": 2.6730359
     },
     {
       "path": "corpus/stall/catalog/02_add_column_volatile_default.yaml",
@@ -613,7 +613,7 @@
       "checked_steps": 2,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 0.9149586
+      "seconds": 0.9913759
     },
     {
       "path": "corpus/stall/catalog/03_create_index.yaml",
@@ -642,7 +642,7 @@
       "checked_steps": 2,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 0.8917208
+      "seconds": 0.9726889
     },
     {
       "path": "corpus/stall/catalog/04_drop_index.yaml",
@@ -671,7 +671,7 @@
       "checked_steps": 15,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 2.5315452
+      "seconds": 2.6597754
     },
     {
       "path": "corpus/stall/catalog/05_change_column_type.yaml",
@@ -700,7 +700,7 @@
       "checked_steps": 2,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 1.0094095
+      "seconds": 0.9736142
     },
     {
       "path": "corpus/stall/catalog/06_set_not_null.yaml",
@@ -729,7 +729,7 @@
       "checked_steps": 2,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 0.9073679
+      "seconds": 0.9442199
     },
     {
       "path": "corpus/stall/catalog/07_add_check.yaml",
@@ -758,7 +758,7 @@
       "checked_steps": 2,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 0.8985841
+      "seconds": 0.9622275
     },
     {
       "path": "corpus/stall/catalog/08_add_foreign_key.yaml",
@@ -787,7 +787,7 @@
       "checked_steps": 60,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 5.7794086
+      "seconds": 6.1561325
     },
     {
       "path": "corpus/stall/catalog/09_hold_one_wait_on_another.yaml",
@@ -816,7 +816,7 @@
       "checked_steps": 88,
       "holds": 2,
       "holds_agree": 2,
-      "seconds": 7.0718765
+      "seconds": 7.4225997
     },
     {
       "path": "corpus/stall/catalog/10_two_ddls_one_transaction.yaml",
@@ -845,7 +845,7 @@
       "checked_steps": 3,
       "holds": 2,
       "holds_agree": 2,
-      "seconds": 0.9299244
+      "seconds": 0.9964806
     },
     {
       "path": "corpus/stall/incident/01_gocardless_foreign_keys.yaml",
@@ -874,7 +874,7 @@
       "checked_steps": 86,
       "holds": 2,
       "holds_agree": 2,
-      "seconds": 6.9741829
+      "seconds": 7.4924534
     },
     {
       "path": "corpus/stall/incident/02_safedep_add_column.yaml",
@@ -903,7 +903,7 @@
       "checked_steps": 341,
       "holds": 4,
       "holds_agree": 4,
-      "seconds": 17.1203156
+      "seconds": 18.2329538
     },
     {
       "path": "corpus/stall/incident/03_autumn_collation_rollback.yaml",
@@ -932,7 +932,7 @@
       "checked_steps": 8,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 2.0550033
+      "seconds": 2.4517519
     },
     {
       "path": "corpus/stall/noisy/01_add_column.yaml",
@@ -961,7 +961,7 @@
       "checked_steps": 559,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 25.8528825
+      "seconds": 27.5892462
     },
     {
       "path": "corpus/stall/noisy/02_add_column_volatile_default.yaml",
@@ -990,7 +990,7 @@
       "checked_steps": 68,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 4.6097280000000005
+      "seconds": 4.9932529
     },
     {
       "path": "corpus/stall/noisy/03_create_index.yaml",
@@ -1019,7 +1019,7 @@
       "checked_steps": 51,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 3.9213686
+      "seconds": 4.153477
     },
     {
       "path": "corpus/stall/noisy/04_drop_index.yaml",
@@ -1048,7 +1048,7 @@
       "checked_steps": 280,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 17.2612126
+      "seconds": 18.5458153
     },
     {
       "path": "corpus/stall/noisy/05_change_column_type.yaml",
@@ -1077,7 +1077,7 @@
       "checked_steps": 70,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 4.569536
+      "seconds": 4.8689445
     },
     {
       "path": "corpus/stall/noisy/06_set_not_null.yaml",
@@ -1106,7 +1106,7 @@
       "checked_steps": 2,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 1.0054991
+      "seconds": 1.0901062
     },
     {
       "path": "corpus/stall/noisy/07_add_check.yaml",
@@ -1135,7 +1135,7 @@
       "checked_steps": 2,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 1.0108967
+      "seconds": 1.0967487
     },
     {
       "path": "corpus/stall/noisy/08_add_foreign_key.yaml",
@@ -1164,7 +1164,7 @@
       "checked_steps": 201,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 9.8729012
+      "seconds": 10.7620663
     },
     {
       "path": "corpus/stall/noisy/09_hold_one_wait_on_another.yaml",
@@ -1193,7 +1193,7 @@
       "checked_steps": 240,
       "holds": 2,
       "holds_agree": 2,
-      "seconds": 12.5038403
+      "seconds": 13.2378955
     },
     {
       "path": "corpus/stall/noisy/10_two_ddls_one_transaction.yaml",
@@ -1222,7 +1222,7 @@
       "checked_steps": 3,
       "holds": 2,
       "holds_agree": 2,
-      "seconds": 1.0130418
+      "seconds": 1.1066439
     }
   ],
   "traffic": [
@@ -1254,7 +1254,7 @@
       "checked_steps": 271,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 18.8852835
+      "seconds": 20.0682628
     },
     {
       "path": "eval/traffic/02_grouped_columns_with_lock_timeout.yaml",
@@ -1283,7 +1283,7 @@
       "checked_steps": 3,
       "holds": 2,
       "holds_agree": 2,
-      "seconds": 0.8703347
+      "seconds": 0.9303442
     },
     {
       "path": "eval/traffic/03_foreign_key_victim_on_parent.yaml",
@@ -1312,7 +1312,7 @@
       "checked_steps": 60,
       "holds": 1,
       "holds_agree": 1,
-      "seconds": 5.7645715
+      "seconds": 6.1733591
     }
   ],
   "totals": {
@@ -1407,7 +1407,7 @@
         "hi": 0.018636693694531234,
         "expected_schedules": 300,
         "first_hit": 190,
-        "seconds": 81.9109366
+        "seconds": 90.6508791
       },
       "bounded": {
         "default_order": 90,
@@ -1467,7 +1467,7 @@
           1,
           1
         ],
-        "seconds": 466.7794194
+        "seconds": 513.1410727
       }
     },
     {
@@ -1481,7 +1481,7 @@
         "hi": 0.32986994396587765,
         "expected_schedules": 3.6144578313253013,
         "first_hit": 7,
-        "seconds": 86.9709259
+        "seconds": 87.3909513
       },
       "bounded": {
         "default_order": 16,
@@ -1540,7 +1540,7 @@
           1,
           1
         ],
-        "seconds": 90.0302478
+        "seconds": 98.2197688
       }
     },
     {
@@ -1554,7 +1554,7 @@
         "hi": 0.24535876834498568,
         "expected_schedules": 5.084745762711865,
         "first_hit": 4,
-        "seconds": 77.77950680000001
+        "seconds": 83.3030932
       },
       "bounded": {
         "default_order": 14,
@@ -1613,7 +1613,7 @@
           1,
           1
         ],
-        "seconds": 103.0720886
+        "seconds": 115.1932218
       }
     },
     {
@@ -1627,7 +1627,7 @@
         "hi": 0.07271746563401146,
         "expected_schedules": 23.076923076923077,
         "first_hit": 48,
-        "seconds": 76.897903
+        "seconds": 85.3286695
       },
       "bounded": {
         "default_order": 64,
@@ -1687,7 +1687,7 @@
           1,
           1
         ],
-        "seconds": 313.9818379
+        "seconds": 360.7018916
       }
     },
     {
@@ -1701,7 +1701,7 @@
         "hi": 0.1541993958716912,
         "expected_schedules": 8.823529411764707,
         "first_hit": 1,
-        "seconds": 77.9262036
+        "seconds": 88.7672837
       },
       "bounded": {
         "default_order": 16,
@@ -1760,7 +1760,7 @@
           1,
           1
         ],
-        "seconds": 144.1641214
+        "seconds": 164.2490628
       }
     },
     {
@@ -1774,7 +1774,7 @@
         "hi": 0.23461877983475085,
         "expected_schedules": 5.357142857142857,
         "first_hit": 10,
-        "seconds": 69.9347492
+        "seconds": 79.171926
       },
       "bounded": {
         "default_order": 3,
@@ -1832,7 +1832,7 @@
           1,
           1
         ],
-        "seconds": 17.2233351
+        "seconds": 19.4341657
       }
     },
     {
@@ -1846,7 +1846,7 @@
         "hi": 0.33681443489960794,
         "expected_schedules": 3.5294117647058822,
         "first_hit": 5,
-        "seconds": 70.9131981
+        "seconds": 82.4255648
       },
       "bounded": {
         "default_order": 3,
@@ -1904,7 +1904,7 @@
           1,
           1
         ],
-        "seconds": 25.4243182
+        "seconds": 27.801317
       }
     },
     {
@@ -1918,7 +1918,7 @@
         "hi": 0.012642971224546034,
         "expected_schedules": 0,
         "first_hit": 0,
-        "seconds": 77.2569315
+        "seconds": 93.6307403
       },
       "bounded": {
         "default_order": 34,
@@ -1977,7 +1977,7 @@
           1,
           1
         ],
-        "seconds": 149.9141811
+        "seconds": 175.9720118
       }
     },
     {
@@ -1991,7 +1991,7 @@
         "hi": 0.2021080234520693,
         "expected_schedules": 6.382978723404255,
         "first_hit": 2,
-        "seconds": 77.1006146
+        "seconds": 90.8650815
       },
       "bounded": {
         "default_order": 43,
@@ -2050,7 +2050,7 @@
           1,
           1
         ],
-        "seconds": 210.0796691
+        "seconds": 246.2574995
       }
     },
     {
@@ -2064,7 +2064,7 @@
         "hi": 0.6150608050151765,
         "expected_schedules": 1.7857142857142856,
         "first_hit": 3,
-        "seconds": 72.3934068
+        "seconds": 83.5663089
       },
       "bounded": {
         "default_order": 3,
@@ -2122,7 +2122,7 @@
           1,
           1
         ],
-        "seconds": 38.9907976
+        "seconds": 46.1594072
       }
     }
   ],
@@ -2142,7 +2142,7 @@
       "minimal_core": true,
       "rediscovered": true,
       "rediscover_schedules": 10,
-      "seconds": 8.512431
+      "seconds": 10.2003829
     },
     {
       "path": "corpus/stall/noisy/02_add_column_volatile_default.yaml",
@@ -2158,7 +2158,7 @@
       "why": "session checkout kept [\"INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)\"], the minimum has [\"BEGIN\" \"INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)\" \"COMMIT\"]",
       "rediscovered": true,
       "rediscover_schedules": 3,
-      "seconds": 2.9331451
+      "seconds": 3.2989297
     },
     {
       "path": "corpus/stall/noisy/03_create_index.yaml",
@@ -2174,7 +2174,7 @@
       "why": "session checkout kept [\"INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)\"], the minimum has [\"BEGIN\" \"INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)\" \"COMMIT\"]",
       "rediscovered": true,
       "rediscover_schedules": 3,
-      "seconds": 2.5262005
+      "seconds": 2.6938381
     },
     {
       "path": "corpus/stall/noisy/04_drop_index.yaml",
@@ -2191,7 +2191,7 @@
       "minimal_core": true,
       "rediscovered": true,
       "rediscover_schedules": 10,
-      "seconds": 6.6191083
+      "seconds": 7.3087299
     },
     {
       "path": "corpus/stall/noisy/05_change_column_type.yaml",
@@ -2207,7 +2207,7 @@
       "why": "session checkout kept [\"INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)\"], the minimum has [\"BEGIN\" \"INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)\" \"COMMIT\"]",
       "rediscovered": true,
       "rediscover_schedules": 3,
-      "seconds": 4.425105
+      "seconds": 4.7596008
     },
     {
       "path": "corpus/stall/noisy/06_set_not_null.yaml",
@@ -2223,7 +2223,7 @@
       "why": "session checkout kept [\"INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)\"], the minimum has [\"BEGIN\" \"INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)\" \"COMMIT\"]",
       "rediscovered": true,
       "rediscover_schedules": 3,
-      "seconds": 3.5467035
+      "seconds": 3.8154921
     },
     {
       "path": "corpus/stall/noisy/07_add_check.yaml",
@@ -2239,7 +2239,7 @@
       "why": "session checkout kept [\"SELECT max(id) FROM orders\"], the minimum has [\"BEGIN\" \"INSERT INTO orders (user_id, customer_id, total) VALUES (1, 1, 10)\" \"COMMIT\"]",
       "rediscovered": true,
       "rediscover_schedules": 3,
-      "seconds": 1.3736642
+      "seconds": 1.4738161
     },
     {
       "path": "corpus/stall/noisy/08_add_foreign_key.yaml",
@@ -2256,7 +2256,7 @@
       "minimal_core": true,
       "rediscovered": true,
       "rediscover_schedules": 22,
-      "seconds": 12.7102825
+      "seconds": 14.0749446
     },
     {
       "path": "corpus/stall/noisy/09_hold_one_wait_on_another.yaml",
@@ -2275,7 +2275,7 @@
       "why": "session writer kept [\"SELECT max(id) FROM orders\"], the minimum has [\"INSERT INTO orders (user_id, customer_id, total) VALUES (2, 2, 20)\"]",
       "rediscovered": true,
       "rediscover_schedules": 27,
-      "seconds": 14.0841588
+      "seconds": 15.5662404
     },
     {
       "path": "corpus/stall/noisy/10_two_ddls_one_transaction.yaml",
@@ -2291,7 +2291,7 @@
       "why": "different migration statements",
       "rediscovered": true,
       "rediscover_schedules": 3,
-      "seconds": 2.1665409
+      "seconds": 2.3289494
     }
   ],
   "reduced": {
@@ -2306,12 +2306,12 @@
     {
       "strategy": "WAL_LOG",
       "runs": 50,
-      "median_ms": 20.315
+      "median_ms": 22.2115
     },
     {
       "strategy": "FILE_COPY",
       "runs": 50,
-      "median_ms": 15.955
+      "median_ms": 17.235
     }
   ],
   "squawk": {
