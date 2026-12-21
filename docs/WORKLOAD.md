@@ -111,12 +111,13 @@ sessions:
   sessions, no names the migration adds, drops or renames. A statement that
   fails for any reason but a lock or concurrency outcome (a deadlock, a
   serialization failure, `NOWAIT`) stops the run with an error, because it
-  does not do what the workload says: a typo takes no lock at all. A data
-  error (such as a duplicate key) that the session handles, by rolling back
-  to a savepoint or rolling back the transaction as its next statement, is
-  accepted; a typo is not, even before a rollback. A finding a schedule
-  showed before an app statement failed still counts. A statement cancelled
-  by a timer always stops the run, however the timer was set.
+  does not do what the workload says: a typo takes no lock at all. An
+  error the session handles, by rolling back to a savepoint or rolling back
+  the transaction as its next statement, is accepted when it is about the
+  data (a duplicate key, a check, `WITH CHECK OPTION`, a cardinality error,
+  a PL/pgSQL `RAISE`); a typo is not, even before a rollback. A finding a
+  schedule showed before an app statement failed still counts, unless a
+  timer cancelled an app statement in that schedule.
 
 ### Every statement
 
@@ -129,9 +130,14 @@ sessions:
   loads (quoted names included; a `U&` name or a `set_config` name built by
   an expression is refused because it cannot be read). A timer set where
   the text does not show it, in a `DO` block, a function's `SET` clause or
-  `setup`, is caught when it fires: the statement it cancels stops the run.
-- No `ALTER SYSTEM`, `ALTER ROLE`, `USER`, `GROUP` or `ALTER DATABASE`, in
-  statements or in `setup`: they outlive the run.
+  `setup`, is caught when it cancels an app statement (or ends its session):
+  that stops the run. On the migration it makes the migration fail, which
+  is never a pass. These checks are for workloads written in good faith: a
+  `DO` block that catches its own timer's error can still hide one.
+- No `ALTER SYSTEM` or `ALTER DATABASE`, no `CREATE`, `ALTER` or `DROP` of a
+  role, user or group, and no `CREATE` or `DROP` of a database or
+  tablespace, in statements or in `setup`: they outlive the run. Only a
+  statement's start is read, so run Interlock on a throwaway server.
 - No `E'...'` strings and no two-phase commit (`PREPARE TRANSACTION`,
   `COMMIT PREPARED`, `ROLLBACK PREPARED`). Dollar-quote tags in ASCII.
 - In YAML, quote a statement that holds `: ` or ` #`, or write it with `|`.

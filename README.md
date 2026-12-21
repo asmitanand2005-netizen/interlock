@@ -377,8 +377,10 @@ in each of the 6. Details in `blind/RESULT.md`.
   an index counts as a small batch.
 - Timer settings are refused when a statement's text shows them. A timer
   set out of sight (in a `DO` block, a function's `SET` clause or `setup`)
-  is caught only when it cancels an app statement, which stops the run;
-  that check reads PostgreSQL's English message.
+  is caught only when it cancels an app statement or ends its session,
+  which stops the run; that check reads PostgreSQL's English message. The
+  checks assume a workload written in good faith: one that catches its own
+  timer's error inside a `DO` block can still hide it.
 - `VACUUM FULL`, `CLUSTER` with no table, and `REINDEX` of a schema, database
   or system without `CONCURRENTLY` are refused. They block the app while they
   work, and Interlock cannot pause inside them.
