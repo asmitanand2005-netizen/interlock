@@ -23,6 +23,16 @@ same outcome every time, which is what makes replay, reduction and the
 coverage claim possible. Every replayed prefix is checked against its first
 run, and a difference stops the search as an engine error.
 
+Deadlocks are the one place where time matters: PostgreSQL breaks a cycle
+`deadlock_timeout` after it forms, and the poll must see the cycle first to
+name every wait in it. Interlock sets it to 200ms on every session. The
+default, 1s, costs a second per deadlock. At 50ms, with every core busy,
+three deadlock tests failed in 19 and 6 of 90 runs, because the poll, starved
+of CPU, missed cycles; at 200ms they failed in none of 150. The poll can
+still miss one: then the victim's error, whose detail names the cycle and
+its waits, is the fallback, but a second cycle closing in the same step can
+go unnamed.
+
 ## A timeout is a step
 
 A real `lock_timeout` of two seconds would almost never fire between steps
