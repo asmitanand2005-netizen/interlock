@@ -97,6 +97,9 @@ func MigrationFromSQL(sql string) (Migration, error) {
 			open = true
 			continue
 		case txnEnd:
+			if twoPhase(stmt) {
+				return m, fmt.Errorf("%q: two-phase commit is not supported (inside a transaction block PostgreSQL refuses it)", code)
+			}
 			if !open {
 				return m, fmt.Errorf("%q without BEGIN", code)
 			}

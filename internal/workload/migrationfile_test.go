@@ -189,3 +189,11 @@ func TestFileTimeoutLeadingZero(t *testing.T) {
 		t.Error("quoted '010' accepted")
 	}
 }
+
+// COMMIT PREPARED is not a COMMIT: in a migration file it is refused, not
+// read as the end of the block.
+func TestFileCommitPrepared(t *testing.T) {
+	if _, err := MigrationFromSQL("BEGIN; ALTER TABLE a ADD COLUMN x int; COMMIT PREPARED 'p';"); err == nil || !strings.Contains(err.Error(), "two-phase") {
+		t.Errorf("got %v", err)
+	}
+}

@@ -82,7 +82,11 @@ confirmed by an experiment: replay up to it, remove only the migration, and
 check that the app statement goes on while every other session keeps its
 state and locks. A finding that fails this is still reported, with the
 reason, and a search goes on past it, because an app statement can need a
-row another session has locked as well, which `pg_locks` cannot show.
+row another session has locked as well, which `pg_locks` cannot show until
+the table lock is granted. When the experiment shows exactly that (the app
+statement still waits, for an app session, with the migration gone), the
+finding is refuted and does not count. Only that reason excuses a finding:
+one the experiment could not test, or that failed another way, still counts.
 
 ## A pass policy over many schedules
 

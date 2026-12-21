@@ -214,11 +214,14 @@ stuck app statement then finishes and every session that was not waiting is
 unchanged, locks included. A deadlock takes two runs: one shows it again, and
 in the other the migration is taken out just before the step that closed the
 circle, and the app sessions must finish without it. A finding that fails this
-is still reported, as not confirmed and with the reason. That can be a true
-answer: an app statement queued behind the migration may need a row that
-another session has locked as well, and would have waited anyway. The search
-does not stop at such a finding: it goes on until one is confirmed, a schedule
-fails for another reason, or it is done.
+is still reported, as not confirmed and with the reason. When the reason is
+that the app statement still waits with the migration gone, for another app
+session (it needs a row that session has locked, say), the finding is refuted
+and does not count: a schedule whose findings are all refuted is not a
+failure. Any other unconfirmed finding still counts. The search does not stop
+at an unconfirmed finding: it goes on until one is confirmed, a schedule fails
+for another reason, or it is done. (The blind tests were run before this rule;
+their scores counted refuted findings as false alarms and stay as they were.)
 
 **What fails a schedule:**
 
@@ -238,7 +241,7 @@ safely".
 | Code | `explore`, `check` | `replay` | `corpus` |
 | --- | --- | --- | --- |
 | 0 | the search completed and every schedule passed | the finding showed up again and was confirmed | every result is the expected one |
-| 1 | a schedule failed, also when its finding was not confirmed | it did not | a stall was missed, a safe workload failed or a finding was not confirmed |
+| 1 | a schedule failed, also when its finding was not confirmed, unless every finding in it was refuted | it did not | a stall was missed, a safe workload failed or a finding was not confirmed and not refuted |
 | 2 | usage, setup or engine error, or interrupted | the same | the same, for any workload |
 | 3 | the budget ran out first (1000 schedules unless set) | | the same, for any workload |
 
@@ -356,7 +359,8 @@ session's row lock (Interlock reported a queue stall, and its own
 confirmation then found it not caused by the migration, but any finding on a
 safe workload counts), and one `CREATE INDEX CONCURRENTLY` case where
 Interlock reported and confirmed a deadlock that the answer says cannot form.
-Details in `blind2/RESULT.md`.
+Examined later in plain `psql`, that deadlock is real and the answer was
+wrong; the score stays as published. Details in `blind2/RESULT.md`.
 
 *Third set* (`blind3/`, the same commit `81d276b`, written after the second
 set's result with new situations to cover: advisory locks, row-change waits,
@@ -367,7 +371,8 @@ stalls were found and confirmed; 5 of the 8 safe workloads passed, and in all
 second set's two kinds: two row-lock cases (not confirmed by Interlock
 itself, but counted), and a `CREATE INDEX CONCURRENTLY` case with
 `lock_timeout` where Interlock again reported and confirmed a deadlock the
-answer says cannot form. Details in `blind3/RESULT.md`.
+answer says cannot form (real, as for the second set; the score stays).
+Details in `blind3/RESULT.md`.
 
 ## Limits
 
@@ -397,9 +402,10 @@ answer says cannot form. Details in `blind3/RESULT.md`.
 - The corpus was written alongside the tool. Of the blind tests, the first
   single run gave no score, the second scored 10 of 14 and the third 11 of
   14. Their false alarms were of two kinds: an app statement queued behind
-  the migration that would also wait for a row lock, and a confirmed
-  deadlock the answer says cannot form, on `CREATE INDEX CONCURRENTLY` with
-  `lock_timeout` (see the evaluation above). One workload from a real
+  the migration that would also wait for a row lock (now refuted by
+  confirmation and not counted, a later change), and a confirmed deadlock on
+  `CREATE INDEX CONCURRENTLY` with `lock_timeout` that later proved real, so
+  the answer was wrong (see the evaluation above). One workload from a real
   project would be a stronger test than any of them.
 - Time a statement spends without reading a table (`pg_sleep`) is not seen
   when its lock is measured, and an `UPDATE` that reaches many rows through
@@ -410,9 +416,18 @@ answer says cannot form. Details in `blind3/RESULT.md`.
   which stops the run; that check reads PostgreSQL's English message. The
   checks assume a workload written in good faith: one that catches its own
   timer's error inside a `DO` block can still hide it.
-- `VACUUM FULL`, `CLUSTER` with no table, and `REINDEX` of a schema, database
-  or system without `CONCURRENTLY` are refused. They block the app while they
-  work, and Interlock cannot pause inside them.
+- Every `VACUUM`, `CLUSTER` with no table, and `REINDEX` of a schema,
+  database or system without `CONCURRENTLY` are refused. They block the app
+  while they work (a plain `VACUUM` blocks an app's `SHARE` lock), and
+  Interlock cannot pause inside them. `CREATE INDEX CONCURRENTLY` and `DROP
+  INDEX CONCURRENTLY` are run as brief, for the same reason, so an app
+  statement that needs a lock they block during the build is missed.
+- A statement's hold is measured once, alone, on the setup. A statement that
+  does its long work before it takes a strong lock (a `DO` block that checks
+  data and then alters a table) is taken as holding that lock throughout,
+  which can raise a false alarm; and a hold that depends on what an app
+  session changed first (dropping the `CHECK` that lets `SET NOT NULL` skip
+  its scan) is not measured again.
 
 ## Development
 

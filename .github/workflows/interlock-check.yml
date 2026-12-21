@@ -53,13 +53,13 @@ jobs:
             -c "ALTER SYSTEM SET autovacuum = off" \
             -c "SELECT pg_reload_conf()"
       # In Interlock's own repository this builds the code under test;
-      # anywhere else it installs the latest version.
+      # anywhere else it installs the release named below.
       - name: Install interlock
         run: |
           if grep -qs '^module github.com/asmitanand2005-netizen/interlock$' go.mod; then
             go install ./cmd/interlock
           else
-            go install github.com/asmitanand2005-netizen/interlock/cmd/interlock@latest
+            go install github.com/asmitanand2005-netizen/interlock/cmd/interlock@v0.1.0
           fi
       - name: Check every workload
         env:

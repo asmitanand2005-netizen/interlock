@@ -274,29 +274,35 @@ var noTransactionRE = regexp.MustCompile(`^(CREATE (UNIQUE )?INDEX CONCURRENTLY\
 	`ALTER TABLE\b.*\bDETACH PARTITION\b.*\bCONCURRENTLY\b|VACUUM\b|CLUSTER( VERBOSE| \([^)]*\))?$|` +
 	`(CREATE|DROP) (DATABASE|TABLESPACE)\b|ALTER SYSTEM\b|DISCARD ALL$|ALTER DATABASE\b.*\bSET TABLESPACE\b)`)
 
-// reindexNotConcurrentlyRE is REINDEX with CONCURRENTLY switched off in its
-// options, which runs in a transaction like a plain REINDEX.
-var reindexNotConcurrentlyRE = regexp.MustCompile(`^REINDEX \([^)]*\bCONCURRENTLY (FALSE|OFF|0)\b[^)]*\) (TABLE|INDEX)\b`)
+// reindexTableRE is REINDEX of a table or index, with options.
+var reindexTableRE = regexp.MustCompile(`^REINDEX \([^)]*\) (TABLE|INDEX)\b`)
+
+// concurrentlyOffRE is CONCURRENTLY switched off in an option list, read
+// with literals kept: PostgreSQL takes false or off, quoted or not, or a
+// bare 0 (it refuses a quoted '0' and abbreviations).
+var concurrentlyOffRE = regexp.MustCompile(`\bCONCURRENTLY\s+(?:'(?:FALSE|OFF)'|(?:FALSE|OFF|0)\b)`)
+
+// concurrentlyOff reports whether a statement switches CONCURRENTLY off in
+// its options, so it runs in a transaction like a plain REINDEX.
+func concurrentlyOff(sql string) bool {
+	return concurrentlyOffRE.MatchString(strings.ToUpper(WithoutComments(sql)))
+}
 
 // NoTransaction reports whether PostgreSQL refuses to run a statement
 // inside a transaction block (see noTransactionRE). Such a statement always
 // runs as one plain step. Comments and string literals are ignored.
 func NoTransaction(sql string) bool {
 	s := strings.TrimSpace(strings.TrimRight(Normalize(sql), "; "))
-	return noTransactionRE.MatchString(s) && !reindexNotConcurrentlyRE.MatchString(s)
+	return noTransactionRE.MatchString(s) && (!reindexTableRE.MatchString(s) || !concurrentlyOff(sql))
 }
 
-var (
-	vacuumFullRE   = regexp.MustCompile(`^VACUUM\b.*\bFULL\b`)
-	fullOffRE      = regexp.MustCompile(`\bFULL (FALSE|OFF|0)\b`)
-	concurrentlyRE = regexp.MustCompile(`\bCONCURRENTLY\b`)
-	notConcurrRE   = regexp.MustCompile(`\bCONCURRENTLY (FALSE|OFF|0)\b`)
-)
+var concurrentlyRE = regexp.MustCompile(`\bCONCURRENTLY\b`)
 
 // LocksThroughout reports whether a statement holds a lock that blocks the
 // app for as long as it works, and yet runs only outside a transaction:
-// VACUUM FULL, CLUSTER with no table, and REINDEX of a schema, database or
-// system without CONCURRENTLY. The engine can pause a migration between
+// every VACUUM (FULL takes ACCESS EXCLUSIVE; a plain one holds SHARE UPDATE
+// EXCLUSIVE, which blocks an app's SHARE lock or ANALYZE), CLUSTER with no
+// table, and REINDEX of a schema, database or system without CONCURRENTLY. The engine can pause a migration between
 // two statements but not inside one, so it cannot play an app statement
 // against that lock, and no search over such a workload means anything.
 func LocksThroughout(sql string) bool {
@@ -306,11 +312,11 @@ func LocksThroughout(sql string) bool {
 	s := Normalize(sql)
 	switch {
 	case strings.HasPrefix(s, "VACUUM"):
-		return vacuumFullRE.MatchString(s) && !fullOffRE.MatchString(s)
+		return true
 	case strings.HasPrefix(s, "CLUSTER"):
 		return true
 	case strings.HasPrefix(s, "REINDEX"):
-		return !concurrentlyRE.MatchString(s) || notConcurrRE.MatchString(s)
+		return !concurrentlyRE.MatchString(s) || concurrentlyOff(sql)
 	}
 	return false
 }

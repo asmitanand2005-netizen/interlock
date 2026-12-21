@@ -61,8 +61,9 @@ func TestJudge(t *testing.T) {
 		{"stall, budget ran out", Result{Case: stallCase, Search: &explore.Result{}}, Incomplete},
 		{"safe passes", Result{Case: safeCase, Search: &explore.Result{Complete: true}}, Passed},
 		{"safe, budget ran out", Result{Case: safeCase, Search: &explore.Result{}}, Incomplete},
-		{"false alarm", Result{Case: safeCase, Search: &explore.Result{Failed: 1, First: failing(queue)}}, FalseAlarm},
-		{"safe but an assert failed", Result{Case: safeCase, Search: &explore.Result{Failed: 1, First: failing()}}, Failed},
+		{"false alarm", Result{Case: safeCase, Failing: failing(queue), Search: &explore.Result{Failed: 1, First: failing(queue)}}, FalseAlarm},
+		{"safe but an assert failed", Result{Case: safeCase, Failing: failing(), Search: &explore.Result{Failed: 1, First: failing()}}, Failed},
+		{"safe, only excused findings", Result{Case: safeCase, Excused: 1, Search: &explore.Result{Complete: true, Failed: 1, First: failing(queue)}}, Passed},
 		{"broken after a finding", Result{Case: stallCase, Match: &queue, Err: errors.New("lost"), Search: &explore.Result{}}, Error},
 		{"broken before the search", Result{Case: safeCase, Err: errors.New("setup")}, Error},
 	} {
@@ -195,5 +196,41 @@ func TestBackfillBeforeDefaultLosesARow(t *testing.T) {
 	r := Evaluate(ctx, srv, Case{Path: "x", Group: "forms", Workload: w}, 2, 1000)
 	if r.Verdict != Failed || !strings.Contains(r.Saw(), "created_at IS NULL") {
 		t.Errorf("verdict %s (%s), want the NULL assert to fail; err %v", r.Verdict, r.Saw(), r.Err)
+	}
+}
+
+// A queue stall the experiment refutes (the writer would wait for the
+// picker's row lock anyway) is excused: the safe workload passes, and the
+// excused schedules are counted.
+func TestRefutedFindingIsExcused(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	srv, err := pg.Open(ctx, pg.DSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = srv.Close(context.WithoutCancel(ctx)) }()
+	cases, err := Load("testdata/row_lock_queue.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Evaluate(ctx, srv, cases[0], 2, 1000)
+	if r.Verdict != Passed || r.Excused == 0 || r.Failing != nil || len(r.Confirmed) == 0 || !r.Confirmed[0].WaitsAnyway() {
+		t.Fatalf("verdict %s, excused %d, failing %v, confirmed %+v, err %v", r.Verdict, r.Excused, r.Failing, r.Confirmed, r.Err)
+	}
+}
+
+// With confirmed set, only a confirmed finding is the expected one; an
+// unconfirmed one of the same kind is not, so the search goes on to the
+// schedule that confirms it.
+func TestExpectedTakesOnlyConfirmed(t *testing.T) {
+	w := &workload.Workload{Expect: "stall", ExpectFinding: "queue-stall", Mechanism: "queue-behind-read"}
+	e := oracle.Event{Kind: oracle.QueueStall, Holders: []oracle.Party{{Mode: oracle.AccessShare, Granted: true}}}
+	found := []confirm.Found{{Result: confirm.Result{Event: e, Why: "not confirmed"}}}
+	if expected(w, found, true) != nil {
+		t.Error("an unconfirmed finding taken as the expected one")
+	}
+	if expected(w, found, false) == nil {
+		t.Error("the finding not seen at all")
 	}
 }

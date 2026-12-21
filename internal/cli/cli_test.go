@@ -44,8 +44,8 @@ func TestExitCodes(t *testing.T) {
 		{"safe form passes", []string{"explore", "-all", "testdata/safe.yaml"}, ExitPass, []string{"PASS: no failure in any schedule with at most 2 preemptions"}},
 		{"budget too small", []string{"explore", "-budget", "2", "testdata/safe.yaml"}, ExitIncomplete, []string{"INCOMPLETE"}},
 		{"a lock the engine cannot pause in", []string{"explore", "testdata/vacuum_full.yaml"}, ExitError, []string{"cannot be explored"}},
-		{"explore with nothing confirmed", []string{"explore", "testdata/only_row_wait.yaml"}, ExitFindings, []string{"No finding was confirmed (1 not confirmed)"}},
-		{"explore says it ran out after an unconfirmed finding", []string{"explore", "-budget", "12", "testdata/only_row_wait.yaml"}, ExitFindings, []string{"the budget of 12 schedules ran out"}},
+		{"explore with only a refuted finding passes", []string{"explore", "testdata/only_row_wait.yaml"}, ExitPass, []string{"No finding was confirmed (1 not confirmed)", "do not count"}},
+		{"explore says it ran out after a refuted finding", []string{"explore", "-budget", "12", "testdata/only_row_wait.yaml"}, ExitIncomplete, []string{"the budget of 12 schedules ran out"}},
 		{"check fails on the unsafe migration", []string{"check", "../../examples/add_column_unsafe.yaml"}, ExitFindings, []string{"queue-stall: CONFIRMED"}},
 		{"check passes on the fixed one", []string{"check", "../../examples/add_column_safe.yaml"}, ExitPass, []string{"search complete (80 schedules)"}},
 		{"check with too small a budget", []string{"check", "testdata/check_small_budget.yaml"}, ExitIncomplete, []string{"INCOMPLETE: the budget of 5 schedules"}},
@@ -244,6 +244,11 @@ func TestCorpusUnconfirmedFinding(t *testing.T) {
 	if got := confirmed(r); got != "1 of 2" {
 		t.Errorf("confirmed = %q", got)
 	}
+	// Refuted, it no longer counts: the app would have waited anyway.
+	r.Confirmed[1].Why = "writer.1 still waits without the migration, now for picker"
+	if code := corpusExit([]corpus.Result{r}); code != ExitPass {
+		t.Errorf("refuted: exit %d, want %d", code, ExitPass)
+	}
 	var out bytes.Buffer
 	summary(&out, []corpus.Result{r}, 0)
 	if !strings.Contains(out.String(), "taking the migration out: 1 of 2") {
@@ -294,7 +299,7 @@ func TestSavesTheConfirmedOfTwo(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "r.yaml")
 	var out bytes.Buffer
-	if code, err := conclude(&out, plan, &explore.Result{Runs: 1, Failed: 1, First: run, Stopped: run}, found, run, 2, explore.Options{}, path, nil); code != ExitFindings || err != nil {
+	if code, err := conclude(&out, plan, &explore.Result{Runs: 1, Failed: 1, First: run, Stopped: run}, found, run, 1, 2, explore.Options{}, path, nil); code != ExitFindings || err != nil {
 		t.Fatalf("exit %d, %v\n%s", code, err, out.String())
 	}
 	f, err := repro.Load(path)
@@ -337,7 +342,7 @@ func TestConcludeAfterAnError(t *testing.T) {
 	found := []confirm.Found{{Run: first, Result: confirm.Result{Event: e, Untested: true, Why: "the experiment did not finish"}}}
 	path := filepath.Join(t.TempDir(), "r.yaml")
 	var out bytes.Buffer
-	code, err := conclude(&out, plan, &explore.Result{Runs: 1, Failed: 1, First: first}, found, nil, 2, explore.Options{}, path, context.Canceled)
+	code, err := conclude(&out, plan, &explore.Result{Runs: 1, Failed: 1, First: first}, found, nil, 1, 2, explore.Options{}, path, context.Canceled)
 	if code != ExitError || !errors.Is(err, context.Canceled) {
 		t.Errorf("exit %d, %v", code, err)
 	}

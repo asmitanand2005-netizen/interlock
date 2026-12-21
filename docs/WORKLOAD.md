@@ -1,7 +1,7 @@
 # Workload format
 
-A workload is one YAML file: the tables, the migration, and what the app
-does at the same time. Unknown keys are refused, and errors name the file,
+A workload is one YAML file, holding one YAML document: the tables, the
+migration, and what the app does at the same time. Unknown keys are refused, and errors name the file,
 and the line where there is one.
 
 ```yaml
@@ -90,8 +90,8 @@ migration:
   savepoints and `AND CHAIN` are refused.
 - Statements PostgreSQL refuses inside a transaction block (`CREATE INDEX
   CONCURRENTLY` and the like) are never `hold: long` and never in a group.
-  `VACUUM FULL`, `CLUSTER` with no table, and `REINDEX` of a schema, database
-  or system without `CONCURRENTLY` are refused.
+  Every `VACUUM`, `CLUSTER` with no table, and `REINDEX` of a schema,
+  database or system without `CONCURRENTLY` are refused.
 
 ### sessions
 

@@ -3,6 +3,7 @@ package workload
 import (
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -138,6 +139,12 @@ func parse(data []byte, dir string) (*Workload, error) {
 			return nil, &LineError{Line: line, Msg: m[2]}
 		}
 		return nil, fmt.Errorf("parse: %w", err)
+	}
+	// One workload per file: a second document after "---" would
+	// otherwise be dropped without a word.
+	var more yaml.Node
+	if err := dec.Decode(&more); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("the file holds more than one YAML document; give each workload its own file")
 	}
 	if err := w.readMigrationFile(dir); err != nil {
 		return nil, err

@@ -123,7 +123,8 @@ func Measure(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workload.
 		if err != nil {
 			return nil, fmt.Errorf("probe: %w", err)
 		}
-		if err := apply(ctx, conn, h.SQL); err != nil {
+		strong, err := apply(ctx, conn, h.SQL)
+		if err != nil {
 			if ctx.Err() != nil || conn.IsClosed() {
 				return nil, fmt.Errorf("probe statement %d: %w", i+1, err)
 			}
@@ -136,7 +137,7 @@ func Measure(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workload.
 		if err != nil {
 			return nil, fmt.Errorf("probe: %w", err)
 		}
-		h.Measured, h.Why = judge(h.SQL, before, after)
+		h.Measured, h.Why = judge(h.SQL, before, after, strong)
 		holds = append(holds, h)
 	}
 	return holds, nil
@@ -177,17 +178,20 @@ func prepare(ctx context.Context, conn *pgx.Conn, w *workload.Workload) error {
 }
 
 // apply runs one statement as the engine would: in its own transaction, or
-// outside one when PostgreSQL requires that.
-func apply(ctx context.Context, conn *pgx.Conn, sql string) error {
+// outside one when PostgreSQL requires that. It reports whether, before
+// committing, the statement held a table lock stronger than ROW EXCLUSIVE:
+// one that blocks writers, taken by the statement itself or by a function
+// it calls.
+func apply(ctx context.Context, conn *pgx.Conn, sql string) (strong bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, pg.SetupTimeout)
 	defer cancel()
 	if workload.NoTransaction(sql) {
 		_, err := conn.Exec(ctx, sql)
-		return err
+		return false, err
 	}
 	tx, err := conn.Begin(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }() // after Commit it does nothing
 	if isDML(sql) {
@@ -196,17 +200,23 @@ func apply(ctx context.Context, conn *pgx.Conn, sql string) error {
 		// it uses the index when one fits, as it would on a big table, and a
 		// scan that still happens is one the statement cannot avoid.
 		if _, err := tx.Exec(ctx, "SET LOCAL enable_seqscan = off"); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if _, err := tx.Exec(ctx, sql); err != nil {
-		return err
+		return false, err
 	}
-	return tx.Commit(ctx)
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+		WHERE l.pid = pg_backend_pid() AND l.granted AND c.relkind IN ('r', 'p', 'm')
+		  AND l.mode IN ('ShareUpdateExclusiveLock', 'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock'))`).Scan(&strong); err != nil {
+		return false, err
+	}
+	return strong, tx.Commit(ctx)
 }
 
 // relations reads every user table, index and materialized view, keyed by
-// oid. The first query sends this session's pending counters to the shared
+// oid, this session's temporary ones included. The first query sends this session's pending counters to the shared
 // statistics; without it they arrive up to a minute late.
 func relations(ctx context.Context, conn *pgx.Conn) (map[uint32]relation, error) {
 	ctx, cancel := pg.Bounded(ctx)
@@ -221,7 +231,7 @@ func relations(ctx context.Context, conn *pgx.Conn) (map[uint32]relation, error)
 		JOIN pg_namespace n ON n.oid = c.relnamespace
 		LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
 		WHERE c.relkind IN ('r', 'm', 'i') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-		  AND n.nspname NOT LIKE 'pg\_toast%' AND n.nspname NOT LIKE 'pg\_temp%'`)
+		  AND n.nspname NOT LIKE 'pg\_toast%' AND (n.nspname NOT LIKE 'pg\_temp%' OR n.oid = pg_my_temp_schema())`)
 	if err != nil {
 		return nil, err
 	}
@@ -239,16 +249,25 @@ func relations(ctx context.Context, conn *pgx.Conn) (map[uint32]relation, error)
 }
 
 // judge turns what changed into a hold and a reason. Relations the
-// statement created or dropped are not compared.
-func judge(sql string, before, after map[uint32]relation) (hold, why string) {
+// statement created or dropped are not compared. strong says the statement
+// held a lock that blocks writers.
+func judge(sql string, before, after map[uint32]relation, strong bool) (hold, why string) {
 	if workload.NoTransaction(sql) {
 		return workload.HoldBrief, "runs outside a transaction, so it is one step whatever it reads"
 	}
-	if strings.HasPrefix(workload.Normalize(sql), "TRUNCATE") {
-		// A new, empty file, and indexes rebuilt over no rows: the counters
-		// cannot tell it from a rewrite of an empty table.
-		return workload.HoldBrief, "empties the table without reading it"
+	norm := workload.Normalize(sql)
+	if strings.HasPrefix(norm, "ANALYZE") {
+		// It samples the table while holding SHARE UPDATE EXCLUSIVE, and
+		// sampling moves none of the counters read here.
+		return workload.HoldLong, "samples the table"
 	}
+	// TRUNCATE gives the table a new, empty file, and rebuilds its indexes
+	// over no rows: the counters cannot tell that from a rewrite of an empty
+	// table, so only scans count (a trigger's, say).
+	truncate := strings.HasPrefix(norm, "TRUNCATE")
+	// Index reads by DML pass by the app's reads and writes; under a lock
+	// that blocks writers (a function's LOCK TABLE, say) they do not.
+	dmlShortcut := isDML(sql) && !strong
 	var scanned, rewritten []string
 	for oid, b := range before {
 		a, ok := after[oid]
@@ -256,9 +275,12 @@ func judge(sql string, before, after map[uint32]relation) (hold, why string) {
 			continue
 		}
 		if a.filenode != b.filenode {
+			if truncate {
+				continue // the emptied table and its rebuilt indexes
+			}
 			rewritten = append(rewritten, b.name)
 		}
-		if a.seqScans > b.seqScans || (!isDML(sql) && a.idxScans > b.idxScans) {
+		if a.seqScans > b.seqScans || (!dmlShortcut && a.idxScans > b.idxScans) {
 			// An index scan counts for DDL only: the one DDL that reads
 			// through an index is a foreign key check, and it reads every row.
 			scanned = append(scanned, b.name)
@@ -269,6 +291,8 @@ func judge(sql string, before, after map[uint32]relation) (hold, why string) {
 		return workload.HoldLong, "rewrote " + list(rewritten)
 	case len(scanned) > 0:
 		return workload.HoldLong, "scanned " + list(scanned)
+	case truncate:
+		return workload.HoldBrief, "empties the table without reading it"
 	}
 	return workload.HoldBrief, "no scan and no rewrite"
 }
