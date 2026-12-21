@@ -385,6 +385,9 @@ make regress    # every check in regressions/, 2 to 3 minutes
 make eval SQUAWK=path/to/squawk   # the whole evaluation, about 50 minutes
 ```
 
+The evaluation's squawk comparison used squawk 2.75.0, the release binary
+from github.com/sbdchd/squawk; leave `SQUAWK` empty to skip that part.
+
 Tests connect to the database from `make up`; set `INTERLOCK_DSN` to use
 another server. They create databases named `interlock_tpl_*` and drop them
 again, including any left by a run that was killed. After an intended change
