@@ -1,8 +1,8 @@
 # Workload format
 
 A workload is one YAML file: the tables, the migration, and what the app
-does at the same time. Unknown keys are refused, and every error names the
-file and line.
+does at the same time. Unknown keys are refused, and errors name the file,
+and the line where there is one.
 
 ```yaml
 version: 1
@@ -36,7 +36,7 @@ check: {k: 2, budget: 200}
 | `version` | yes | Always `1`. |
 | `name` | yes | A name for the output. |
 | `setup` | no | SQL run once to build the schema and data. Every schedule starts from a copy of the result. |
-| `migration` | yes | The migration: `statements` or `file`, below. |
+| `migration` | no | The migration: `statements` or `file`, below. Without one, only the app sessions run. |
 | `sessions` | yes | One to three app sessions, by name. |
 | `assert` | no | Queries that must each return true once the migration has completed. |
 | `check` | no | `{k, budget}`: the search `interlock check` runs. Required by `check`. |
@@ -47,9 +47,10 @@ check: {k: 2, budget: 200}
 
 ### setup
 
-Sent as one script, so it runs as a single implicit transaction: statements
-PostgreSQL refuses inside a transaction (`CREATE INDEX CONCURRENTLY`,
-`VACUUM`, `CREATE DATABASE`) fail there. No `psql` meta-commands. It must
+Sent as one script, which PostgreSQL runs as a single implicit transaction
+when it holds more than one statement, so statements it refuses inside a
+transaction (`CREATE INDEX CONCURRENTLY`, `VACUUM`, `CREATE DATABASE`) fail
+there. No `psql` meta-commands. It must
 finish within 2 minutes.
 
 ### migration
@@ -72,8 +73,11 @@ migration:
   Interlock measures the hold itself, runs with the measured value and reports
   any disagreement.
 - `settings` are applied to the migration's session. `lock_timeout` is a
-  duration from `1ms` to `2147483647ms` (`500ms`, `2s`, `1min`); less rounds
-  to 0 in PostgreSQL, which means no timeout, so it is refused. Interlock
+  duration such as `500ms`, `2s` or `1min`, read as PostgreSQL 16 reads it:
+  a fraction is rounded to the next smaller unit, then to whole
+  milliseconds. A value that comes to 0 (`500us`, `0.5ms`, `0.008min`) means
+  no timeout, so it is refused, and so is anything over `2147483647ms` or an
+  integer with a leading zero (PostgreSQL reads `010` as octal). Interlock
   plays it as a step: in each order, the timeout may fire at any moment the
   migration waits. No other `*_timeout` setting is accepted.
 - `retry` runs a timed-out transaction again, up to that many times; then
@@ -107,15 +111,22 @@ sessions:
   sessions, no names the migration adds, drops or renames. A statement that
   fails for any reason but a lock or concurrency outcome (a deadlock, a
   serialization failure, `NOWAIT`) stops the run with an error, because it
-  takes no lock and would test nothing.
+  does not do what the workload says: a typo takes no lock at all. An error
+  the session handles, by rolling back to a savepoint or rolling back the
+  transaction as its next statement, is accepted, and a finding a schedule
+  showed before an app statement failed still counts.
 
 ### Every statement
 
 - One SQL statement per list item.
 - Deterministic: no `random()`, and no `now()` in anything compared.
-- No `SET`, `RESET` or `set_config` of a `*_timeout`, quoted names included, and no
-  `RESET ALL` or `DISCARD ALL`: real timers would fire at random while
-  Interlock pauses between steps.
+- No `SET`, `RESET` or `set_config` of a `*_timeout`, no `UPDATE` of
+  `pg_settings`, and no `RESET ALL` or `DISCARD ALL`: real timers would fire
+  at random while Interlock pauses between steps. This is read from the
+  text, inside `DO` bodies and `EXECUTE` strings too, with quoted names; a
+  `U&` name, or a `set_config` name built by an expression, is refused
+  because it cannot be read. A name built at run time is not seen, but an
+  app statement cancelled by a timer stops the run with an error.
 - No `E'...'` strings and no two-phase commit (`PREPARE TRANSACTION`,
   `COMMIT PREPARED`, `ROLLBACK PREPARED`). Dollar-quote tags in ASCII.
 - In YAML, quote a statement that holds `: ` or ` #`, or write it with `|`.
