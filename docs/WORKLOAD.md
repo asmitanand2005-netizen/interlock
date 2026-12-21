@@ -90,8 +90,8 @@ migration:
   savepoints and `AND CHAIN` are refused.
 - Statements PostgreSQL refuses inside a transaction block (`CREATE INDEX
   CONCURRENTLY` and the like) are never `hold: long` and never in a group.
-  `VACUUM FULL`, `CLUSTER` with no table, and `REINDEX` of a schema, database
-  or system without `CONCURRENTLY` are refused.
+  Every `VACUUM`, `CLUSTER` with no table, and `REINDEX` of a schema,
+  database or system without `CONCURRENTLY` are refused.
 
 ### sessions
 

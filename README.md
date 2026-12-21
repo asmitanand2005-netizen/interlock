@@ -410,9 +410,18 @@ answer says cannot form. Details in `blind3/RESULT.md`.
   which stops the run; that check reads PostgreSQL's English message. The
   checks assume a workload written in good faith: one that catches its own
   timer's error inside a `DO` block can still hide it.
-- `VACUUM FULL`, `CLUSTER` with no table, and `REINDEX` of a schema, database
-  or system without `CONCURRENTLY` are refused. They block the app while they
-  work, and Interlock cannot pause inside them.
+- Every `VACUUM`, `CLUSTER` with no table, and `REINDEX` of a schema,
+  database or system without `CONCURRENTLY` are refused. They block the app
+  while they work (a plain `VACUUM` blocks an app's `SHARE` lock), and
+  Interlock cannot pause inside them. `CREATE INDEX CONCURRENTLY` and `DROP
+  INDEX CONCURRENTLY` are run as brief, for the same reason, so an app
+  statement that needs a lock they block during the build is missed.
+- A statement's hold is measured once, alone, on the setup. A statement that
+  does its long work before it takes a strong lock (a `DO` block that checks
+  data and then alters a table) is taken as holding that lock throughout,
+  which can raise a false alarm; and a hold that depends on what an app
+  session changed first (dropping the `CHECK` that lets `SET NOT NULL` skip
+  its scan) is not measured again.
 
 ## Development
 
