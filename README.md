@@ -46,6 +46,22 @@ make down    # stop it and delete its data
 The database listens on port 5432, so stop a local PostgreSQL first, or the
 container cannot start.
 
+To install the command instead of using `go run`:
+
+```
+go install github.com/asmitanand2005-netizen/interlock/cmd/interlock@latest
+```
+
+**Your own server.** Interlock connects to `postgres://interlock:interlock@localhost:5432/interlock`
+by default; set `INTERLOCK_DSN` or pass `-dsn` to use another. Use a
+throwaway server, never one with data you keep: Interlock creates databases
+named `interlock_tpl_*`, copies them for every schedule and force-drops them.
+It needs PostgreSQL 16, a role that can create databases, and `autovacuum`
+off (a background worker taking locks would make waits timing-dependent;
+Interlock stops with an error if it sees one). `fsync` and
+`synchronous_commit` off make it faster. `docker-compose.yml` has all of
+this.
+
 The second example is the same change with `lock_timeout` and retries. It
 passes in every order tried:
 
@@ -131,8 +147,23 @@ sessions:
 - `check` pins the search for `interlock check`.
 - Real timers are refused: no `statement_timeout`, `idle_in_transaction_session_timeout`
   or other `*_timeout` in settings or statements. Only the migration's
-  `lock_timeout` is accepted, and Interlock plays it as a step.
+  `lock_timeout` is accepted (from `1ms`; less rounds to no timeout), and
+  Interlock plays it as a step.
+- Every app statement must succeed in every order. One that fails for a
+  reason other than a lock or concurrency outcome (a typo, a missing column,
+  a duplicate key) stops the run with an error: it takes no lock, so the run
+  would test nothing.
 - Unknown keys are refused, and errors name the file and line.
+
+Every key and rule is in [`docs/WORKLOAD.md`](docs/WORKLOAD.md).
+
+**Choosing k and budget.** k is the most times a schedule switches away from
+a session that could have gone on. The default, 2, covers every stall in the
+corpus, all of which need one switch. The number of schedules grows quickly
+with sessions and statements: a complete search at k = 2 of the corpus's safe
+controls ran from 4 to 286 schedules. Run `explore -all` once to see how
+many a workload needs, and give `check` a budget above that, so a search that
+stops short fails instead of passing.
 
 ## How it works
 
@@ -229,6 +260,9 @@ all, so the other 12 could not raise a false stall alarm.
 `make eval` runs everything fixed in `eval.yaml` and writes
 `results/eval.json` and `results/eval.md`, which has every table. The run in
 `results/` is from commit `b15a89c` on PostgreSQL 16.16 and took 48 minutes.
+`eval.yaml` gained its `reduce` section after the first run, so the whole
+evaluation was run again; the bound, budget, seeds and squawk rules never
+changed.
 Every search used k <= 2 and a budget of 1000 schedules.
 
 | Measure | Result |
@@ -276,10 +310,11 @@ holders, with a `BEGIN` and its `COMMIT` removed together. Median 12
 statements before, 2 after. A fresh search of each reduced workload, with no
 schedule, found the same finding again in 10 of 10. The result matched the
 catalog case the variant was generated from in 3 of 10. In the other 7 the
-catalog case turned out not to be the minimum for that finding: in 4 the
-blocked `INSERT` needs no transaction around it, in 2 the finding the search
-met first had a generated `SELECT` as its victim, and in 1 a single statement
-in the migration's transaction was enough to hold the lock. `interlock reduce`
+catalog case turned out not to be the minimum for that finding, for one or
+more of three reasons: the blocked `INSERT` needed no transaction around it,
+the finding the search met first had a generated `SELECT` as its victim, or a
+single statement in the migration's transaction was enough to hold the
+lock. `interlock reduce`
 does the same for any reproduction file.
 
 **squawk 2.75.0 on the same migrations.** It gave a lock warning on 23 of 23
@@ -312,9 +347,10 @@ in each of the 6. Details in `blind/RESULT.md`.
   writes at the same time.
 - A pass covers every schedule within the preemption bound (2 by default),
   not every possible schedule.
-- The SQL scanner does not understand `E'...'` strings, and splits
-  `BEGIN ATOMIC ... END` function bodies and multi-statement rules at their
-  inner semicolons.
+- The SQL scanner does not understand `E'...'` strings, so they are refused
+  in statements and asserts; it splits `BEGIN ATOMIC ... END` function bodies
+  and multi-statement rules at their inner semicolons, and does not recognise
+  dollar-quote tags with non-ASCII letters.
 - A deadlock's cycle is read from PostgreSQL's error detail, which assumes
   English server messages; the locks seen while polling are the fallback.
 - A migration has at most one `group` (one transaction of several
