@@ -255,6 +255,8 @@ func TestValidateErrors(t *testing.T) {
 			w.Sessions["app"] = Session{Statements: []string{"ALTER ROLE CURRENT_USER SET statement_timeout = 1"}}
 		}, "outlives the run"},
 		{"alter system in migration", func(w *Workload) { w.Migration.Statements[0].SQL = "ALTER SYSTEM SET lock_timeout = 1" }, "outlives the run"},
+		{"create role in setup", func(w *Workload) { w.Setup = "CREATE TABLE t (a int); CREATE ROLE zz LOGIN" }, "outlives the run"},
+		{"drop database in app", func(w *Workload) { w.Sessions["app"] = Session{Statements: []string{"DROP DATABASE IF EXISTS other"}} }, "outlives the run"},
 		{"alter database in setup", func(w *Workload) {
 			w.Setup = "CREATE TABLE t (a int); ALTER DATABASE interlock SET statement_timeout = 1"
 		}, "outlives the run"},
@@ -531,5 +533,15 @@ func TestNotTimers(t *testing.T) {
 		if name, ok := setsTimer(sql); ok {
 			t.Errorf("%s: read as a timer (%s)", sql, name)
 		}
+	}
+}
+
+// A user mapping belongs to the database, so it does not outlive the run.
+func TestUserMappingStaysInTheDatabase(t *testing.T) {
+	if OutlivesRun("CREATE USER MAPPING FOR CURRENT_USER SERVER s") || OutlivesRun("alter user mapping for current_user server s options (set user 'x')") {
+		t.Error("a user mapping read as outliving the run")
+	}
+	if !OutlivesRun("ALTER USER bob SET statement_timeout = 1") {
+		t.Error("ALTER USER not refused")
 	}
 }

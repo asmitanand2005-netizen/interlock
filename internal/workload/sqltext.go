@@ -175,7 +175,7 @@ func checkSingle(where, sql string) error {
 		// past the transaction checks.
 		return fmt.Errorf("%s: escape strings (E'...') are not supported: write the value with standard quoting", where)
 	case OutlivesRun(sql):
-		return fmt.Errorf("%s: ALTER SYSTEM, ROLE, USER, GROUP or DATABASE changes something that outlives the run", where)
+		return fmt.Errorf("%s: this changes the server, a role or a database, which outlives the run", where)
 	case twoPhase(sql):
 		// COMMIT PREPARED is not a COMMIT: inside a transaction it fails
 		// and leaves the transaction open.
@@ -329,14 +329,19 @@ var (
 	pgSettingsRE   = regexp.MustCompile(`^UPDATE\s+(?:"?PG_CATALOG"?\s*\.\s*)?"?PG_SETTINGS\b`)
 	// Settings and objects that outlive the run's database: the server's,
 	// a role's, a database's.
-	outlivesRunRE = regexp.MustCompile(`^ALTER\s+(SYSTEM|ROLE|USER|DATABASE|GROUP)\b`)
+	outlivesRunRE = regexp.MustCompile(`^(?:ALTER\s+(?:SYSTEM|DATABASE)|(?:CREATE|ALTER|DROP)\s+(?:ROLE|USER|GROUP)|(?:CREATE|DROP)\s+(?:DATABASE|TABLESPACE))\b`)
+	userMappingRE = regexp.MustCompile(`^(?:CREATE|ALTER|DROP)\s+USER\s+MAPPING\b`)
 )
 
 // OutlivesRun reports whether a statement changes something outside the
-// run's own database copy (ALTER SYSTEM, ROLE, USER, GROUP or DATABASE),
-// which would carry over to later runs and to other users of the server.
+// run's own database copy: ALTER SYSTEM or DATABASE; CREATE, ALTER or DROP
+// of a ROLE, USER or GROUP (a USER MAPPING belongs to the database and is
+// fine); CREATE or DROP of a DATABASE or TABLESPACE. These would carry over
+// to later runs and to other users of the server. It reads the statement's
+// start only; a DO block can still do them.
 func OutlivesRun(sql string) bool {
-	return outlivesRunRE.MatchString(strings.ToUpper(strings.TrimSpace(WithoutComments(sql))))
+	s := strings.ToUpper(strings.TrimSpace(WithoutComments(sql)))
+	return outlivesRunRE.MatchString(s) && !userMappingRE.MatchString(s)
 }
 
 // setConfigName reads set_config's first argument from the text after its
