@@ -394,14 +394,13 @@ answer says cannot form. Details in `blind3/RESULT.md`.
   but a smaller set needing two removals at once can be missed.
 - Searches run one at a time; running several in one process is not
   supported.
-- The corpus was written alongside the tool. The first blind test's single
-  run gave no score, the third scored 11 of 14, and the second scored 10 of
-  14, with false alarms when
-  an app statement queued behind the migration would also wait for a row
-  lock, and a confirmed deadlock the answer says cannot form, on
-  `CREATE INDEX CONCURRENTLY` with `lock_timeout` (in both the second and the
-  third set; see the evaluation above). One workload from a real project would be
-  a stronger test than any of them.
+- The corpus was written alongside the tool. Of the blind tests, the first
+  single run gave no score, the second scored 10 of 14 and the third 11 of
+  14. Their false alarms were of two kinds: an app statement queued behind
+  the migration that would also wait for a row lock, and a confirmed
+  deadlock the answer says cannot form, on `CREATE INDEX CONCURRENTLY` with
+  `lock_timeout` (see the evaluation above). One workload from a real
+  project would be a stronger test than any of them.
 - Time a statement spends without reading a table (`pg_sleep`) is not seen
   when its lock is measured, and an `UPDATE` that reaches many rows through
   an index counts as a small batch.
