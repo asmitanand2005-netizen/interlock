@@ -214,11 +214,14 @@ stuck app statement then finishes and every session that was not waiting is
 unchanged, locks included. A deadlock takes two runs: one shows it again, and
 in the other the migration is taken out just before the step that closed the
 circle, and the app sessions must finish without it. A finding that fails this
-is still reported, as not confirmed and with the reason. That can be a true
-answer: an app statement queued behind the migration may need a row that
-another session has locked as well, and would have waited anyway. The search
-does not stop at such a finding: it goes on until one is confirmed, a schedule
-fails for another reason, or it is done.
+is still reported, as not confirmed and with the reason. When the reason is
+that the app statement still waits with the migration gone, for another app
+session (it needs a row that session has locked, say), the finding is refuted
+and does not count: a schedule whose findings are all refuted is not a
+failure. Any other unconfirmed finding still counts. The search does not stop
+at an unconfirmed finding: it goes on until one is confirmed, a schedule fails
+for another reason, or it is done. (The blind tests were run before this rule;
+their scores counted refuted findings as false alarms and stay as they were.)
 
 **What fails a schedule:**
 
@@ -238,7 +241,7 @@ safely".
 | Code | `explore`, `check` | `replay` | `corpus` |
 | --- | --- | --- | --- |
 | 0 | the search completed and every schedule passed | the finding showed up again and was confirmed | every result is the expected one |
-| 1 | a schedule failed, also when its finding was not confirmed | it did not | a stall was missed, a safe workload failed or a finding was not confirmed |
+| 1 | a schedule failed, also when its finding was not confirmed, unless every finding in it was refuted | it did not | a stall was missed, a safe workload failed or a finding was not confirmed and not refuted |
 | 2 | usage, setup or engine error, or interrupted | the same | the same, for any workload |
 | 3 | the budget ran out first (1000 schedules unless set) | | the same, for any workload |
 
