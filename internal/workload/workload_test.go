@@ -227,6 +227,30 @@ func TestValidateErrors(t *testing.T) {
 			w.Sessions["app"] = Session{Statements: []string{"BEGIN", `SET LOCAL "Lock_Timeout" TO 5`, "COMMIT"}}
 		}, "lock_timeout is a real timer"},
 		{"quoted reset in migration", func(w *Workload) { w.Migration.Statements[0].SQL = `RESET "statement_timeout"` }, "statement_timeout is a real timer"},
+		{"quoted timer name with no space", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"BEGIN", `SET LOCAL"statement_timeout" = '20ms'`, "COMMIT"}}
+		}, "statement_timeout is a real timer"},
+		{"U& timer name", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{`SET U&"statement\005ftimeout" = 12`}}
+		}, "not named in plain text"},
+		{"set_config with a digit in the dollar tag", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"SELECT set_config($t1$statement_timeout$t1$, '1', false)"}}
+		}, "statement_timeout is a real timer"},
+		{"set_config with a computed name", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"SELECT set_config('statement' || '_timeout', '1', false)"}}
+		}, "not named in plain text"},
+		{"set_config with a U& name", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{`SELECT set_config(U&'statement\005ftimeout', '1', false)`}}
+		}, "not named in plain text"},
+		{"update pg_settings", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"UPDATE pg_settings SET setting = '11' WHERE name = 'statement_timeout'"}}
+		}, "pg_settings is a real timer"},
+		{"timer set in a DO body", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"DO $$ BEGIN SET statement_timeout = 1; END $$"}}
+		}, "statement_timeout is a real timer"},
+		{"timer set by EXECUTE", func(w *Workload) {
+			w.Migration.Statements[0].SQL = "DO $$ BEGIN EXECUTE 'SET lock_timeout = 1'; END $$"
+		}, "lock_timeout is a real timer"},
 		{"dollar-quoted set_config in app", func(w *Workload) {
 			w.Sessions["app"] = Session{Statements: []string{"SELECT set_config($$statement_timeout$$, '1', false)"}}
 		}, "statement_timeout is a real timer"},
@@ -438,12 +462,15 @@ func TestLockTimeouts(t *testing.T) {
 	for v, want := range map[string]int64{
 		"2s": 2000, "200ms": 200, "1500": 1500, "0.5s": 500, "1 min": 60000, "10min": 600000,
 		"0.6ms": 1, "1000us": 1, "2.5ms": 2, "24d": 2073600000, "1e3": 1000, "2147483647": 2147483647,
+		"1.0004min": 60000, "1.5ms": 2, "0.0006s": 1, "0.0015s": 2, "1.5": 2, "0.6": 1, "1e-3s": 1,
+		"2.5min": 150000, "0.75d": 64800000, "05.5s": 5500,
 	} {
 		if got, ok := lockTimeoutMS(v); !ok || got != want {
 			t.Errorf("lock_timeout %q: %d, %v; want %d", v, got, ok, want)
 		}
 	}
-	for _, v := range []string{"0", "0ms", "0.5ms", "100us", "500us", "0.0005s", "25d", "30d", "2147483648", "2 s s", "2 sec", "-1s", ""} {
+	for _, v := range []string{"0", "0ms", "0.5ms", "100us", "500us", "0.0005s", "25d", "30d", "2147483648", "2 s s", "2 sec", "-1s", "",
+		"0.008min", "0.00001min", "0.008h", "0.02d", "010", "08", "0x10", "1_000", ".", ".s"} {
 		if got, ok := lockTimeoutMS(v); ok {
 			t.Errorf("lock_timeout %q accepted as %dms", v, got)
 		}
