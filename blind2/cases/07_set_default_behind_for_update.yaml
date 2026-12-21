@@ -1,0 +1,30 @@
+# Expected: stall, queue-stall, queue-behind-read
+# Reasoning: ALTER COLUMN ... SET DEFAULT is not given a lower lock level, so it takes ACCESS EXCLUSIVE
+# (sql-altertable.html, default lock). teller's SELECT ... FOR UPDATE holds ROW SHARE on accounts plus
+# a row lock on account 5 (explicit-locking.html, 13.3.1 and 13.3.2). Order: teller BEGIN, teller
+# SELECT FOR UPDATE; migration (no lock_timeout) waits; transfer's UPDATE of account 9 (ROW EXCLUSIVE,
+# compatible with ROW SHARE, different row, Table 13.2) queues behind the migration's request. The only
+# session the migration waits behind holds a read lock, ROW SHARE.
+version: 1
+name: set-default-behind-for-update
+setup: |
+  CREATE TABLE accounts (id int PRIMARY KEY, owner text NOT NULL, balance numeric);
+  INSERT INTO accounts SELECT g, 'owner ' || g, g * 10 FROM generate_series(1, 300) g;
+migration:
+  statements:
+    - sql: ALTER TABLE accounts ALTER COLUMN balance SET DEFAULT 0
+      hold: brief
+sessions:
+  teller:
+    statements:
+      - BEGIN
+      - SELECT balance FROM accounts WHERE id = 5 FOR UPDATE
+      - COMMIT
+  transfer:
+    statements:
+      - UPDATE accounts SET balance = balance + 10 WHERE id = 9
+expect: stall
+expect_finding: queue-stall
+mechanism: queue-behind-read
+assert:
+  - SELECT column_default IS NOT NULL FROM information_schema.columns WHERE table_name = 'accounts' AND column_name = 'balance'

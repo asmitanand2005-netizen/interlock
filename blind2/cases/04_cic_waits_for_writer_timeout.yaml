@@ -1,0 +1,29 @@
+# Expected: safe
+# Reasoning: CREATE INDEX CONCURRENTLY holds SHARE UPDATE EXCLUSIVE and, before each scan, waits for
+# transactions that have modified the table (sql-createindex.html, Building Indexes Concurrently;
+# explicit-locking.html, 13.3.1). Order: writer BEGIN, writer INSERT, migration waits for writer;
+# stats runs ANALYZE, which needs SHARE UPDATE EXCLUSIVE (self-conflicting, Table 13.2) and waits for
+# the migration. writer's ROW EXCLUSIVE does not conflict with it, so stats waits only for the migration,
+# but the migration has lock_timeout, so the wait and the hold are bounded: not a finding.
+version: 1
+name: cic-waits-for-writer-timeout
+setup: |
+  CREATE TABLE page_views (id bigserial PRIMARY KEY, url text NOT NULL, visited_on date NOT NULL);
+  INSERT INTO page_views (url, visited_on) SELECT '/page/' || (g % 300), DATE '2024-01-01' + (g % 90) FROM generate_series(1, 20000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  statements:
+    - sql: CREATE INDEX CONCURRENTLY page_views_url_idx ON page_views (url)
+      hold: brief
+sessions:
+  writer:
+    statements:
+      - BEGIN
+      - INSERT INTO page_views (url, visited_on) VALUES ('/pricing', DATE '2024-03-01')
+      - COMMIT
+  stats:
+    statements:
+      - ANALYZE page_views
+expect: safe
+assert:
+  - SELECT EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = 'page_views_url_idx' AND i.indisvalid)

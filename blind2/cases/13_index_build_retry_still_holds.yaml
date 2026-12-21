@@ -1,0 +1,32 @@
+# Expected: stall, held-lock, held-lock
+# Reasoning: CREATE INDEX without CONCURRENTLY takes SHARE and holds it while it builds (sql-createindex.html;
+# explicit-locking.html 13.3.1, SHARE). Order: migration CREATE INDEX starts building, filer INSERT (ROW
+# EXCLUSIVE, conflicts with SHARE, Table 13.2) waits until the build ends. lock_timeout and retry bound only
+# waiting, not the hold. In other orders picker's UPDATE (ROW EXCLUSIVE) makes the migration wait and time out,
+# and with retry 2 the retries can run out while picker stays open: not a finding, but the build order is.
+version: 1
+name: index-build-retry-still-holds
+setup: |
+  CREATE TABLE tickets (id int PRIMARY KEY, status text NOT NULL, title text NOT NULL);
+  INSERT INTO tickets (id, status, title) SELECT g, (ARRAY['open', 'closed', 'pending'])[1 + g % 3], 'ticket ' || g FROM generate_series(1, 50000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 2
+  statements:
+    - sql: CREATE INDEX tickets_status_idx ON tickets (status)
+      hold: long
+sessions:
+  picker:
+    statements:
+      - BEGIN
+      - SELECT id FROM tickets WHERE id = 7 FOR UPDATE
+      - UPDATE tickets SET status = 'taken' WHERE id = 7
+      - COMMIT
+  filer:
+    statements:
+      - INSERT INTO tickets (id, status, title) VALUES (50001, 'open', 'printer jam')
+expect: stall
+expect_finding: held-lock
+mechanism: held-lock
+assert:
+  - SELECT count(*) = 1 FROM pg_indexes WHERE indexname = 'tickets_status_idx'

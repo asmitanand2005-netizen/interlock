@@ -1,0 +1,29 @@
+# Expected: stall, queue-stall, queue-behind-read
+# Reasoning: ADD CONSTRAINT CHECK ... NOT VALID takes ACCESS EXCLUSIVE (sql-altertable.html); SELECT ... FOR UPDATE
+# takes ROW SHARE (explicit-locking.html 13.3.1; sql-select.html, The Locking Clause). Order: holder BEGIN,
+# holder SELECT ... FOR UPDATE of id = 3, migration waits (ACCESS EXCLUSIVE conflicts with ROW SHARE, Table 13.2),
+# booker UPDATE of id = 5 (ROW EXCLUSIVE, compatible with ROW SHARE; row 5 not locked, Table 13.3) queues behind
+# the migration only. No lock_timeout. The strongest lock waited behind is ROW SHARE, a read: queue-behind-read.
+version: 1
+name: for-update-blocks-check
+setup: |
+  CREATE TABLE seats (id int PRIMARY KEY, row_no int NOT NULL, booked boolean NOT NULL DEFAULT false);
+  INSERT INTO seats (id, row_no) SELECT g, 1 + g / 10 FROM generate_series(1, 100) g;
+migration:
+  statements:
+    - sql: ALTER TABLE seats ADD CONSTRAINT seats_row_no_positive CHECK (row_no > 0) NOT VALID
+      hold: brief
+sessions:
+  holder:
+    statements:
+      - BEGIN
+      - SELECT id, booked FROM seats WHERE id = 3 FOR UPDATE
+      - COMMIT
+  booker:
+    statements:
+      - UPDATE seats SET booked = true WHERE id = 5
+expect: stall
+expect_finding: queue-stall
+mechanism: queue-behind-read
+assert:
+  - SELECT count(*) = 1 FROM pg_constraint WHERE conname = 'seats_row_no_positive'

@@ -1,0 +1,30 @@
+# Expected: safe
+# Reasoning: reconcile takes SHARE on ledger after a savepoint; ADD COLUMN without a default takes
+# ACCESS EXCLUSIVE (sql-altertable.html, default lock; no rewrite) and waits for it. poster's INSERT
+# (ROW EXCLUSIVE) conflicts with SHARE (explicit-locking.html, 13.3.1, Table 13.2). Order: reconcile
+# BEGIN, SAVEPOINT, LOCK; migration waits; poster INSERT queues behind the migration but would wait
+# for reconcile's SHARE anyway. ROLLBACK TO releases the SHARE lock at once (explicit-locking.html,
+# 13.3.1), the migration is granted and finishes instantly; poster then waits only on that instant lock.
+version: 1
+name: savepoint-share-lock-rolled-back
+setup: |
+  CREATE TABLE ledger (id bigserial PRIMARY KEY, account int NOT NULL, amount numeric NOT NULL);
+  INSERT INTO ledger (account, amount) SELECT g % 50, g FROM generate_series(1, 2000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE ledger ADD COLUMN memo text
+      hold: brief
+sessions:
+  reconcile:
+    statements:
+      - BEGIN
+      - SAVEPOINT before_freeze
+      - LOCK TABLE ledger IN SHARE MODE
+      - ROLLBACK TO SAVEPOINT before_freeze
+      - COMMIT
+  poster:
+    statements:
+      - INSERT INTO ledger (account, amount) VALUES (3, 25)
+expect: safe
+assert:
+  - SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = 'ledger' AND column_name = 'memo'

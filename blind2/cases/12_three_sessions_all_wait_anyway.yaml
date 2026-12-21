@@ -1,0 +1,33 @@
+# Expected: safe
+# Reasoning: DROP NOT NULL takes ACCESS EXCLUSIVE, brief, no scan (sql-altertable.html). The migration waits only
+# while patcher holds ROW EXCLUSIVE and row id = 10 (UPDATE), or freezer holds SHARE ROW EXCLUSIVE (LOCK TABLE,
+# sql-lock.html). Order: patcher BEGIN, patcher UPDATE, migration waits, repricer UPDATE of id = 10 queues
+# behind it but would wait anyway for patcher's row lock (Table 13.3), and freezer's LOCK would wait anyway
+# (SHARE ROW EXCLUSIVE conflicts with ROW EXCLUSIVE, explicit-locking.html Table 13.2). While freezer holds its
+# lock, patcher's and repricer's UPDATEs conflict with it too. So every queued app statement would wait anyway.
+version: 1
+name: three-sessions-all-wait-anyway
+setup: |
+  CREATE TABLE products (id int PRIMARY KEY, name text NOT NULL, price numeric NOT NULL);
+  INSERT INTO products (id, name, price) SELECT g, 'product ' || g, g FROM generate_series(1, 300) g;
+migration:
+  statements:
+    - sql: ALTER TABLE products ALTER COLUMN name DROP NOT NULL
+      hold: brief
+sessions:
+  patcher:
+    statements:
+      - BEGIN
+      - UPDATE products SET price = price + 1 WHERE id = 10
+      - COMMIT
+  freezer:
+    statements:
+      - BEGIN
+      - LOCK TABLE products IN SHARE ROW EXCLUSIVE MODE
+      - COMMIT
+  repricer:
+    statements:
+      - UPDATE products SET price = price * 2 WHERE id = 10
+expect: safe
+assert:
+  - SELECT is_nullable = 'YES' FROM information_schema.columns WHERE table_name = 'products' AND column_name = 'name'
