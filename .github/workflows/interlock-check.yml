@@ -59,7 +59,7 @@ jobs:
           if grep -qs '^module github.com/asmitanand2005-netizen/interlock$' go.mod; then
             go install ./cmd/interlock
           else
-            go install github.com/asmitanand2005-netizen/interlock/cmd/interlock@v0.1.0
+            go install github.com/asmitanand2005-netizen/interlock/cmd/interlock@v0.2.0
           fi
       - name: Check every workload
         env:
