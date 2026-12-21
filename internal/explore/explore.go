@@ -50,23 +50,38 @@ func Classify(plan *workload.Plan, rep oracle.Report) Outcome {
 
 // ErrAppStatement is an app statement that failed for a reason that is not
 // part of running concurrently: a typo, a missing table or column, a broken
-// constraint. Such a statement takes no lock, so a run that ignored it
-// could pass a workload that never tested anything.
+// constraint. Such a statement does not do what the workload says (a typo
+// takes no lock at all), so a run that ignored it could pass a workload
+// that never tested what it claims.
 var ErrAppStatement = errors.New("app statement failed")
+
+// AppError describes an app statement AppFailure returned.
+func AppError(st *exec.Statement) error {
+	return fmt.Errorf("%w: %s: %s (SQLSTATE %s); every app statement must succeed in every order, unless the session rolls back after it", ErrAppStatement, st.Step, st.Message, st.Code)
+}
 
 // AppFailure returns the first app statement in the trace that failed with
 // an error other than a lock or concurrency outcome: a deadlock or
-// serialization failure (class 40), NOWAIT's 55P03, a cancel (57014), or
-// 25P02 for a statement after such an error in the same transaction (any
-// other first error is itself reported).
-func AppFailure(tr *exec.Trace) *exec.Statement {
+// serialization failure (class 40), NOWAIT's 55P03, or 25P02 for a
+// statement after an error in the same transaction (the first error is
+// itself checked). An error the session handles, by rolling back (to a
+// savepoint or the whole transaction) as its next statement, is accepted.
+// A cancel (57014) is not: the engine cancels only the migration, so an app
+// statement cancelled means a real timer reached it.
+func AppFailure(plan *workload.Plan, tr *exec.Trace) *exec.Statement {
+	next := map[string]string{}
+	for _, sp := range plan.Sessions {
+		for i := 0; i+1 < len(sp.Steps); i++ {
+			next[sp.Steps[i].ID] = sp.Steps[i+1].SQL
+		}
+	}
 	for _, step := range tr.Steps {
 		for i, st := range step.Finished {
 			if st.Outcome != exec.Failed || sessionOf(st.Step) == workload.MigrationSession {
 				continue
 			}
 			switch {
-			case strings.HasPrefix(st.Code, "40"), st.Code == "55P03", st.Code == "57014", st.Code == "25P02":
+			case strings.HasPrefix(st.Code, "40"), st.Code == "55P03", st.Code == "25P02", workload.RollsBack(next[st.Step]):
 				continue
 			}
 			return &step.Finished[i]
@@ -202,11 +217,15 @@ func Explore(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *worklo
 			}
 			return res, fmt.Errorf("schedule %d (%v): %w", res.Runs, trace.Schedule, err)
 		}
-		if st := AppFailure(trace); st != nil {
-			finish()
-			return res, fmt.Errorf("schedule %d (%v): %w: %s: %s (SQLSTATE %s); every app statement must succeed in every order, or it takes no lock and no stall can be found", res.Runs, trace.Schedule, ErrAppStatement, st.Step, st.Message, st.Code)
-		}
 		rep := oracle.Analyze(plan, trace)
+		// A finding the schedule showed stands even if an app statement
+		// failed afterwards (a queued INSERT that then hits a duplicate key).
+		if len(rep.Findings()) == 0 {
+			if st := AppFailure(plan, trace); st != nil {
+				finish()
+				return res, fmt.Errorf("schedule %d (%v): %w", res.Runs, trace.Schedule, AppError(st))
+			}
+		}
 		o := Classify(plan, rep)
 		if slices.ContainsFunc(rep.Events, func(e oracle.Event) bool { return e.Victim != nil }) {
 			res.AppWaited++

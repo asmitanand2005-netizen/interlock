@@ -3,6 +3,7 @@ package explore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -158,23 +159,54 @@ func TestAppStatementErrorStopsTheSearch(t *testing.T) {
 	}
 }
 
+// An insert that may hit a duplicate key, inside a savepoint the session
+// rolls back to, is the app's own error handling: the run goes on and finds
+// the stall the open read makes.
+func TestHandledAppErrorIsAccepted(t *testing.T) {
+	ctx, srv, tpl, plan := setup(t, "app_handled_error")
+	res, err := Explore(ctx, srv, tpl, plan, NewDFS(2), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Stopped == nil || len(res.Stopped.Report.Findings()) == 0 {
+		t.Fatalf("want the stall: %+v", res)
+	}
+}
+
 // Lock and concurrency errors in app sessions are outcomes, not broken
-// workloads; anything else is reported, the first one found.
+// workloads, and so is an error the session rolls back after; anything
+// else is reported, the first one found. A cancel is reported: only the
+// migration is ever cancelled by the engine.
 func TestAppFailure(t *testing.T) {
 	fail := func(step, code string) exec.Statement {
 		return exec.Statement{Step: step, Outcome: exec.Failed, Code: code}
 	}
+	steps := func(session string, sqls ...string) workload.SessionPlan {
+		sp := workload.SessionPlan{Name: session}
+		for i, sql := range sqls {
+			sp.Steps = append(sp.Steps, workload.Step{ID: fmt.Sprintf("%s.%d", session, i+1), Session: session, SQL: sql})
+		}
+		return sp
+	}
+	plan := &workload.Plan{Sessions: []workload.SessionPlan{
+		steps("a", "BEGIN", "INSERT INTO t VALUES (1)", "SELECT 1", "COMMIT"),
+		steps("b", "SELECT 1", "SELECT 2", "SELECT 3"),
+		steps("c", "BEGIN", "SAVEPOINT s", "INSERT INTO t VALUES (1)", "ROLLBACK TO SAVEPOINT s", "COMMIT"),
+		steps("d", "BEGIN", "INSERT INTO t VALUES (1)", "abort"),
+	}}
 	for _, c := range []struct {
 		finished []exec.Statement
 		want     string
 	}{
 		{[]exec.Statement{fail("a.2", "40P01"), fail("a.3", "25P02")}, ""},
-		{[]exec.Statement{fail("a.2", "40001"), fail("b.1", "55P03"), fail("b.2", "57014")}, ""},
+		{[]exec.Statement{fail("a.2", "40001"), fail("b.1", "55P03")}, ""},
 		{[]exec.Statement{fail("migration.1", "42P01")}, ""},
+		{[]exec.Statement{fail("c.3", "23505"), fail("d.2", "23505")}, ""},
+		{[]exec.Statement{fail("b.2", "57014")}, "b.2"},
 		{[]exec.Statement{{Step: "a.1", Outcome: exec.Done}, fail("a.2", "23505")}, "a.2"},
 		{[]exec.Statement{fail("a.2", "40P01"), fail("b.1", "42703")}, "b.1"},
 	} {
-		got := AppFailure(&exec.Trace{Steps: []exec.StepResult{{Finished: c.finished}}})
+		got := AppFailure(plan, &exec.Trace{Steps: []exec.StepResult{{Finished: c.finished}}})
 		if (got == nil) != (c.want == "") || got != nil && got.Step != c.want {
 			t.Errorf("%+v: got %+v, want %q", c.finished, got, c.want)
 		}

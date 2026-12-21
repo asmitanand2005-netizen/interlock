@@ -68,6 +68,9 @@ func replayPath(ctx context.Context, path, dsn string, out io.Writer) (code int,
 		}
 		return ExitPass, nil
 	}
+	if st := explore.AppFailure(plan, trace); st != nil {
+		return ExitError, explore.AppError(st)
+	}
 	sayf(out, "NOT REPRODUCED: the schedule ran, but not with the recorded finding (%s)\n", f.Finding.Signature)
 	return ExitFindings, nil
 }
