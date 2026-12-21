@@ -43,11 +43,7 @@ func corpusPath(ctx context.Context, path, dsn string, maxK, budget int, out io.
 		if rerr != nil {
 			rel = c.Path
 		}
-		name := filepath.ToSlash(rel)
-		if ext := filepath.Ext(name); strings.EqualFold(ext, ".yaml") {
-			name = strings.TrimSuffix(name, ext)
-		}
-		sayf(out, row, name, c.Expected(), r.Saw(), r.Verdict, foundAt(r), schedules(r), confirmed(r), searchState(r))
+		sayf(out, row, rowName(rel), c.Expected(), r.Saw(), r.Verdict, foundAt(r), schedules(r), confirmed(r), searchState(r))
 		if r.Err != nil {
 			sayf(out, "    %v\n", r.Err)
 		}
@@ -80,6 +76,16 @@ func corpusExit(results []corpus.Result) int {
 		}
 	}
 	return code
+}
+
+// rowName is a case's name in the table: its path with forward slashes and
+// without the .yaml extension, in any case.
+func rowName(rel string) string {
+	name := filepath.ToSlash(rel)
+	if ext := filepath.Ext(name); strings.EqualFold(ext, ".yaml") {
+		name = strings.TrimSuffix(name, ext)
+	}
+	return name
 }
 
 // foundAt is the bound at which the finding showed up: the expected one, or

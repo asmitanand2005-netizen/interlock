@@ -57,6 +57,7 @@ func TestExitCodes(t *testing.T) {
 		{"explore never overwrites", []string{"explore", "-o", "testdata/unsafe.yaml", "testdata/unsafe.yaml"}, ExitError, []string{"exists already"}},
 		{"explore checks the output first", []string{"explore", "-o", "testdata/none/r.yaml", "testdata/unsafe.yaml"}, ExitError, []string{"folder does not exist"}},
 		{"replay of something else", []string{"replay", "testdata/repro_other.yaml"}, ExitFindings, []string{"NOT REPRODUCED"}},
+		{"replay stops on an app error", []string{"replay", "testdata/repro_app_error.yaml"}, ExitError, []string{"app statement failed: report.2", "42P01"}},
 		{"replay of a workload", []string{"replay", "testdata/safe.yaml"}, ExitError, []string{"not found"}},
 		{"reduce needs -o", []string{"reduce", "../../examples/add_column_reproduction.yaml"}, ExitError, []string{"-o is required"}},
 		{"reduce never overwrites", []string{"reduce", "-o", "testdata/safe.yaml", "../../examples/add_column_reproduction.yaml"}, ExitError, []string{"exists already"}},
@@ -514,6 +515,14 @@ func TestCleanlyInterrupted(t *testing.T) {
 	} {
 		if got := cleanlyInterrupted(c.ctx, c.err); got != c.want {
 			t.Errorf("%v: %v, want %v", c.err, got, c.want)
+		}
+	}
+}
+
+func TestRowName(t *testing.T) {
+	for in, want := range map[string]string{"safe/forms/01.yaml": "safe/forms/01", "a/B.YAML": "a/B", "c.Yaml": "c", "d.yamlx": "d.yamlx"} {
+		if got := rowName(filepath.FromSlash(in)); got != want {
+			t.Errorf("rowName(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

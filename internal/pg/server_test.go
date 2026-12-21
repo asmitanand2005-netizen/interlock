@@ -418,3 +418,14 @@ func TestInterruptedSetupDropsTheTemplate(t *testing.T) {
 		t.Fatalf("left behind: %v (%v)", left, err)
 	}
 }
+
+// A drop that fails is tagged, wherever it fails, so an interrupted run
+// never reports its databases dropped.
+func TestFailedDropIsTagged(t *testing.T) {
+	ctx, _, tpl := openTemplate(t, "CREATE TABLE t (id int)")
+	done, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := tpl.Drop(done); !errors.Is(err, ErrDropFailed) {
+		t.Fatalf("Drop on a cancelled context = %v, want ErrDropFailed", err)
+	}
+}
