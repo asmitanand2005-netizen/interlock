@@ -111,22 +111,27 @@ sessions:
   sessions, no names the migration adds, drops or renames. A statement that
   fails for any reason but a lock or concurrency outcome (a deadlock, a
   serialization failure, `NOWAIT`) stops the run with an error, because it
-  does not do what the workload says: a typo takes no lock at all. An error
-  the session handles, by rolling back to a savepoint or rolling back the
-  transaction as its next statement, is accepted, and a finding a schedule
-  showed before an app statement failed still counts.
+  does not do what the workload says: a typo takes no lock at all. A data
+  error (such as a duplicate key) that the session handles, by rolling back
+  to a savepoint or rolling back the transaction as its next statement, is
+  accepted; a typo is not, even before a rollback. A finding a schedule
+  showed before an app statement failed still counts. A statement cancelled
+  by a timer always stops the run, however the timer was set.
 
 ### Every statement
 
 - One SQL statement per list item.
 - Deterministic: no `random()`, and no `now()` in anything compared.
-- No `SET`, `RESET` or `set_config` of a `*_timeout`, no `UPDATE` of
-  `pg_settings`, and no `RESET ALL` or `DISCARD ALL`: real timers would fire
-  at random while Interlock pauses between steps. This is read from the
-  text, inside `DO` bodies and `EXECUTE` strings too, with quoted names; a
-  `U&` name, or a `set_config` name built by an expression, is refused
-  because it cannot be read. A name built at run time is not seen, but an
-  app statement cancelled by a timer stops the run with an error.
+- No timers: real timers would fire at random while Interlock pauses
+  between steps. A statement that starts with `SET`, `RESET` or `UPDATE
+  pg_settings` for a `*_timeout`, `RESET ALL`, `DISCARD ALL`, or a
+  `set_config` of a `*_timeout` anywhere in it, is refused when the file
+  loads (quoted names included; a `U&` name or a `set_config` name built by
+  an expression is refused because it cannot be read). A timer set where
+  the text does not show it, in a `DO` block, a function's `SET` clause or
+  `setup`, is caught when it fires: the statement it cancels stops the run.
+- No `ALTER SYSTEM`, `ALTER ROLE`, `USER`, `GROUP` or `ALTER DATABASE`, in
+  statements or in `setup`: they outlive the run.
 - No `E'...'` strings and no two-phase commit (`PREPARE TRANSACTION`,
   `COMMIT PREPARED`, `ROLLBACK PREPARED`). Dollar-quote tags in ASCII.
 - In YAML, quote a statement that holds `: ` or ` #`, or write it with `|`.

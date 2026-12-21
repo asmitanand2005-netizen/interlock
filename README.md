@@ -152,7 +152,7 @@ sessions:
 - Every app statement must succeed in every order. One that fails for a
   reason other than a lock or concurrency outcome (a typo, a missing column,
   a duplicate key) stops the run with an error, since it does not do what
-  the workload says; an error the session rolls back after is accepted.
+  the workload says; a data error the session rolls back after is accepted.
 - Unknown keys are refused, and errors name the file and, where there is
   one, the line.
 
@@ -375,9 +375,10 @@ in each of the 6. Details in `blind/RESULT.md`.
 - Time a statement spends without reading a table (`pg_sleep`) is not seen
   when its lock is measured, and an `UPDATE` that reaches many rows through
   an index counts as a small batch.
-- Timer settings are refused by reading the statement text. A setting name
-  built at run time (inside `EXECUTE`) is not seen; an app statement that
-  such a timer cancels stops the run with an error.
+- Timer settings are refused when a statement's text shows them. A timer
+  set out of sight (in a `DO` block, a function's `SET` clause or `setup`)
+  is caught only when it cancels an app statement, which stops the run;
+  that check reads PostgreSQL's English message.
 - `VACUUM FULL`, `CLUSTER` with no table, and `REINDEX` of a schema, database
   or system without `CONCURRENTLY` are refused. They block the app while they
   work, and Interlock cannot pause inside them.

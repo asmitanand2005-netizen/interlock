@@ -26,10 +26,9 @@ run, and a difference stops the search as an engine error.
 Deadlocks are the one place where time matters: PostgreSQL breaks a cycle
 `deadlock_timeout` after it forms, and the poll must see the cycle first to
 name every wait in it. Interlock sets it to 200ms on every session. The
-default, 1s, costs a second per deadlock. At 50ms, with every core busy,
-deadlock tests failed now and then, because the poll, starved of CPU, missed
-cycles; at 200ms they did not fail under the same load. The poll can still
-miss one: then the victim's error, whose detail names the cycle and
+default, 1s, costs a second per deadlock; 200ms was chosen to leave the
+poll time to see a cycle on a busy machine, where a shorter wait let the
+poll, starved of CPU, miss cycles in tests. The poll can still miss one: then the victim's error, whose detail names the cycle and
 its waits, is the fallback, but a second cycle closing in the same step can
 go unnamed.
 
