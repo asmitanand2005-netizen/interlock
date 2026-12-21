@@ -174,6 +174,8 @@ func checkSingle(where, sql string) error {
 		// quote), so it could count two statements as one and let a COMMIT
 		// past the transaction checks.
 		return fmt.Errorf("%s: escape strings (E'...') are not supported: write the value with standard quoting", where)
+	case OutlivesRun(sql):
+		return fmt.Errorf("%s: ALTER SYSTEM, ROLE, USER, GROUP or DATABASE changes something that outlives the run", where)
 	case twoPhase(sql):
 		// COMMIT PREPARED is not a COMMIT: inside a transaction it fails
 		// and leaves the transaction open.
@@ -315,18 +317,27 @@ func LocksThroughout(sql string) bool {
 
 var (
 	setRE = regexp.MustCompile(`^(SET( SESSION| LOCAL)? ([A-Z_][A-Z0-9_.$]*)|RESET ([A-Z_][A-Z0-9_.$]*))`)
-	// SET or RESET read from the text with literals kept, so it is also
-	// found inside a DO body or an EXECUTE string: at the start, or after
-	// a ';', a quote, a '$' or a PL/pgSQL BEGIN, THEN, ELSE or LOOP (an
-	// UPDATE's SET clause follows a table name, so it never matches). The
-	// name may be quoted, with or without a space before it (SET"x" is
-	// valid), or a U& identifier.
-	anySetRE = regexp.MustCompile(`(?:^|[;'$]|\b(?:BEGIN|THEN|ELSE|LOOP))\s*(?:SET(?:\s+SESSION|\s+LOCAL)?|RESET)\s*(U&)?("?)([A-Z0-9_.$]*)`)
-	// set_config( anywhere; its first argument must be a plain literal.
-	setConfigRE    = regexp.MustCompile(`SET_CONFIG\s*\(`)
+	// SET or RESET at the start of the statement, the name quoted (with or
+	// without a space before it: SET"x" is valid) or a U& identifier, which
+	// Normalize blanks. Inside a DO body or a function it is not read; the
+	// run catches what such a timer cancels (explore.AppFailure).
+	quotedSetRE = regexp.MustCompile(`^(?:SET(?:\s+SESSION|\s+LOCAL)?|RESET)(\s+U&|U&|\s+)?("?)([A-Z0-9_.$]*)`)
+	// set_config( anywhere, its name quoted or not; its first argument
+	// must be a plain literal.
+	setConfigRE    = regexp.MustCompile(`"?SET_CONFIG"?\s*\(`)
 	setConfigArgRE = regexp.MustCompile(`^\s*'([^']*)'\s*,`)
-	pgSettingsRE   = regexp.MustCompile(`\bUPDATE\s+(?:PG_CATALOG\s*\.\s*)?"?PG_SETTINGS\b`)
+	pgSettingsRE   = regexp.MustCompile(`^UPDATE\s+(?:"?PG_CATALOG"?\s*\.\s*)?"?PG_SETTINGS\b`)
+	// Settings and objects that outlive the run's database: the server's,
+	// a role's, a database's.
+	outlivesRunRE = regexp.MustCompile(`^ALTER\s+(SYSTEM|ROLE|USER|DATABASE|GROUP)\b`)
 )
+
+// OutlivesRun reports whether a statement changes something outside the
+// run's own database copy (ALTER SYSTEM, ROLE, USER, GROUP or DATABASE),
+// which would carry over to later runs and to other users of the server.
+func OutlivesRun(sql string) bool {
+	return outlivesRunRE.MatchString(strings.ToUpper(strings.TrimSpace(WithoutComments(sql))))
+}
 
 // setConfigName reads set_config's first argument from the text after its
 // opening parenthesis: a plain '...' or $tag$...$tag$ literal followed by a
@@ -354,9 +365,10 @@ const notPlain = "a setting not named in plain text"
 // (any name ending in _timeout) with SET, SET LOCAL, RESET, RESET ALL,
 // set_config or an UPDATE of pg_settings, or resets every setting with
 // DISCARD ALL, or names a setting in a way that cannot be read from the
-// text. It returns the setting's name in lower case. A name built at run
-// time inside EXECUTE is not seen; an app statement such a timer cancels
-// stops the run (see explore.AppFailure).
+// text. It returns the setting's name in lower case. This is an early,
+// clear refusal, not the guarantee: a timer set inside a DO block or a
+// function is not read here, and the run stops on any app statement a
+// timer cancels (see explore.AppFailure).
 func setsTimer(sql string) (string, bool) {
 	if strings.HasPrefix(Normalize(sql), "DISCARD ALL") {
 		return "all", true
@@ -368,9 +380,9 @@ func setsTimer(sql string) (string, bool) {
 		}
 	}
 	upper := strings.ToUpper(strings.TrimSpace(WithoutComments(sql)))
-	for _, m := range anySetRE.FindAllStringSubmatch(upper, -1) {
+	if m := quotedSetRE.FindStringSubmatch(upper); m != nil && (m[1] != "" || m[2] != "") {
 		switch name := m[3]; {
-		case m[1] != "":
+		case strings.Contains(m[1], "U&"):
 			return notPlain, true
 		case name == "ALL" && m[2] == "" || strings.HasSuffix(name, "_TIMEOUT"):
 			return strings.ToLower(name), true

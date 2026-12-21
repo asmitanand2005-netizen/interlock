@@ -245,12 +245,19 @@ func TestValidateErrors(t *testing.T) {
 		{"update pg_settings", func(w *Workload) {
 			w.Sessions["app"] = Session{Statements: []string{"UPDATE pg_settings SET setting = '11' WHERE name = 'statement_timeout'"}}
 		}, "pg_settings is a real timer"},
-		{"timer set in a DO body", func(w *Workload) {
-			w.Sessions["app"] = Session{Statements: []string{"DO $$ BEGIN SET statement_timeout = 1; END $$"}}
-		}, "statement_timeout is a real timer"},
-		{"timer set by EXECUTE", func(w *Workload) {
-			w.Migration.Statements[0].SQL = "DO $$ BEGIN EXECUTE 'SET lock_timeout = 1'; END $$"
+		{"quoted set_config", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{`SELECT "set_config"('lock_timeout', '1ms', false)`}}
 		}, "lock_timeout is a real timer"},
+		{"schema-qualified quoted set_config", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{`SELECT pg_catalog."set_config"('statement_timeout', '1', false)`}}
+		}, "statement_timeout is a real timer"},
+		{"alter role in app", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"ALTER ROLE CURRENT_USER SET statement_timeout = 1"}}
+		}, "outlives the run"},
+		{"alter system in migration", func(w *Workload) { w.Migration.Statements[0].SQL = "ALTER SYSTEM SET lock_timeout = 1" }, "outlives the run"},
+		{"alter database in setup", func(w *Workload) {
+			w.Setup = "CREATE TABLE t (a int); ALTER DATABASE interlock SET statement_timeout = 1"
+		}, "outlives the run"},
 		{"dollar-quoted set_config in app", func(w *Workload) {
 			w.Sessions["app"] = Session{Statements: []string{"SELECT set_config($$statement_timeout$$, '1', false)"}}
 		}, "statement_timeout is a real timer"},
@@ -504,5 +511,25 @@ func TestTransactions(t *testing.T) {
 	want := map[int]int{1: 4, 5: 6}
 	if len(got) != len(want) || got[1] != 4 || got[5] != 6 {
 		t.Errorf("%v, want %v", got, want)
+	}
+}
+
+// Ordinary statements that mention SET, RESET, a *_timeout name or
+// pg_settings in a value or an expression are not timers. A timer set
+// inside a DO block or a function is not read from the text either: the
+// run catches what it cancels.
+func TestNotTimers(t *testing.T) {
+	for _, sql := range []string{
+		"INSERT INTO notes (msg) VALUES ('Reset all filters')",
+		"SELECT CASE WHEN retry THEN reset_timeout ELSE 0 END FROM jobs",
+		"INSERT INTO notes (msg) VALUES ('setup_timeout')",
+		"INSERT INTO notes (msg) VALUES ('update pg_settings')",
+		"UPDATE jobs SET lock_timeout = 5 WHERE id = 1",
+		"SELECT setting FROM pg_settings WHERE name = 'lock_timeout'",
+		"DO $$ BEGIN SET statement_timeout = 1; END $$",
+	} {
+		if name, ok := setsTimer(sql); ok {
+			t.Errorf("%s: read as a timer (%s)", sql, name)
+		}
 	}
 }

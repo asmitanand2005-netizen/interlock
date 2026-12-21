@@ -168,6 +168,11 @@ func (w *Workload) Validate() error {
 	if strings.TrimSpace(w.Name) == "" {
 		return fmt.Errorf("name is required")
 	}
+	for _, s := range SplitStatements(w.Setup) {
+		if OutlivesRun(s) {
+			return fmt.Errorf("setup: %s changes the server, a role or a database, which outlives the run; keep setup to this database's objects", strings.TrimSpace(s))
+		}
+	}
 	if len(w.Sessions) == 0 {
 		return fmt.Errorf("at least one app session is required")
 	}
@@ -293,7 +298,7 @@ func (m *Migration) validate() error {
 			return fmt.Errorf("migration setting %s is a real timer, and the engine pauses between steps for as long as a schedule needs, so it would fire at random; only lock_timeout is supported (the engine plays it as the migration.timeout step)", k)
 		}
 		if _, ok := lockTimeoutMS(v); k == "lock_timeout" && !ok {
-			return fmt.Errorf("migration lock_timeout %q: want a positive duration such as 2s or 500ms, from 1ms (PostgreSQL rounds less to 0, no timeout) to 2147483647ms", v)
+			return fmt.Errorf("migration lock_timeout %q: want a positive duration such as 2s or 500ms, that PostgreSQL does not round to 0 (no timeout), at most 2147483647ms, with no leading zero", v)
 		}
 	}
 	for i, s := range m.Statements {

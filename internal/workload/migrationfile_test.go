@@ -174,3 +174,18 @@ func TestPostgresWhitespace(t *testing.T) {
 		t.Errorf("COMMIT with a form feed: %+v, %v", m, err)
 	}
 }
+
+// An unquoted lock_timeout in a file is an SQL integer, so a leading zero
+// changes nothing (PostgreSQL gives 10ms for 010); quoted, it is refused,
+// since the setting's own parser would read it as octal.
+func TestFileTimeoutLeadingZero(t *testing.T) {
+	m, err := MigrationFromSQL("SET lock_timeout = 010; ALTER TABLE a ADD COLUMN x int;")
+	if err != nil || m.Settings["lock_timeout"] != "10" {
+		t.Errorf("unquoted 010: %v, %v", m.Settings, err)
+	}
+	w := &Workload{Version: Version, Name: "x", Migration: Migration{Settings: map[string]string{"lock_timeout": "010"}, Statements: []MigrationStmt{{SQL: "ALTER TABLE a ADD COLUMN x int"}}},
+		Sessions: map[string]Session{"a": {Statements: []string{"SELECT 1"}}}}
+	if err := w.Validate(); err == nil {
+		t.Error("quoted '010' accepted")
+	}
+}
