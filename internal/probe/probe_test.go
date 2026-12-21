@@ -114,7 +114,7 @@ func TestRewriteOfDeadRows(t *testing.T) {
 func TestIndexCopyIsARewrite(t *testing.T) {
 	before := map[uint32]relation{1: {name: "orders", filenode: 10}, 2: {name: "orders_pkey", filenode: 11}}
 	after := map[uint32]relation{1: {name: "orders", filenode: 10}, 2: {name: "orders_pkey", filenode: 12}}
-	if hold, why := judge("ALTER INDEX orders_pkey SET TABLESPACE fast", before, after); hold != workload.HoldLong {
+	if hold, why := judge("ALTER INDEX orders_pkey SET TABLESPACE fast", before, after, true); hold != workload.HoldLong {
 		t.Errorf("%s (%s), want long", hold, why)
 	}
 }
@@ -180,5 +180,45 @@ func TestApplyUsesTheMeasurement(t *testing.T) {
 	}
 	if w.Migration.Statements[0].Hold != workload.HoldBrief {
 		t.Error("Apply changed the workload it was given")
+	}
+}
+
+// Work the counters used to miss or misjudge: index reads under a table
+// lock taken inside a function, a scan of the session's own temp table, a
+// scan by a TRUNCATE trigger, and ANALYZE's sampling. Each holds a lock the
+// app may need while it works, so each is a long hold.
+func TestHiddenWork(t *testing.T) {
+	const fn = `
+CREATE FUNCTION migrate_locked() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  LOCK TABLE customers IN ACCESS EXCLUSIVE MODE;
+  PERFORM sum(total) FROM orders WHERE id BETWEEN 1 AND 100;
+END $$;
+CREATE FUNCTION indexed_read() RETURNS numeric LANGUAGE sql AS $$ SELECT sum(total) FROM orders WHERE id BETWEEN 1 AND 100 $$;
+CREATE FUNCTION audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM count(*) FROM customers; RETURN NULL; END $$;
+CREATE TRIGGER audit BEFORE TRUNCATE ON orders FOR EACH STATEMENT EXECUTE FUNCTION audit();
+`
+	const brief, long = workload.HoldBrief, workload.HoldLong
+	for _, c := range []struct {
+		name  string
+		stmts []string
+		want  string
+		why   string
+	}{
+		{"indexed read under a function's table lock", []string{"SELECT migrate_locked()"}, long, "scanned orders"},
+		{"indexed read with no strong lock", []string{"SELECT indexed_read()"}, brief, ""},
+		{"scan of a temp table under a lock", []string{
+			"CREATE TEMP TABLE staging AS SELECT g FROM generate_series(1, 100) g",
+			"DO $$ BEGIN LOCK TABLE orders IN ACCESS EXCLUSIVE MODE; PERFORM sum(g) FROM staging; END $$"}, long, "scanned staging"},
+		{"truncate whose trigger scans", []string{"TRUNCATE orders"}, long, "scanned customers"},
+		{"analyze", []string{"ANALYZE orders"}, long, "samples the table"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			holds := measure(t, tables+rows+fn, nil, sql(c.stmts...)...)
+			h := holds[len(holds)-1]
+			if h.Measured != c.want || !strings.Contains(h.Why, c.why) {
+				t.Errorf("%s (%s), want %s (%s)", h.Measured, h.Why, c.want, c.why)
+			}
+		})
 	}
 }
