@@ -169,6 +169,7 @@ func TestValidateErrors(t *testing.T) {
 		{"engine deadlock_timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"deadlock_timeout": "1s"} }, "set by the engine"},
 		{"zero lock_timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"lock_timeout": "0"} }, "positive duration"},
 		{"garbage lock_timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"lock_timeout": "2 sec"} }, "positive duration"},
+		{"sub-millisecond lock_timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"lock_timeout": "500us"} }, "positive duration"},
 		{"negative retry", func(w *Workload) { w.Migration.Retry = -1 }, "retry"},
 		{"bad setting", func(w *Workload) { w.Migration.Settings = map[string]string{"x; DROP": "1"} }, "not a valid name"},
 		{"statement_timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"statement_timeout": "5s"} }, "statement_timeout is a real timer"},
@@ -410,10 +411,21 @@ func TestScanSQL(t *testing.T) {
 	}
 }
 
-func TestValidLockTimeouts(t *testing.T) {
-	for _, v := range []string{"2s", "200ms", "1500", "0.5s", "1 min", "10min"} {
-		if !lockTimeoutRE.MatchString(v) {
-			t.Errorf("lock_timeout %q rejected", v)
+// Values as PostgreSQL 16 reads them (SET lock_timeout, then SHOW): under
+// half a millisecond rounds to 0, which is no timeout at all, and more than
+// an int of milliseconds is refused.
+func TestLockTimeouts(t *testing.T) {
+	for v, want := range map[string]int64{
+		"2s": 2000, "200ms": 200, "1500": 1500, "0.5s": 500, "1 min": 60000, "10min": 600000,
+		"0.6ms": 1, "1000us": 1, "2.5ms": 2, "24d": 2073600000, "1e3": 1000, "2147483647": 2147483647,
+	} {
+		if got, ok := lockTimeoutMS(v); !ok || got != want {
+			t.Errorf("lock_timeout %q: %d, %v; want %d", v, got, ok, want)
+		}
+	}
+	for _, v := range []string{"0", "0ms", "0.5ms", "100us", "500us", "0.0005s", "25d", "30d", "2147483648", "2 s s", "2 sec", "-1s", ""} {
+		if got, ok := lockTimeoutMS(v); ok {
+			t.Errorf("lock_timeout %q accepted as %dms", v, got)
 		}
 	}
 }
