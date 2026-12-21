@@ -1,0 +1,41 @@
+# Modelled on Mattermost's migration 000217_resize_message_columns.up.sql
+# (https://github.com/mattermost/mattermost/blob/6cd22bd12d0a292dc20f0fcf7128be0c71b894aa/server/channels/db/migrations/postgres/000217_resize_message_columns.up.sql), on simplified tables.
+# The app sessions are a model of the traffic, not captured traffic.
+# Expected: safe
+# Reasoning:
+#   A shortened form of the migration's DO block: on an existing installation
+#   posts has rows, so the block only reads one row (ACCESS SHARE on posts) and
+#   returns without the ALTER. ACCESS SHARE conflicts with no app statement
+#   here.
+version: 1
+name: mattermost-resize-message-columns-existing-install
+source: https://github.com/mattermost/mattermost/blob/6cd22bd12d0a292dc20f0fcf7128be0c71b894aa/server/channels/db/migrations/postgres/000217_resize_message_columns.up.sql
+setup: |
+  CREATE TABLE channels (id text PRIMARY KEY, name text NOT NULL, createat bigint NOT NULL, lastpostat bigint NOT NULL DEFAULT 0);
+  CREATE TABLE channelmembers (channelid text NOT NULL REFERENCES channels (id), userid text NOT NULL, schemeadmin boolean NOT NULL DEFAULT false, autotranslation boolean, msgcount bigint NOT NULL DEFAULT 0, PRIMARY KEY (channelid, userid));
+  CREATE TABLE posts (id text PRIMARY KEY, channelid text NOT NULL, userid text NOT NULL, createat bigint NOT NULL, message varchar(65535) NOT NULL DEFAULT '');
+  INSERT INTO channels SELECT 'c' || g, 'channel ' || g, g, g FROM generate_series(1, 200) g;
+  INSERT INTO channelmembers (channelid, userid) SELECT 'c' || (1 + g % 200), 'u' || g FROM generate_series(1, 2000) g;
+  INSERT INTO posts SELECT 'p' || g, 'c' || (1 + g % 200), 'u' || (1 + g % 2000), g, 'hello ' || g FROM generate_series(1, 5000) g;
+migration:
+  statements:
+    - sql: |
+        DO $$
+        BEGIN
+          IF EXISTS (SELECT 1 FROM posts LIMIT 1) THEN
+            RETURN;
+          END IF;
+          ALTER TABLE posts ALTER COLUMN message TYPE varchar(1048576);
+        END $$
+sessions:
+  export:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM posts
+      - COMMIT
+  poster:
+    statements:
+      - BEGIN
+      - INSERT INTO posts (id, channelid, userid, createat, message) VALUES ('p-new', 'c1', 'u1', 99999, 'hi')
+      - COMMIT
+expect: safe

@@ -374,6 +374,26 @@ itself, but counted), and a `CREATE INDEX CONCURRENTLY` case with
 answer says cannot form (real, as for the second set; the score stays).
 Details in `blind3/RESULT.md`.
 
+**Differential test.** `scripts/difftest` generates random small workloads
+(a brief migration statement, optionally with `lock_timeout`, and one or two
+app sessions of reads, `FOR UPDATE`, `FOR SHARE`, updates and inserts) and
+judges each a second way that never reads `pg_locks`: it runs every schedule
+on real connections, calls a statement blocked when it has not returned
+within 150 ms, and compares with the same schedule run without the
+migration. On 60 workloads (seed 1) it agreed with Interlock on all 60. The
+same 60 against v0.1.0 disagreed on one, a row lock both app sessions want,
+which v0.1.0 counted as a stall although its own confirmation refuted it;
+that is the false alarm the blind tests found, fixed since. It covers the
+lock queue, row locks and deadlocks, not long holds, which need big tables
+before timing can see them.
+
+**Migrations from a real project.** Seven workloads modelled on migrations
+Mattermost ships as SQL files, with modelled traffic (`realworld/`): the
+three schema changes on `channels` and `channelmembers` stall behind an open
+transaction, as expected, and the three concurrent index builds and an early
+returning `DO` block pass, as expected. 7 of 7, with the caveat that none of
+the four safe ones made an app statement wait.
+
 ## Limits
 
 - Only PostgreSQL 16 is supported.
@@ -440,6 +460,7 @@ make plant      # plant deliberate bugs one by one; a test must catch each
 make noise      # write the noisy workloads again from their seeds
 make regress    # every check in regressions/, 2 to 3 minutes
 make eval SQUAWK=path/to/squawk   # the whole evaluation, about 50 minutes
+go run ./scripts/difftest -n 60 -seed 1 -interlock bin/interlock   # random workloads, a second judge
 ```
 
 The evaluation's squawk comparison used squawk 2.75.0, the release binary
@@ -471,6 +492,8 @@ to the explanation text, update the expected output with
 | `repros/` | a reproduction file for each catalog and incident stall |
 | `blind/` | the blind test set, its answers and its result |
 | `scripts/plantbugs` | the deliberate bugs |
+| `scripts/difftest` | random workloads judged a second way, by timing |
+| `realworld/` | workloads modelled on a real project's migrations |
 | `docs/DESIGN.md` | why it is built this way |
 
 ## License
