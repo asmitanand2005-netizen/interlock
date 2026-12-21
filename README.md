@@ -359,7 +359,8 @@ session's row lock (Interlock reported a queue stall, and its own
 confirmation then found it not caused by the migration, but any finding on a
 safe workload counts), and one `CREATE INDEX CONCURRENTLY` case where
 Interlock reported and confirmed a deadlock that the answer says cannot form.
-Details in `blind2/RESULT.md`.
+Examined later in plain `psql`, that deadlock is real and the answer was
+wrong; the score stays as published. Details in `blind2/RESULT.md`.
 
 *Third set* (`blind3/`, the same commit `81d276b`, written after the second
 set's result with new situations to cover: advisory locks, row-change waits,
@@ -370,7 +371,8 @@ stalls were found and confirmed; 5 of the 8 safe workloads passed, and in all
 second set's two kinds: two row-lock cases (not confirmed by Interlock
 itself, but counted), and a `CREATE INDEX CONCURRENTLY` case with
 `lock_timeout` where Interlock again reported and confirmed a deadlock the
-answer says cannot form. Details in `blind3/RESULT.md`.
+answer says cannot form (real, as for the second set; the score stays).
+Details in `blind3/RESULT.md`.
 
 ## Limits
 
@@ -400,9 +402,10 @@ answer says cannot form. Details in `blind3/RESULT.md`.
 - The corpus was written alongside the tool. Of the blind tests, the first
   single run gave no score, the second scored 10 of 14 and the third 11 of
   14. Their false alarms were of two kinds: an app statement queued behind
-  the migration that would also wait for a row lock, and a confirmed
-  deadlock the answer says cannot form, on `CREATE INDEX CONCURRENTLY` with
-  `lock_timeout` (see the evaluation above). One workload from a real
+  the migration that would also wait for a row lock (now refuted by
+  confirmation and not counted, a later change), and a confirmed deadlock on
+  `CREATE INDEX CONCURRENTLY` with `lock_timeout` that later proved real, so
+  the answer was wrong (see the evaluation above). One workload from a real
   project would be a stronger test than any of them.
 - Time a statement spends without reading a table (`pg_sleep`) is not seen
   when its lock is measured, and an `UPDATE` that reaches many rows through

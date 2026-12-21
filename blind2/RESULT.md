@@ -60,3 +60,15 @@ hold: measured, agreeing with the workloads in 16 of 16 statements
 - **04** expected safe: `CREATE INDEX CONCURRENTLY` with `lock_timeout`, waiting for an open writer while an app `ANALYZE` waits for it. Interlock reported a deadlock with the migration in the cycle, and confirmed it. The answer and the check in `psql` say no deadlock should form. This result has not been examined further; it stands as a false alarm.
 
 The cases, the answers and this score do not change. A later fix to Interlock is reported separately, as a later result.
+
+## Later examination (after the score, which does not change)
+
+The deadlock was examined after both blind results were published, in plain `psql` on PostgreSQL 16.16 without Interlock, in the order Interlock reported: the writer opens its transaction and inserts; `CREATE INDEX CONCURRENTLY` waits for the writer; `ANALYZE` waits for the index build's lock; the writer commits. PostgreSQL then reported:
+
+```
+ERROR:  deadlock detected
+DETAIL:  Process 630186 waits for ShareLock on virtual transaction 4/2060074; blocked by process 630193.
+Process 630193 waits for ShareUpdateExclusiveLock on relation 1039320 of database 1039318; blocked by process 630186.
+```
+
+Once the writer commits, the index build waits for every transaction that could still see the table without the index, the `ANALYZE` among them, while the `ANALYZE` waits for the build's SHARE UPDATE EXCLUSIVE lock. The deadlock is real, the migration is in the cycle, and the order is one the brief allows (its `lock_timeout` may fire at any moment the migration waits, so also after the writer commits). So the answer of case 04 was wrong, and so was its check in `psql`, which did not try that order: Interlock's confirmed deadlock was right. The score above stays as it was published.
