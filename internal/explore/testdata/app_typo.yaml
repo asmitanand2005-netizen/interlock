@@ -1,0 +1,21 @@
+# The unsafe ADD COLUMN, but the report names a table that does not exist:
+# its read takes no lock, so no order can show the stall. The run must say
+# so, not pass.
+version: 1
+name: app-typo
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+      hold: brief
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM order_s
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+expect: safe

@@ -167,8 +167,19 @@ var dollarTagRE = regexp.MustCompile(`^\$([A-Za-z_][A-Za-z0-9_]*)?\$`)
 // than one SQL statement. One step must be one statement: "INSERT ...;
 // COMMIT" would end a transaction behind the loader's back.
 func checkSingle(where, sql string) error {
-	_, n := scanSQL(sql)
+	code, n := scanSQL(sql)
 	switch {
+	case escapeStringRE.MatchString(code):
+		// The scanner does not read E'...' (a backslash can escape its
+		// quote), so it could count two statements as one and let a COMMIT
+		// past the transaction checks.
+		return fmt.Errorf("%s: escape strings (E'...') are not supported: write the value with standard quoting", where)
+	case OutlivesRun(sql):
+		return fmt.Errorf("%s: this changes the server, a role or a database, which outlives the run", where)
+	case twoPhase(sql):
+		// COMMIT PREPARED is not a COMMIT: inside a transaction it fails
+		// and leaves the transaction open.
+		return fmt.Errorf("%s: two-phase commit (PREPARE TRANSACTION, COMMIT or ROLLBACK PREPARED) is not supported", where)
 	case n == 0:
 		return fmt.Errorf("%s is empty", where)
 	case n > 1:
@@ -237,6 +248,20 @@ func transactionEffect(sql string) txnEffect {
 	return txnNone
 }
 
+// RollsBack reports whether a statement is ROLLBACK or ABORT, to a
+// savepoint or of the whole transaction.
+func RollsBack(sql string) bool {
+	k := keyword(sql)
+	return k == "ROLLBACK" || k == "ABORT"
+}
+
+// twoPhase reports whether a statement is PREPARE TRANSACTION, COMMIT
+// PREPARED or ROLLBACK PREPARED.
+func twoPhase(sql string) bool {
+	w := words(sql)
+	return len(w) >= 2 && (w[0] == "PREPARE" && w[1] == "TRANSACTION" || (w[0] == "COMMIT" || w[0] == "ROLLBACK") && w[1] == "PREPARED")
+}
+
 // noTransactionRE matches the statements PostgreSQL refuses to run inside a
 // transaction block: the CONCURRENTLY forms of CREATE and DROP INDEX,
 // REINDEX and DETACH PARTITION; every VACUUM; REINDEX of a whole schema,
@@ -292,14 +317,63 @@ func LocksThroughout(sql string) bool {
 
 var (
 	setRE = regexp.MustCompile(`^(SET( SESSION| LOCAL)? ([A-Z_][A-Z0-9_.$]*)|RESET ([A-Z_][A-Z0-9_.$]*))`)
-	// set_config('..._timeout', ...) inside any statement; literals kept.
-	setConfigRE = regexp.MustCompile(`SET_CONFIG\s*\(\s*'([A-Z0-9_.$]*_TIMEOUT)'`)
+	// SET or RESET at the start of the statement, the name quoted (with or
+	// without a space before it: SET"x" is valid) or a U& identifier, which
+	// Normalize blanks. Inside a DO body or a function it is not read; the
+	// run catches what such a timer cancels (explore.AppFailure).
+	quotedSetRE = regexp.MustCompile(`^(?:SET(?:\s+SESSION|\s+LOCAL)?|RESET)(\s+U&|U&|\s+)?("?)([A-Z0-9_.$]*)`)
+	// set_config( anywhere, its name quoted or not; its first argument
+	// must be a plain literal.
+	setConfigRE    = regexp.MustCompile(`"?SET_CONFIG"?\s*\(`)
+	setConfigArgRE = regexp.MustCompile(`^\s*'([^']*)'\s*,`)
+	pgSettingsRE   = regexp.MustCompile(`^UPDATE\s+(?:"?PG_CATALOG"?\s*\.\s*)?"?PG_SETTINGS\b`)
+	// Settings and objects that outlive the run's database: the server's,
+	// a role's, a database's.
+	outlivesRunRE = regexp.MustCompile(`^(?:ALTER\s+(?:SYSTEM|DATABASE)|(?:CREATE|ALTER|DROP)\s+(?:ROLE|USER|GROUP)|(?:CREATE|DROP)\s+(?:DATABASE|TABLESPACE))\b`)
+	userMappingRE = regexp.MustCompile(`^(?:CREATE|ALTER|DROP)\s+USER\s+MAPPING\b`)
 )
 
+// OutlivesRun reports whether a statement changes something outside the
+// run's own database copy: ALTER SYSTEM or DATABASE; CREATE, ALTER or DROP
+// of a ROLE, USER or GROUP (a USER MAPPING belongs to the database and is
+// fine); CREATE or DROP of a DATABASE or TABLESPACE. These would carry over
+// to later runs and to other users of the server. It reads the statement's
+// start only; a DO block can still do them.
+func OutlivesRun(sql string) bool {
+	s := strings.ToUpper(strings.TrimSpace(WithoutComments(sql)))
+	return outlivesRunRE.MatchString(s) && !userMappingRE.MatchString(s)
+}
+
+// setConfigName reads set_config's first argument from the text after its
+// opening parenthesis: a plain '...' or $tag$...$tag$ literal followed by a
+// comma. Anything else (an expression, a U& string) is not read.
+func setConfigName(rest string) (string, bool) {
+	if m := setConfigArgRE.FindStringSubmatch(rest); m != nil {
+		return m[1], true
+	}
+	rest = strings.TrimLeft(rest, sqlSpace)
+	if m := dollarTagRE.FindString(rest); m != "" {
+		body, after, ok := strings.Cut(rest[len(m):], m)
+		if ok && strings.HasPrefix(strings.TrimLeft(after, sqlSpace), ",") {
+			return body, true
+		}
+	}
+	return "", false
+}
+
+// notPlain names a setting written so that its name cannot be read from the
+// text (a U& identifier, or a set_config name built by an expression), so it
+// may be a timer.
+const notPlain = "a setting not named in plain text"
+
 // setsTimer reports whether a statement sets or resets a timer setting
-// (any name ending in _timeout) with SET, SET LOCAL, RESET, RESET ALL or
-// set_config, or resets every setting with DISCARD ALL. It returns the
-// setting's name in lower case.
+// (any name ending in _timeout) with SET, SET LOCAL, RESET, RESET ALL,
+// set_config or an UPDATE of pg_settings, or resets every setting with
+// DISCARD ALL, or names a setting in a way that cannot be read from the
+// text. It returns the setting's name in lower case. This is an early,
+// clear refusal, not the guarantee: a timer set inside a DO block or a
+// function is not read here, and the run stops on any app statement a
+// timer cancels (see explore.AppFailure).
 func setsTimer(sql string) (string, bool) {
 	if strings.HasPrefix(Normalize(sql), "DISCARD ALL") {
 		return "all", true
@@ -310,8 +384,26 @@ func setsTimer(sql string) (string, bool) {
 			return strings.ToLower(name), true
 		}
 	}
-	if m := setConfigRE.FindStringSubmatch(strings.ToUpper(WithoutComments(sql))); m != nil {
-		return strings.ToLower(m[1]), true
+	upper := strings.ToUpper(strings.TrimSpace(WithoutComments(sql)))
+	if m := quotedSetRE.FindStringSubmatch(upper); m != nil && (m[1] != "" || m[2] != "") {
+		switch name := m[3]; {
+		case strings.Contains(m[1], "U&"):
+			return notPlain, true
+		case name == "ALL" && m[2] == "" || strings.HasSuffix(name, "_TIMEOUT"):
+			return strings.ToLower(name), true
+		}
+	}
+	for _, loc := range setConfigRE.FindAllStringIndex(upper, -1) {
+		name, ok := setConfigName(upper[loc[1]:])
+		switch {
+		case !ok:
+			return notPlain, true
+		case strings.HasSuffix(name, "_TIMEOUT"):
+			return strings.ToLower(name), true
+		}
+	}
+	if pgSettingsRE.MatchString(upper) {
+		return "pg_settings", true
 	}
 	return "", false
 }

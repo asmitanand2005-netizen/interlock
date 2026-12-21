@@ -69,9 +69,17 @@ func MigrationFromSQL(sql string) (Migration, error) {
 			}
 			val := timeoutValueRE.FindStringSubmatch(v[1])
 			if val == nil {
-				return m, fmt.Errorf("SET lock_timeout %s: PostgreSQL would refuse this value, and the migration would run with no timeout; quote it, as in '2s'", v[1])
+				return m, fmt.Errorf("SET lock_timeout %s: write it quoted, as in '2s', or as a whole number of milliseconds (an unquoted unit is a syntax error in PostgreSQL)", v[1])
 			}
-			m.Settings = map[string]string{"lock_timeout": strings.TrimSpace(val[1] + val[2])}
+			value := strings.TrimSpace(val[1])
+			if val[2] != "" {
+				// An unquoted number is an SQL integer, so 010 is ten.
+				value = strings.TrimLeft(val[2], "0")
+				if value == "" {
+					value = "0"
+				}
+			}
+			m.Settings = map[string]string{"lock_timeout": value}
 			continue
 		}
 		switch transactionEffect(stmt) {

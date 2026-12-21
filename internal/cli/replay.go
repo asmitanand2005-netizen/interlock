@@ -47,6 +47,11 @@ func replayPath(ctx context.Context, path, dsn string, out io.Writer) (code int,
 		return ExitError, err
 	}
 	rep := oracle.Analyze(plan, trace)
+	// The same rule as the search: a timer that cancelled an app statement
+	// voids the schedule, finding or not.
+	if err := explore.ScheduleAppError(plan, trace, rep); err != nil {
+		return ExitError, err
+	}
 	// The schedule stops at the finding, so there is no pass or fail to
 	// report, only whether the finding is there.
 	for _, e := range rep.Findings() {

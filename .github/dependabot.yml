@@ -1,4 +1,5 @@
-# Weekly pull requests for Go module and GitHub Actions updates. The
+# Weekly pull requests for Go module and GitHub Actions updates (actions are
+# pinned by commit, and Dependabot moves the pin and its version comment). The
 # PostgreSQL image is pinned by digest on purpose and bumped by hand.
 version: 2
 updates:

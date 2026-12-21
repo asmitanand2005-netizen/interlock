@@ -46,6 +46,22 @@ make down    # stop it and delete its data
 The database listens on port 5432, so stop a local PostgreSQL first, or the
 container cannot start.
 
+To install the command instead of using `go run`:
+
+```
+go install github.com/asmitanand2005-netizen/interlock/cmd/interlock@latest
+```
+
+**Your own server.** Interlock connects to `postgres://interlock:interlock@localhost:5432/interlock`
+by default; set `INTERLOCK_DSN` or pass `-dsn` to use another. Use a
+throwaway server, never one with data you keep: Interlock creates databases
+named `interlock_tpl_*`, copies them for every schedule and force-drops them.
+It needs PostgreSQL 16, a role that can create databases, and `autovacuum`
+off (a background worker taking locks would make waits timing-dependent;
+Interlock stops with an error if it sees one). `fsync` and
+`synchronous_commit` off make it faster. `docker-compose.yml` has all of
+this.
+
 The second example is the same change with `lock_timeout` and retries. It
 passes in every order tried:
 
@@ -131,8 +147,30 @@ sessions:
 - `check` pins the search for `interlock check`.
 - Real timers are refused: no `statement_timeout`, `idle_in_transaction_session_timeout`
   or other `*_timeout` in settings or statements. Only the migration's
-  `lock_timeout` is accepted, and Interlock plays it as a step.
-- Unknown keys are refused, and errors name the file and line.
+  `lock_timeout` is accepted (a value PostgreSQL rounds to 0, which means no
+  timeout, is refused), and Interlock plays it as a step.
+- Every app statement must succeed in every order. One that fails for a
+  reason other than a lock or concurrency outcome (a typo, a missing column,
+  a duplicate key) stops the run with an error, since it does not do what
+  the workload says; a data error the session rolls back after is accepted.
+- Unknown keys are refused, and errors name the file and, where there is
+  one, the line.
+
+Every key and rule is in [`docs/WORKLOAD.md`](docs/WORKLOAD.md).
+
+**Where the sessions come from.** You write them: the app's transactions
+that touch the tables the migration changes, kept to the statements that
+take locks, such as a report that reads in a transaction, a writer, and a
+job that locks rows. Interlock does not capture traffic. A session stands
+for a kind of transaction, not for every connection.
+
+**Choosing k and budget.** k is the most times a schedule switches away from
+a session that could have gone on. The default, 2, covers every stall in the
+corpus, all of which need one switch. The number of schedules grows quickly
+with sessions and statements: a complete search at k = 2 of the corpus's safe
+controls ran from 4 to 286 schedules. Run `explore -all` once to see how
+many a workload needs, and give `check` a budget above that, so a search that
+stops short fails instead of passing.
 
 ## How it works
 
@@ -229,6 +267,9 @@ all, so the other 12 could not raise a false stall alarm.
 `make eval` runs everything fixed in `eval.yaml` and writes
 `results/eval.json` and `results/eval.md`, which has every table. The run in
 `results/` is from commit `b15a89c` on PostgreSQL 16.16 and took 48 minutes.
+`eval.yaml` gained its `reduce` section after the first run, so the whole
+evaluation was run again; the bound, budget, seeds and squawk rules never
+changed.
 Every search used k <= 2 and a budget of 1000 schedules.
 
 | Measure | Result |
@@ -276,10 +317,11 @@ holders, with a `BEGIN` and its `COMMIT` removed together. Median 12
 statements before, 2 after. A fresh search of each reduced workload, with no
 schedule, found the same finding again in 10 of 10. The result matched the
 catalog case the variant was generated from in 3 of 10. In the other 7 the
-catalog case turned out not to be the minimum for that finding: in 4 the
-blocked `INSERT` needs no transaction around it, in 2 the finding the search
-met first had a generated `SELECT` as its victim, and in 1 a single statement
-in the migration's transaction was enough to hold the lock. `interlock reduce`
+catalog case turned out not to be the minimum for that finding, for one or
+more of three reasons: the blocked `INSERT` needed no transaction around it,
+the finding the search met first had a generated `SELECT` as its victim, or a
+single statement in the migration's transaction was enough to hold the
+lock. `interlock reduce`
 does the same for any reproduction file.
 
 **squawk 2.75.0 on the same migrations.** It gave a lock warning on 23 of 23
@@ -312,9 +354,10 @@ in each of the 6. Details in `blind/RESULT.md`.
   writes at the same time.
 - A pass covers every schedule within the preemption bound (2 by default),
   not every possible schedule.
-- The SQL scanner does not understand `E'...'` strings, and splits
-  `BEGIN ATOMIC ... END` function bodies and multi-statement rules at their
-  inner semicolons.
+- The SQL scanner does not understand `E'...'` strings, so they are refused
+  in statements and asserts; it splits `BEGIN ATOMIC ... END` function bodies
+  and multi-statement rules at their inner semicolons, and does not recognise
+  dollar-quote tags with non-ASCII letters.
 - A deadlock's cycle is read from PostgreSQL's error detail, which assumes
   English server messages; the locks seen while polling are the fallback.
 - A migration has at most one `group` (one transaction of several
@@ -332,6 +375,12 @@ in each of the 6. Details in `blind/RESULT.md`.
 - Time a statement spends without reading a table (`pg_sleep`) is not seen
   when its lock is measured, and an `UPDATE` that reaches many rows through
   an index counts as a small batch.
+- Timer settings are refused when a statement's text shows them. A timer
+  set out of sight (in a `DO` block, a function's `SET` clause or `setup`)
+  is caught only when it cancels an app statement or ends its session,
+  which stops the run; that check reads PostgreSQL's English message. The
+  checks assume a workload written in good faith: one that catches its own
+  timer's error inside a `DO` block can still hide it.
 - `VACUUM FULL`, `CLUSTER` with no table, and `REINDEX` of a schema, database
   or system without `CONCURRENTLY` are refused. They block the app while they
   work, and Interlock cannot pause inside them.
@@ -348,6 +397,9 @@ make noise      # write the noisy workloads again from their seeds
 make regress    # every check in regressions/, 2 to 3 minutes
 make eval SQUAWK=path/to/squawk   # the whole evaluation, about 50 minutes
 ```
+
+The evaluation's squawk comparison used squawk 2.75.0, the release binary
+from github.com/sbdchd/squawk; leave `SQUAWK` empty to skip that part.
 
 Tests connect to the database from `make up`; set `INTERLOCK_DSN` to use
 another server. They create databases named `interlock_tpl_*` and drop them

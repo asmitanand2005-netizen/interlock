@@ -1,0 +1,16 @@
+# A statement_timeout set inside a DO block, where the loader does not read
+# it: the timer cancels the next statement, and the run must stop on that.
+version: 1
+name: app-hidden-timer
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+      hold: brief
+sessions:
+  writer:
+    statements:
+      - DO $$ BEGIN SET statement_timeout = 1; END $$
+      - SELECT pg_sleep(0.05)
+expect: safe

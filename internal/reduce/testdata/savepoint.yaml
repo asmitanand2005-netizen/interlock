@@ -1,0 +1,22 @@
+# The report rolls back to a savepoint before it reads. A candidate that
+# drops the SAVEPOINT but keeps the ROLLBACK TO fails on it, and is not a
+# valid workload.
+version: 1
+name: savepoint
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, total numeric);
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+      hold: brief
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SAVEPOINT s
+      - ROLLBACK TO SAVEPOINT s
+      - SELECT count(*) FROM orders
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders (total) VALUES (1)

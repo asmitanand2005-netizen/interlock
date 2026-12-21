@@ -3,6 +3,7 @@ package workload
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -167,6 +168,11 @@ func (w *Workload) Validate() error {
 	if strings.TrimSpace(w.Name) == "" {
 		return fmt.Errorf("name is required")
 	}
+	for _, s := range SplitStatements(w.Setup) {
+		if OutlivesRun(s) {
+			return fmt.Errorf("setup: %s changes the server, a role or a database, which outlives the run; keep setup to this database's objects", strings.TrimSpace(s))
+		}
+	}
 	if len(w.Sessions) == 0 {
 		return fmt.Errorf("at least one app session is required")
 	}
@@ -230,10 +236,44 @@ func (w *Workload) SessionNames() []string {
 
 var settingNameRE = regexp.MustCompile(`^[a-z_][a-z0-9_.]*$`)
 
-// lockTimeoutRE accepts a positive PostgreSQL duration: a number with an
-// optional unit (milliseconds when none). Zero would mean "no timeout", so a
-// fixture that sets it is rejected rather than read as the safe form.
-var lockTimeoutRE = regexp.MustCompile(`^0*[1-9][0-9]*(\.[0-9]+)?\s*(us|ms|s|min|h|d)?$|^0*\.[0-9]*[1-9][0-9]*\s*(us|ms|s|min|h|d)$`)
+// durationRE is a PostgreSQL duration: a decimal number with an optional
+// unit (milliseconds when none). An integer with a leading zero is left
+// out: PostgreSQL reads 010 as octal, and 08 not at all.
+var durationRE = regexp.MustCompile(`^(0|[1-9][0-9]*|[0-9]*\.[0-9]*)([eE][-+]?[0-9]+)?\s*(us|ms|s|min|h|d)?$`)
+
+// timeUnits are PostgreSQL's time units in milliseconds, each with the next
+// smaller one, to which a fractional value is rounded first.
+var timeUnits = map[string]struct{ ms, smaller float64 }{
+	"d": {86400000, 3600000}, "h": {3600000, 60000}, "min": {60000, 1000},
+	"s": {1000, 1}, "ms": {1, 0.001}, "us": {0.001, 0}, "": {1, 0},
+}
+
+// lockTimeoutMS reads a lock_timeout the way PostgreSQL 16 does: a
+// fractional value is rounded to a whole number of the next smaller unit
+// (0.008min to 0s), then to whole milliseconds, both half to even. It must
+// come to at least 1ms, since 0 means "no timeout" (so 500us, 0.5ms or
+// 0.008min is not the safe form it looks like), and fit in an int, or the
+// server refuses it.
+func lockTimeoutMS(v string) (int64, bool) {
+	m := durationRE.FindStringSubmatch(strings.TrimSpace(v))
+	if m == nil || m[1] == "." {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(m[1]+m[2], 64)
+	if err != nil {
+		return 0, false
+	}
+	u := timeUnits[m[3]]
+	ms := f * u.ms
+	if u.smaller > 0 {
+		ms = math.RoundToEven(ms/u.smaller) * u.smaller
+	}
+	ms = math.RoundToEven(ms)
+	if ms < 1 || ms > math.MaxInt32 {
+		return 0, false
+	}
+	return int64(ms), true
+}
 
 func (m *Migration) validate() error {
 	// Loading reads a migration file and clears the name, so both left
@@ -257,8 +297,8 @@ func (m *Migration) validate() error {
 		if strings.HasSuffix(k, "_timeout") && k != "lock_timeout" {
 			return fmt.Errorf("migration setting %s is a real timer, and the engine pauses between steps for as long as a schedule needs, so it would fire at random; only lock_timeout is supported (the engine plays it as the migration.timeout step)", k)
 		}
-		if k == "lock_timeout" && !lockTimeoutRE.MatchString(strings.TrimSpace(v)) {
-			return fmt.Errorf("migration lock_timeout %q: want a positive duration such as 2s or 500ms", v)
+		if _, ok := lockTimeoutMS(v); k == "lock_timeout" && !ok {
+			return fmt.Errorf("migration lock_timeout %q: want a positive duration such as 2s or 500ms, that PostgreSQL does not round to 0 (no timeout), at most 2147483647ms, with no leading zero", v)
 		}
 	}
 	for i, s := range m.Statements {

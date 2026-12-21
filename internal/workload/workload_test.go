@@ -169,6 +169,7 @@ func TestValidateErrors(t *testing.T) {
 		{"engine deadlock_timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"deadlock_timeout": "1s"} }, "set by the engine"},
 		{"zero lock_timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"lock_timeout": "0"} }, "positive duration"},
 		{"garbage lock_timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"lock_timeout": "2 sec"} }, "positive duration"},
+		{"sub-millisecond lock_timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"lock_timeout": "500us"} }, "positive duration"},
 		{"negative retry", func(w *Workload) { w.Migration.Retry = -1 }, "retry"},
 		{"bad setting", func(w *Workload) { w.Migration.Settings = map[string]string{"x; DROP": "1"} }, "not a valid name"},
 		{"statement_timeout", func(w *Workload) { w.Migration.Settings = map[string]string{"statement_timeout": "5s"} }, "statement_timeout is a real timer"},
@@ -209,6 +210,59 @@ func TestValidateErrors(t *testing.T) {
 			w.Sessions["app"] = Session{Statements: []string{"BEGIN", "SET LOCAL idle_in_transaction_session_timeout = 100", "COMMIT"}}
 		}, "app sessions run without timers"},
 		{"discard all in app", func(w *Workload) { w.Sessions["app"] = Session{Statements: []string{"DISCARD ALL"}} }, "all is a real timer"},
+		{"escape string in app", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"BEGIN", `SELECT E'\''; COMMIT; SELECT '\'`, "COMMIT"}}
+		}, "escape strings"},
+		{"commit prepared in app", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"BEGIN", "SELECT 1", "COMMIT PREPARED 'x'"}}
+		}, "two-phase commit"},
+		{"prepare transaction in app", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"BEGIN", "SELECT 1", "PREPARE TRANSACTION 'x'", "COMMIT"}}
+		}, "two-phase commit"},
+		{"escape string in assert", func(w *Workload) { w.Assert = []string{`SELECT E'a' = 'a'`} }, "escape strings"},
+		{"quoted timer name in app", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{`SET "statement_timeout" = '1ms'`}}
+		}, "statement_timeout is a real timer"},
+		{"quoted mixed-case timer name in app", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"BEGIN", `SET LOCAL "Lock_Timeout" TO 5`, "COMMIT"}}
+		}, "lock_timeout is a real timer"},
+		{"quoted reset in migration", func(w *Workload) { w.Migration.Statements[0].SQL = `RESET "statement_timeout"` }, "statement_timeout is a real timer"},
+		{"quoted timer name with no space", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"BEGIN", `SET LOCAL"statement_timeout" = '20ms'`, "COMMIT"}}
+		}, "statement_timeout is a real timer"},
+		{"U& timer name", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{`SET U&"statement\005ftimeout" = 12`}}
+		}, "not named in plain text"},
+		{"set_config with a digit in the dollar tag", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"SELECT set_config($t1$statement_timeout$t1$, '1', false)"}}
+		}, "statement_timeout is a real timer"},
+		{"set_config with a computed name", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"SELECT set_config('statement' || '_timeout', '1', false)"}}
+		}, "not named in plain text"},
+		{"set_config with a U& name", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{`SELECT set_config(U&'statement\005ftimeout', '1', false)`}}
+		}, "not named in plain text"},
+		{"update pg_settings", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"UPDATE pg_settings SET setting = '11' WHERE name = 'statement_timeout'"}}
+		}, "pg_settings is a real timer"},
+		{"quoted set_config", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{`SELECT "set_config"('lock_timeout', '1ms', false)`}}
+		}, "lock_timeout is a real timer"},
+		{"schema-qualified quoted set_config", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{`SELECT pg_catalog."set_config"('statement_timeout', '1', false)`}}
+		}, "statement_timeout is a real timer"},
+		{"alter role in app", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"ALTER ROLE CURRENT_USER SET statement_timeout = 1"}}
+		}, "outlives the run"},
+		{"alter system in migration", func(w *Workload) { w.Migration.Statements[0].SQL = "ALTER SYSTEM SET lock_timeout = 1" }, "outlives the run"},
+		{"create role in setup", func(w *Workload) { w.Setup = "CREATE TABLE t (a int); CREATE ROLE zz LOGIN" }, "outlives the run"},
+		{"drop database in app", func(w *Workload) { w.Sessions["app"] = Session{Statements: []string{"DROP DATABASE IF EXISTS other"}} }, "outlives the run"},
+		{"alter database in setup", func(w *Workload) {
+			w.Setup = "CREATE TABLE t (a int); ALTER DATABASE interlock SET statement_timeout = 1"
+		}, "outlives the run"},
+		{"dollar-quoted set_config in app", func(w *Workload) {
+			w.Sessions["app"] = Session{Statements: []string{"SELECT set_config($$statement_timeout$$, '1', false)"}}
+		}, "statement_timeout is a real timer"},
 		{"reset deadlock_timeout in app", func(w *Workload) { w.Sessions["app"] = Session{Statements: []string{"RESET deadlock_timeout"}} }, "real timer"},
 		{"vacuum long", func(w *Workload) { w.Migration.Statements[0] = MigrationStmt{SQL: "VACUUM FULL t", Hold: HoldLong} }, "only outside"},
 		{"vacuum in group", func(w *Workload) {
@@ -410,10 +464,24 @@ func TestScanSQL(t *testing.T) {
 	}
 }
 
-func TestValidLockTimeouts(t *testing.T) {
-	for _, v := range []string{"2s", "200ms", "1500", "0.5s", "1 min", "10min"} {
-		if !lockTimeoutRE.MatchString(v) {
-			t.Errorf("lock_timeout %q rejected", v)
+// Values as PostgreSQL 16 reads them (SET lock_timeout, then SHOW): under
+// half a millisecond rounds to 0, which is no timeout at all, and more than
+// an int of milliseconds is refused.
+func TestLockTimeouts(t *testing.T) {
+	for v, want := range map[string]int64{
+		"2s": 2000, "200ms": 200, "1500": 1500, "0.5s": 500, "1 min": 60000, "10min": 600000,
+		"0.6ms": 1, "1000us": 1, "2.5ms": 2, "24d": 2073600000, "1e3": 1000, "2147483647": 2147483647,
+		"1.0004min": 60000, "1.5ms": 2, "0.0006s": 1, "0.0015s": 2, "1.5": 2, "0.6": 1, "1e-3s": 1,
+		"2.5min": 150000, "0.75d": 64800000, "05.5s": 5500,
+	} {
+		if got, ok := lockTimeoutMS(v); !ok || got != want {
+			t.Errorf("lock_timeout %q: %d, %v; want %d", v, got, ok, want)
+		}
+	}
+	for _, v := range []string{"0", "0ms", "0.5ms", "100us", "500us", "0.0005s", "25d", "30d", "2147483648", "2 s s", "2 sec", "-1s", "",
+		"0.008min", "0.00001min", "0.008h", "0.02d", "010", "08", "0x10", "1_000", ".", ".s"} {
+		if got, ok := lockTimeoutMS(v); ok {
+			t.Errorf("lock_timeout %q accepted as %dms", v, got)
 		}
 	}
 }
@@ -445,5 +513,35 @@ func TestTransactions(t *testing.T) {
 	want := map[int]int{1: 4, 5: 6}
 	if len(got) != len(want) || got[1] != 4 || got[5] != 6 {
 		t.Errorf("%v, want %v", got, want)
+	}
+}
+
+// Ordinary statements that mention SET, RESET, a *_timeout name or
+// pg_settings in a value or an expression are not timers. A timer set
+// inside a DO block or a function is not read from the text either: the
+// run catches what it cancels.
+func TestNotTimers(t *testing.T) {
+	for _, sql := range []string{
+		"INSERT INTO notes (msg) VALUES ('Reset all filters')",
+		"SELECT CASE WHEN retry THEN reset_timeout ELSE 0 END FROM jobs",
+		"INSERT INTO notes (msg) VALUES ('setup_timeout')",
+		"INSERT INTO notes (msg) VALUES ('update pg_settings')",
+		"UPDATE jobs SET lock_timeout = 5 WHERE id = 1",
+		"SELECT setting FROM pg_settings WHERE name = 'lock_timeout'",
+		"DO $$ BEGIN SET statement_timeout = 1; END $$",
+	} {
+		if name, ok := setsTimer(sql); ok {
+			t.Errorf("%s: read as a timer (%s)", sql, name)
+		}
+	}
+}
+
+// A user mapping belongs to the database, so it does not outlive the run.
+func TestUserMappingStaysInTheDatabase(t *testing.T) {
+	if OutlivesRun("CREATE USER MAPPING FOR CURRENT_USER SERVER s") || OutlivesRun("alter user mapping for current_user server s options (set user 'x')") {
+		t.Error("a user mapping read as outliving the run")
+	}
+	if !OutlivesRun("ALTER USER bob SET statement_timeout = 1") {
+		t.Error("ALTER USER not refused")
 	}
 }

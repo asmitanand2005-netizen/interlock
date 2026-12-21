@@ -111,6 +111,22 @@ func TestLoadRefusesUnlabelled(t *testing.T) {
 	}
 }
 
+// The extension is matched in any case, as check does, and a .yml file is
+// refused, not skipped.
+func TestLoadExtensions(t *testing.T) {
+	const body = "version: 1\nname: x\nsessions:\n  a:\n    statements: [SELECT 1]\nexpect: safe\n"
+	for name, want := range map[string]string{"w.YAML": "", "w.Yaml": "", "w.yml": "name corpus workloads .yaml", "w.YML": "name corpus workloads .yaml"} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cases, err := Load(dir)
+		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) || err == nil && len(cases) != 1 {
+			t.Errorf("%s: %d cases, err %v, want %q", name, len(cases), err, want)
+		}
+	}
+}
+
 // The engine runs with the measured hold: a file that states a long hold as
 // brief still yields the held-lock finding, and the disagreement is kept.
 func TestEvaluateMeasuresTheHold(t *testing.T) {

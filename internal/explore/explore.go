@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/asmitanand2005-netizen/interlock/internal/exec"
@@ -45,6 +46,103 @@ func Classify(plan *workload.Plan, rep oracle.Report) Outcome {
 		return GaveUpSafely
 	}
 	return Fail
+}
+
+// ErrAppStatement is an app statement that failed for a reason that is not
+// part of running concurrently: a typo, a missing table or column, a broken
+// constraint. Such a statement does not do what the workload says (a typo
+// takes no lock at all), so a run that ignored it could pass a workload
+// that never tested what it claims.
+var ErrAppStatement = errors.New("app statement failed")
+
+// AppError describes an app statement AppFailure returned.
+func AppError(st *exec.Statement) error {
+	if cancelled(st) {
+		return fmt.Errorf("%w: %s: %s (SQLSTATE %s); a real timer cancelled it, and app sessions run without timers", ErrAppStatement, st.Step, st.Message, st.Code)
+	}
+	return fmt.Errorf("%w: %s: %s (SQLSTATE %s); every app statement must succeed in every order (only a data error the session rolls back after is accepted)", ErrAppStatement, st.Step, st.Message, st.Code)
+}
+
+// ScheduleAppError is the error that ends a search at this schedule
+// because an app statement failed, or nil. A finding the schedule showed
+// stands even if an app statement failed afterwards (a queued INSERT that
+// then hits a duplicate key), unless a timer cancelled one: a real timer
+// would have changed what the schedule showed.
+func ScheduleAppError(plan *workload.Plan, tr *exec.Trace, rep oracle.Report) error {
+	failed := appFailures(plan, tr)
+	for _, st := range failed {
+		if cancelled(st) {
+			return AppError(st)
+		}
+	}
+	if len(failed) == 0 || len(rep.Findings()) > 0 {
+		return nil
+	}
+	return AppError(failed[0])
+}
+
+// cancelled reports whether a statement was cancelled by a timer:
+// statement_timeout (57014) or a real lock_timeout (55P03 with "canceling
+// statement", where NOWAIT's says "could not obtain lock"). The engine
+// cancels only the migration, so in an app session this is a real timer,
+// however it was set: in a function's SET clause, a DO block, the role.
+// The test reads PostgreSQL's English message, as the deadlock detail does.
+func cancelled(st *exec.Statement) bool {
+	switch st.Code {
+	case "57014", "57P05", "25P03": // statement_timeout; idle_session_timeout; idle_in_transaction_session_timeout
+		return true
+	}
+	return st.Code == "55P03" && strings.HasPrefix(st.Message, "canceling statement")
+}
+
+// handledClasses are the SQLSTATE classes of errors an app handles by
+// rolling back: cardinality (21), data (22), integrity (23), WITH CHECK
+// OPTION (44) and PL/pgSQL's RAISE (P0).
+var handledClasses = []string{"21", "22", "23", "44", "P0"}
+
+// AppFailure returns the first app statement in the trace that failed with
+// an error other than a lock or concurrency outcome: a deadlock or
+// serialization failure (class 40), NOWAIT's 55P03, or 25P02 for a
+// statement after an error in the same transaction (the first error is
+// itself checked). A data error (handledClasses, such as a duplicate key)
+// that the session handles, by rolling back (to a savepoint or the whole
+// transaction) as its next statement, is accepted; a typo (class 42) is
+// not, since it means the statement never did what the workload says. A
+// statement cancelled by a timer is always returned (see cancelled).
+func AppFailure(plan *workload.Plan, tr *exec.Trace) *exec.Statement {
+	if failed := appFailures(plan, tr); len(failed) > 0 {
+		return failed[0]
+	}
+	return nil
+}
+
+// appFailures returns every app statement AppFailure would report, in
+// trace order.
+func appFailures(plan *workload.Plan, tr *exec.Trace) []*exec.Statement {
+	var out []*exec.Statement
+	next := map[string]string{}
+	for _, sp := range plan.Sessions {
+		for i := 0; i+1 < len(sp.Steps); i++ {
+			next[sp.Steps[i].ID] = sp.Steps[i+1].SQL
+		}
+	}
+	for _, step := range tr.Steps {
+		for i, st := range step.Finished {
+			if st.Outcome != exec.Failed || sessionOf(st.Step) == workload.MigrationSession {
+				continue
+			}
+			dataErr := len(st.Code) == 5 && slices.Contains(handledClasses, st.Code[:2])
+			switch {
+			case cancelled(&st):
+			case strings.HasPrefix(st.Code, "40"), st.Code == "55P03", st.Code == "25P02":
+				continue
+			case dataErr && workload.RollsBack(next[st.Step]):
+				continue
+			}
+			out = append(out, &step.Finished[i])
+		}
+	}
+	return out
 }
 
 // Fair reports whether every lock_timeout was retried. The engine retries a
@@ -175,6 +273,10 @@ func Explore(ctx context.Context, srv *pg.Server, tpl *pg.Template, plan *worklo
 			return res, fmt.Errorf("schedule %d (%v): %w", res.Runs, trace.Schedule, err)
 		}
 		rep := oracle.Analyze(plan, trace)
+		if err := ScheduleAppError(plan, trace, rep); err != nil {
+			finish()
+			return res, fmt.Errorf("schedule %d (%v): %w", res.Runs, trace.Schedule, err)
+		}
 		o := Classify(plan, rep)
 		if slices.ContainsFunc(rep.Events, func(e oracle.Event) bool { return e.Victim != nil }) {
 			res.AppWaited++

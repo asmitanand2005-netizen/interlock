@@ -34,13 +34,21 @@ type Case struct {
 	Workload *workload.Workload
 }
 
-// Load reads every .yaml file under path (or path itself), in path order.
-// Each one must state what it expects.
+// Load reads every .yaml file under path (or path itself), in path order,
+// the extension in any case. Each one must state what it expects. A .yml
+// file is refused rather than skipped, so a case cannot drop out unseen.
 func Load(path string) ([]Case, error) {
 	var cases []Case
 	err := filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || filepath.Ext(p) != ".yaml" {
+		if err != nil || d.IsDir() {
 			return err
+		}
+		switch strings.ToLower(filepath.Ext(p)) {
+		case ".yml":
+			return fmt.Errorf("%s: name corpus workloads .yaml", p)
+		case ".yaml":
+		default:
+			return nil
 		}
 		w, err := workload.Load(p)
 		if err != nil {

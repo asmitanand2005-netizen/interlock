@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -56,6 +57,8 @@ func TestExitCodes(t *testing.T) {
 		{"explore never overwrites", []string{"explore", "-o", "testdata/unsafe.yaml", "testdata/unsafe.yaml"}, ExitError, []string{"exists already"}},
 		{"explore checks the output first", []string{"explore", "-o", "testdata/none/r.yaml", "testdata/unsafe.yaml"}, ExitError, []string{"folder does not exist"}},
 		{"replay of something else", []string{"replay", "testdata/repro_other.yaml"}, ExitFindings, []string{"NOT REPRODUCED"}},
+		{"replay stops on an app error", []string{"replay", "testdata/repro_app_error.yaml"}, ExitError, []string{"app statement failed: report.2", "42P01"}},
+		{"replay stops on a timer even when the finding shows", []string{"replay", "testdata/repro_hidden_timer.yaml"}, ExitError, []string{"app statement failed: timer.2", "57014"}},
 		{"replay of a workload", []string{"replay", "testdata/safe.yaml"}, ExitError, []string{"not found"}},
 		{"reduce needs -o", []string{"reduce", "../../examples/add_column_reproduction.yaml"}, ExitError, []string{"-o is required"}},
 		{"reduce never overwrites", []string{"reduce", "-o", "testdata/safe.yaml", "../../examples/add_column_reproduction.yaml"}, ExitError, []string{"exists already"}},
@@ -492,5 +495,35 @@ func TestWorkloadFiles(t *testing.T) {
 	}
 	if got := base(yml); strings.Join(got, " ") != "c.Yml" {
 		t.Errorf(".yml files %v", got)
+	}
+}
+
+// An interrupted run is reported as cleanly undone only when no drop and no
+// close failed, including a template's drop inside a corpus run.
+func TestCleanlyInterrupted(t *testing.T) {
+	done, cancel := context.WithCancel(context.Background())
+	cancel()
+	drop := fmt.Errorf("corpus: %w", fmt.Errorf("%w: connection lost", pg.ErrDropFailed))
+	for _, c := range []struct {
+		ctx  context.Context
+		err  error
+		want bool
+	}{
+		{done, context.Canceled, true},
+		{done, errors.Join(context.Canceled, drop), false},
+		{done, cleanupErr(errors.New("close")), false},
+		{context.Background(), errors.New("broken"), false},
+	} {
+		if got := cleanlyInterrupted(c.ctx, c.err); got != c.want {
+			t.Errorf("%v: %v, want %v", c.err, got, c.want)
+		}
+	}
+}
+
+func TestRowName(t *testing.T) {
+	for in, want := range map[string]string{"safe/forms/01.yaml": "safe/forms/01", "a/B.YAML": "a/B", "c.Yaml": "c", "d.yamlx": "d.yamlx"} {
+		if got := rowName(filepath.FromSlash(in)); got != want {
+			t.Errorf("rowName(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

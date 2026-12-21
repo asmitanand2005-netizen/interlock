@@ -128,7 +128,7 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		code, err = explorePath(ctx, fs.Arg(0), *dsn, maxK, explore.Options{Budget: budget, All: all}, reproPath, stdout)
 	}
 	if err != nil {
-		if ctx.Err() != nil && !errors.Is(err, errCleanup) {
+		if cleanlyInterrupted(ctx, err) {
 			sayln(stderr, "interlock: interrupted; the run's databases were dropped")
 		} else {
 			sayf(stderr, "interlock: %v\n", err)
@@ -347,6 +347,13 @@ func writeRepro(path string, plan *workload.Plan, found []confirm.Found, out io.
 	}
 	sayf(out, "wrote %s\n", path)
 	return nil
+}
+
+// cleanlyInterrupted reports whether err ended a run that was interrupted
+// and whose databases were all dropped: not when a drop or the server's
+// close failed, wherever that happened.
+func cleanlyInterrupted(ctx context.Context, err error) bool {
+	return ctx.Err() != nil && !errors.Is(err, errCleanup) && !errors.Is(err, pg.ErrDropFailed)
 }
 
 // errCleanup marks an error from dropping the run's databases or closing

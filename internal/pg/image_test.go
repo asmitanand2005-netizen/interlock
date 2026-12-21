@@ -6,13 +6,14 @@ import (
 	"testing"
 )
 
-// TestImagePinnedTheSame checks that docker-compose.yml and CI pin the same
-// PostgreSQL image by digest. If they drift apart, local and CI results could
+// TestImagePinnedTheSame checks that docker-compose.yml and both CI
+// workflows pin the same PostgreSQL image by digest. If they drift apart, local and CI results could
 // come from different builds.
 func TestImagePinnedTheSame(t *testing.T) {
 	re := regexp.MustCompile(`postgres:16@sha256:[0-9a-f]{64}`)
 	var images []string
-	for _, path := range []string{"../../docker-compose.yml", "../../.github/workflows/ci.yml"} {
+	paths := []string{"../../docker-compose.yml", "../../.github/workflows/ci.yml", "../../.github/workflows/interlock-check.yml"}
+	for _, path := range paths {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
@@ -23,7 +24,9 @@ func TestImagePinnedTheSame(t *testing.T) {
 		}
 		images = append(images, found[0])
 	}
-	if images[0] != images[1] {
-		t.Fatalf("compose pins %s but CI pins %s", images[0], images[1])
+	for i := 1; i < len(images); i++ {
+		if images[i] != images[0] {
+			t.Fatalf("%s pins %s but %s pins %s", paths[0], images[0], paths[i], images[i])
+		}
 	}
 }

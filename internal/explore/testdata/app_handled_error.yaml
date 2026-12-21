@@ -1,0 +1,26 @@
+# The unsafe ADD COLUMN, where the report also inserts a row that may
+# already exist, inside a savepoint it rolls back to: insert-or-ignore. The
+# duplicate key is the app's own handled error; the report still holds its
+# read lock, so the stall is there.
+version: 1
+name: app-handled-error
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int NOT NULL, total numeric);
+  INSERT INTO orders (user_id, total) VALUES (1, 1);
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+      hold: brief
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - SAVEPOINT s
+      - INSERT INTO orders (id, user_id, total) VALUES (1, 1, 1)
+      - ROLLBACK TO SAVEPOINT s
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+expect: stall

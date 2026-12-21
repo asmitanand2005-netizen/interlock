@@ -5,13 +5,16 @@
 # To use it in your own repository, copy this file and set CHECKS to the
 # folder of your workload files. Each one needs a check: {k: ..., budget: ...}
 # section, and should read its migration from the file you deploy
-# (migration: {file: ../migrations/0042.sql}). See the README for the format.
+# (migration: {file: ../migrations/0042.sql}). See docs/WORKLOAD.md for the format.
 name: interlock-check
 
 on:
   push:
     branches: [main]
   pull_request:
+
+permissions:
+  contents: read
 
 env:
   CHECKS: regressions
@@ -34,8 +37,8 @@ jobs:
           --health-timeout 3s
           --health-retries 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable
       # Every run's database is thrown away, so durability buys nothing, and

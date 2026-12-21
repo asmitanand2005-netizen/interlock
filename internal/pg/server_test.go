@@ -2,6 +2,7 @@ package pg
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -391,5 +392,40 @@ func mustClose(t testing.TB, err error) {
 	t.Helper()
 	if err != nil {
 		t.Errorf("cleanup: %v", err)
+	}
+}
+
+// An interrupt during setup still drops the half-built template: the drop
+// must not run on the cancelled context.
+func TestInterruptedSetupDropsTheTemplate(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, DSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { mustClose(t, s.Close(context.Background())) })
+	name := LeftoverPrefix + "interrupted_" + randomSuffix()
+	old := templateName
+	templateName = func() string { return name }
+	t.Cleanup(func() { templateName = old })
+
+	cctx, cancel := context.WithCancel(ctx)
+	time.AfterFunc(time.Second, cancel)
+	if _, err := s.NewTemplate(cctx, "SELECT pg_sleep(10)"); !errors.Is(err, context.Canceled) || errors.Is(err, ErrDropFailed) {
+		t.Fatalf("NewTemplate() = %v, want the cancel and no drop error", err)
+	}
+	if left, err := s.databases(ctx, name); err != nil || len(left) != 0 {
+		t.Fatalf("left behind: %v (%v)", left, err)
+	}
+}
+
+// A drop that fails is tagged, wherever it fails, so an interrupted run
+// never reports its databases dropped.
+func TestFailedDropIsTagged(t *testing.T) {
+	ctx, _, tpl := openTemplate(t, "CREATE TABLE t (id int)")
+	done, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := tpl.Drop(done); !errors.Is(err, ErrDropFailed) {
+		t.Fatalf("Drop on a cancelled context = %v, want ErrDropFailed", err)
 	}
 }
