@@ -15,8 +15,8 @@ one of them stalls, it shows the order and who waits for whom:
 ```
 $ go run ./cmd/interlock explore examples/add_column_unsafe.yaml
 ...
-10 schedules run in 2.323s: 9 passed, 0 gave up safely, 1 failed
-FAIL: found at k=1 after 2.323s
+10 schedules run in 2.709s: 9 passed, 0 gave up safely, 1 failed
+FAIL: found at k=1 after 2.505s
 schedule: report.1 report.2 migration.1 writer.1 report.3
 
 STALL on table orders, seen after step writer.1
@@ -66,7 +66,7 @@ The second example is the same change with `lock_timeout` and retries. It
 passes in every order tried:
 
 ```
-80 schedules run in 19.59s: 68 passed, 12 gave up safely, 0 failed
+80 schedules run in 22.089s: 68 passed, 12 gave up safely, 0 failed
 PASS: no failure in any schedule with at most 2 preemptions; search complete (80 schedules)
 ```
 
@@ -266,7 +266,7 @@ all, so the other 12 could not raise a false stall alarm.
 
 `make eval` runs everything fixed in `eval.yaml` and writes
 `results/eval.json` and `results/eval.md`, which has every table. The run in
-`results/` is from commit `b15a89c` on PostgreSQL 16.16 and took 48 minutes.
+`results/` is from commit `81d276b` on PostgreSQL 16.16 and took 54 minutes.
 `eval.yaml` gained its `reduce` section after the first run, so the whole
 evaluation was run again; the bound, budget, seeds and squawk rules never
 changed.
@@ -282,7 +282,7 @@ Every search used k <= 2 and a budget of 1000 schedules.
 | Findings confirmed by taking the migration out | 38 of 38 |
 | Measured hold agreeing with the workload | 63 of 63 statements |
 | Prefix replays, all matching | 7145 (41153 steps compared) |
-| Median reset, `FILE_COPY` / `WAL_LOG` | 16.0 ms / 20.3 ms |
+| Median reset, `FILE_COPY` / `WAL_LOG` | 17.2 ms / 22.2 ms |
 
 **Bounded search against random scheduling**, on the 10 noisy variants.
 Random scheduling ran 300 seeded schedules on each. Bounded search stopped at
