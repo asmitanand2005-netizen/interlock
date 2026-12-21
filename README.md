@@ -374,6 +374,16 @@ itself, but counted), and a `CREATE INDEX CONCURRENTLY` case with
 answer says cannot form (real, as for the second set; the score stays).
 Details in `blind3/RESULT.md`.
 
+**Later result, after the fixes that followed v0.1.0** (commit `2b49faa`,
+reported apart from the blind scores, which do not change): run again with
+the files unchanged, the second set gives 12 of 14 by its answers and the
+third 13 of 14. The row-lock false alarms now pass, refuted by confirmation.
+The two cases still counted against Interlock in the third set and one in
+the second are the `CREATE INDEX CONCURRENTLY` deadlock, which is real (the
+answers were wrong); the other in the second set broke with an engine error,
+a replay that differed because one step released two sessions that then
+raced for the same row. Details at the end of each `RESULT.md`.
+
 **Differential test.** `scripts/difftest` generates random small workloads
 (a brief migration statement, optionally with `lock_timeout`, and one or two
 app sessions of reads, `FOR UPDATE`, `FOR SHARE`, updates and inserts) and
@@ -430,6 +440,11 @@ the four safe ones made an app statement wait.
 - Time a statement spends without reading a table (`pg_sleep`) is not seen
   when its lock is measured, and an `UPDATE` that reaches many rows through
   an index counts as a small batch.
+- When one step releases two app sessions that then want the same row,
+  PostgreSQL decides which one goes first, so a replay of the same steps can
+  differ. Interlock checks every replay against its first run and stops with
+  an engine error when they differ; such a workload cannot be explored, but
+  it is never passed.
 - Timer settings are refused when a statement's text shows them. A timer
   set out of sight (in a `DO` block, a function's `SET` clause or `setup`)
   is caught only when it cancels an app statement or ends its session,
