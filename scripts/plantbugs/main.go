@@ -251,7 +251,7 @@ var bugs = []bug{
 	{"the migration's errors count as app errors", "internal/explore/explore.go",
 		"if st.Outcome != exec.Failed || sessionOf(st.Step) == workload.MigrationSession {", "if st.Outcome != exec.Failed {", "./internal/explore", "TestAppFailure"},
 	{"any app error is taken for a lock outcome", "internal/explore/explore.go",
-		`case strings.HasPrefix(st.Code, "40"), st.Code == "55P03", st.Code == "57014", st.Code == "25P02":`, `case st.Code != "":`, "./internal/explore", "TestAppFailure"},
+		`case strings.HasPrefix(st.Code, "40"), st.Code == "55P03", st.Code == "57014", st.Code == "25P02":`, `case strings.HasPrefix(st.Code, ""):`, "./internal/explore", "TestAppFailure"},
 	{"a quoted timer name is let through", "internal/workload/sqltext.go",
 		`if m := quotedSetRE.FindStringSubmatch(upper); m != nil && strings.HasSuffix(m[1], "_TIMEOUT") {`, `if m := quotedSetRE.FindStringSubmatch(upper); false && m != nil && strings.HasSuffix(m[1], "_TIMEOUT") {`, "./internal/workload", "TestValidateErrors"},
 	{"a dollar-quoted set_config name is let through", "internal/workload/sqltext.go",
