@@ -1,0 +1,35 @@
+# Expected: stall, held-lock, held-lock
+# Reasoning: CIC holds SHARE UPDATE EXCLUSIVE (explicit-locking.html 13.3.1) and after its second scan
+# waits for transactions with an older snapshot (sql-createindex.html, Building Indexes Concurrently).
+# Order: auditor BEGIN REPEATABLE READ, SELECT fx_rates (snapshot kept to COMMIT, transaction-iso.html
+# 13.2.2); migration CIC waits for that snapshot, holding its lock; closer BEGIN, LOCK ledger_entries
+# IN SHARE MODE waits for it (SHARE vs SHARE UPDATE EXCLUSIVE, Table 13.2); no app holds a conflicting
+# lock. No lock_timeout: held until auditor commits.
+version: 1
+name: cic-waits-for-repeatable-read-snapshot
+setup: |
+  CREATE TABLE ledger_entries (id bigserial PRIMARY KEY, account_id int NOT NULL, amount numeric NOT NULL);
+  INSERT INTO ledger_entries (account_id, amount) SELECT g % 500, g FROM generate_series(1, 20000) g;
+  CREATE TABLE fx_rates (currency text PRIMARY KEY, rate numeric NOT NULL);
+  INSERT INTO fx_rates VALUES ('EUR', 1.1), ('GBP', 1.3), ('JPY', 0.007);
+migration:
+  statements:
+    - sql: CREATE INDEX CONCURRENTLY ledger_entries_account_idx ON ledger_entries (account_id)
+      hold: brief
+sessions:
+  auditor:
+    statements:
+      - BEGIN ISOLATION LEVEL REPEATABLE READ
+      - SELECT count(*) FROM fx_rates
+      - COMMIT
+  closer:
+    statements:
+      - BEGIN
+      - LOCK TABLE ledger_entries IN SHARE MODE
+      - SELECT sum(amount) FROM ledger_entries
+      - COMMIT
+expect: stall
+expect_finding: held-lock
+mechanism: held-lock
+assert:
+  - SELECT indisvalid FROM pg_index WHERE indexrelid = 'ledger_entries_account_idx'::regclass

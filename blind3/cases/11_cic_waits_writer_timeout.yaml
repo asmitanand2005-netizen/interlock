@@ -1,0 +1,30 @@
+# Expected: safe
+# Reasoning: CREATE INDEX CONCURRENTLY takes SHARE UPDATE EXCLUSIVE (explicit-locking.html 13.3.1)
+# and before each scan waits for transactions that modified the table (sql-createindex.html,
+# Building Indexes Concurrently). Order: support BEGIN, UPDATE ticket 5 (ROW EXCLUSIVE, compatible
+# with SHARE UPDATE EXCLUSIVE); migration CIC gets its lock and waits for support's transaction;
+# stats ANALYZE tickets (SHARE UPDATE EXCLUSIVE, self-conflicting, Table 13.2) waits for the migration.
+# lock_timeout bounds that wait and so the hold: not a finding. The reader's SELECT never waits.
+version: 1
+name: cic-waits-for-writer-with-lock-timeout
+setup: |
+  CREATE TABLE tickets (id int PRIMARY KEY, status text NOT NULL, body text);
+  INSERT INTO tickets SELECT g, CASE WHEN g % 3 = 0 THEN 'closed' ELSE 'open' END, 'ticket ' || g FROM generate_series(1, 5000) g;
+migration:
+  settings: {lock_timeout: 1s}
+  statements:
+    - sql: CREATE INDEX CONCURRENTLY tickets_status_idx ON tickets (status)
+      hold: brief
+sessions:
+  support:
+    statements:
+      - BEGIN
+      - UPDATE tickets SET status = 'closed' WHERE id = 5
+      - COMMIT
+  reader:
+    statements:
+      - SELECT count(*) FROM tickets WHERE status = 'open'
+  stats:
+    statements:
+      - ANALYZE tickets
+expect: safe

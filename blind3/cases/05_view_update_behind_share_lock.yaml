@@ -1,0 +1,29 @@
+# Expected: safe
+# Reasoning: freezer's LOCK TABLE products IN SHARE MODE holds SHARE to COMMIT (sql-lock.html). The
+# NOT VALID CHECK takes ACCESS EXCLUSIVE only briefly (sql-altertable.html, ADD table_constraint ...
+# NOT VALID) and waits behind SHARE. repricer's UPDATE through the auto-updatable view products_v
+# (sql-createview.html, Updatable Views) needs ROW EXCLUSIVE on products, which conflicts with both
+# (explicit-locking.html, 13.3.1, Table 13.2). Order: freezer BEGIN, LOCK; migration waits; repricer's
+# UPDATE queues behind the migration and waits for it, but it would wait anyway for freezer's SHARE.
+version: 1
+name: view-update-behind-share-lock
+setup: |
+  CREATE TABLE products (id int PRIMARY KEY, name text NOT NULL, price numeric NOT NULL);
+  INSERT INTO products (id, name, price) SELECT g, 'product ' || g, 10 + g FROM generate_series(1, 1000) g;
+  CREATE VIEW products_v AS SELECT id, name, price FROM products;
+migration:
+  statements:
+    - sql: ALTER TABLE products ADD CONSTRAINT products_price_positive CHECK (price > 0) NOT VALID
+      hold: brief
+sessions:
+  freezer:
+    statements:
+      - BEGIN
+      - LOCK TABLE products IN SHARE MODE
+      - COMMIT
+  repricer:
+    statements:
+      - UPDATE products_v SET price = price + 1 WHERE id = 3
+expect: safe
+assert:
+  - SELECT count(*) = 1 FROM pg_constraint WHERE conname = 'products_price_positive'

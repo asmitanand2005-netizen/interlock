@@ -1,0 +1,28 @@
+# Expected: safe
+# Reasoning: teller's UPDATE of row 1 takes ROW EXCLUSIVE plus a row lock, both held to COMMIT
+# (explicit-locking.html, 13.3.1 and 13.3.2). RENAME COLUMN takes ACCESS EXCLUSIVE (sql-altertable.html)
+# and conflicts with ROW EXCLUSIVE (Table 13.2). Order: teller BEGIN, UPDATE; migration waits; deposit's
+# UPDATE of the same row queues behind the migration and waits for it. Deposit would wait anyway for
+# teller's uncommitted change to row 1 (transaction-iso.html, 13.2.1 Read Committed), so not a finding.
+# The migration can only wait while teller holds its row lock, and RENAME is brief once granted.
+version: 1
+name: row-wait-rename-column
+setup: |
+  CREATE TABLE accounts (id int PRIMARY KEY, owner text NOT NULL, balance numeric NOT NULL, memo text);
+  INSERT INTO accounts (id, owner, balance, memo) SELECT g, 'owner ' || g, 1000, 'opened' FROM generate_series(1, 500) g;
+migration:
+  statements:
+    - sql: ALTER TABLE accounts RENAME COLUMN memo TO note
+      hold: brief
+sessions:
+  teller:
+    statements:
+      - BEGIN
+      - UPDATE accounts SET balance = balance - 10 WHERE id = 1
+      - COMMIT
+  deposit:
+    statements:
+      - UPDATE accounts SET balance = balance + 5 WHERE id = 1
+expect: safe
+assert:
+  - SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = 'accounts' AND column_name = 'note'

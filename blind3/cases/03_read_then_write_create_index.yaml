@@ -1,0 +1,27 @@
+# Expected: stall, held-lock, held-lock
+# Reasoning: a non-concurrent CREATE INDEX takes SHARE and holds it while it builds; it "locks out
+# writes (but not reads)" (sql-createindex.html, Building Indexes Concurrently; explicit-locking.html,
+# 13.3.1). Order: picker BEGIN, SELECT (ACCESS SHARE, compatible with SHARE per Table 13.2); migration
+# starts the build; picker's UPDATE needs ROW EXCLUSIVE, which conflicts with SHARE, so it waits for the
+# whole build. The weak lock passes, the stronger one in the same transaction is held up by the build.
+version: 1
+name: read-then-write-create-index
+setup: |
+  CREATE TABLE stock (id bigserial PRIMARY KEY, sku text NOT NULL, warehouse int NOT NULL, qty int NOT NULL);
+  INSERT INTO stock (sku, warehouse, qty) SELECT 'sku-' || (g % 7919), g % 12, 100 FROM generate_series(1, 50000) g;
+migration:
+  statements:
+    - sql: CREATE INDEX stock_sku_idx ON stock (sku)
+      hold: long
+sessions:
+  picker:
+    statements:
+      - BEGIN
+      - SELECT qty FROM stock WHERE id = 10
+      - UPDATE stock SET qty = qty - 1 WHERE id = 10
+      - COMMIT
+expect: stall
+expect_finding: held-lock
+mechanism: held-lock
+assert:
+  - SELECT count(*) = 1 FROM pg_indexes WHERE indexname = 'stock_sku_idx'

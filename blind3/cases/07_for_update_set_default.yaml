@@ -1,0 +1,29 @@
+# Expected: stall, queue-stall, queue-behind-read
+# Reasoning: agent's SELECT ... FOR UPDATE takes ROW SHARE on tickets, held to COMMIT (explicit-locking.html,
+# 13.3.1). ALTER COLUMN SET DEFAULT takes ACCESS EXCLUSIVE (sql-altertable.html), which conflicts with ROW
+# SHARE (Table 13.2), so the migration waits, with no lock_timeout. Order: agent BEGIN, SELECT FOR UPDATE;
+# migration waits; dashboard's plain SELECT (ACCESS SHARE) queues behind the migration. Without the migration
+# it would not wait: ACCESS SHARE does not conflict with ROW SHARE, and a plain SELECT ignores row locks (13.3.2).
+version: 1
+name: for-update-set-default
+setup: |
+  CREATE TABLE tickets (id int PRIMARY KEY, status text NOT NULL, assignee text);
+  INSERT INTO tickets (id, status, assignee) SELECT g, 'new', NULL FROM generate_series(1, 1500) g;
+migration:
+  statements:
+    - sql: ALTER TABLE tickets ALTER COLUMN status SET DEFAULT 'open'
+      hold: brief
+sessions:
+  agent:
+    statements:
+      - BEGIN
+      - SELECT id, status FROM tickets WHERE id = 42 FOR UPDATE
+      - COMMIT
+  dashboard:
+    statements:
+      - SELECT count(*) FROM tickets WHERE status = 'new'
+expect: stall
+expect_finding: queue-stall
+mechanism: queue-behind-read
+assert:
+  - SELECT column_default LIKE '%open%' FROM information_schema.columns WHERE table_name = 'tickets' AND column_name = 'status'
