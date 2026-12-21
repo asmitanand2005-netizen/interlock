@@ -269,7 +269,7 @@ all, so the other 12 could not raise a false stall alarm.
 
 `make eval` runs everything fixed in `eval.yaml` and writes
 `results/eval.json` and `results/eval.md`, which has every table. The run in
-`results/` is from commit `81d276b` on PostgreSQL 16.16 and took 54 minutes.
+`results/` is from commit `2b49faa` on PostgreSQL 16.16 and took 49 minutes.
 `eval.yaml` gained its `reduce` section after the first run, so the whole
 evaluation was run again; the bound, budget, seeds and squawk rules never
 changed.
@@ -285,7 +285,7 @@ Every search used k <= 2 and a budget of 1000 schedules.
 | Findings confirmed by taking the migration out | 38 of 38 |
 | Measured hold agreeing with the workload | 63 of 63 statements |
 | Prefix replays, all matching | 7145 (41153 steps compared) |
-| Median reset, `FILE_COPY` / `WAL_LOG` | 17.2 ms / 22.2 ms |
+| Median reset, `FILE_COPY` / `WAL_LOG` | 15.3 ms / 20.5 ms |
 
 **Bounded search against random scheduling**, on the 10 noisy variants.
 Random scheduling ran 300 seeded schedules on each. Bounded search stopped at
@@ -374,6 +374,16 @@ itself, but counted), and a `CREATE INDEX CONCURRENTLY` case with
 answer says cannot form (real, as for the second set; the score stays).
 Details in `blind3/RESULT.md`.
 
+**Later result, after the fixes that followed v0.1.0** (commit `2b49faa`,
+reported apart from the blind scores, which do not change): run again with
+the files unchanged, the second set gives 12 of 14 by its answers and the
+third 13 of 14. The row-lock false alarms now pass, refuted by confirmation.
+The one case still counted against Interlock in the third set, and one of
+the two in the second, is the `CREATE INDEX CONCURRENTLY` deadlock, which is
+real (the answers were wrong); the other in the second set broke with an
+engine error, a replay that differed because one step released two sessions
+that then raced for the same row. Details at the end of each `RESULT.md`.
+
 **Differential test.** `scripts/difftest` generates random small workloads
 (a brief migration statement, optionally with `lock_timeout`, and one or two
 app sessions of reads, `FOR UPDATE`, `FOR SHARE`, updates and inserts) and
@@ -430,6 +440,11 @@ the four safe ones made an app statement wait.
 - Time a statement spends without reading a table (`pg_sleep`) is not seen
   when its lock is measured, and an `UPDATE` that reaches many rows through
   an index counts as a small batch.
+- When one step releases two app sessions that then want the same row,
+  PostgreSQL decides which one goes first, so a replay of the same steps can
+  differ. Interlock checks every replay against its first run and stops with
+  an engine error when they differ; such a workload cannot be explored, but
+  it is never passed.
 - Timer settings are refused when a statement's text shows them. A timer
   set out of sight (in a `DO` block, a function's `SET` clause or `setup`)
   is caught only when it cancels an app statement or ends its session,
