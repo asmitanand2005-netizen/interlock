@@ -336,7 +336,7 @@ labelled answer on all three.
 **Blind tests.** Two sets of fourteen workloads, each written from a brief
 and the PostgreSQL documentation, without access to Interlock's code, cases
 or results, then checked separately in plain `psql`, and committed before
-Interlock ran on them once.
+Interlock's single scored run on them.
 
 *First set* (`blind/`, commit `a15886a`). The single run gave no
 score: Interlock's loader refused case 12, whose session ends inside an open
@@ -386,7 +386,8 @@ Details in `blind2/RESULT.md`.
 - The corpus was written alongside the tool. The first blind test's single
   run gave no score, and the second scored 10 of 14, with false alarms when
   an app statement queued behind the migration would also wait for a row
-  lock (see the evaluation above). One workload from a real project would be
+  lock, and one confirmed deadlock the answer says cannot form (see the
+  evaluation above). One workload from a real project would be
   a stronger test than any of them.
 - Time a statement spends without reading a table (`pg_sleep`) is not seen
   when its lock is measured, and an `UPDATE` that reaches many rows through
