@@ -457,12 +457,12 @@ the four safe ones made an app statement wait.
   Interlock cannot pause inside them. `CREATE INDEX CONCURRENTLY` and `DROP
   INDEX CONCURRENTLY` are run as brief, for the same reason, so an app
   statement that needs a lock they block during the build is missed.
-- A statement's hold is measured once, alone, on the setup. A statement that
-  does its long work before it takes a strong lock (a `DO` block that checks
-  data and then alters a table) is taken as holding that lock throughout,
-  which can raise a false alarm; and a hold that depends on what an app
-  session changed first (dropping the `CHECK` that lets `SET NOT NULL` skip
-  its scan) is not measured again.
+- A statement's hold is measured alone, on the setup, and again after the
+  app sessions' schema changes when there are any; long either way counts as
+  long, which can raise a false alarm for an order the app never runs. When
+  a statement reads one table and holds a strong lock on another, the read
+  is paused to see whether the lock is already held, except for another
+  session's temporary table, which cannot be paused and counts as long.
 
 ## Development
 
