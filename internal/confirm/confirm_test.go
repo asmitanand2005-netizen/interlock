@@ -316,3 +316,23 @@ func TestOnlyMigrationRemoved(t *testing.T) {
 		t.Error("a cancelled app statement went unseen")
 	}
 }
+
+// Only an experiment that showed the app would still wait, for an app
+// session, refutes a finding; one that was not tested, or failed another
+// way, does not.
+func TestWaitsAnyway(t *testing.T) {
+	for _, c := range []struct {
+		r    Result
+		want bool
+	}{
+		{Result{Why: "fixer.1 " + waitsAnyway + ", now for batch"}, true},
+		{Result{Why: "writer.1 " + waitsAnyway + ", and no session it waits for can go on"}, true},
+		{Result{Confirmed: true, Why: "writer.1 went through"}, false},
+		{Result{Untested: true, Why: "the experiment did not finish"}, false},
+		{Result{Why: "the migration's wait was not cancelled"}, false},
+	} {
+		if got := c.r.WaitsAnyway(); got != c.want {
+			t.Errorf("%+v: %v, want %v", c.r, got, c.want)
+		}
+	}
+}

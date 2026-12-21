@@ -40,6 +40,17 @@ type Result struct {
 	Why      string
 }
 
+// waitsAnyway is how an experiment says the victim still waited, for an
+// app session, with the migration taken out.
+const waitsAnyway = "still waits without the migration"
+
+// WaitsAnyway reports whether the experiment showed the app statement would
+// have waited even without the migration (for a row lock another app
+// session holds, say): the finding is refuted, not just unconfirmed.
+func (r Result) WaitsAnyway() bool {
+	return !r.Confirmed && !r.Untested && strings.Contains(r.Why, waitsAnyway)
+}
+
 func (r Result) String() string {
 	switch {
 	case r.Confirmed:
@@ -326,7 +337,7 @@ func runOn(v *oracle.Party, before, now exec.Snapshot, enabled []string) (step, 
 	for i := 0; i < len(chain); i++ {
 		for _, b := range now.Session(chain[i]).BlockedBy {
 			if !slices.Contains(before.Session(b).BlockedBy, workload.MigrationSession) {
-				return "", fmt.Sprintf("%s still waits without the migration, now for %s", v.Step, b)
+				return "", fmt.Sprintf("%s %s, now for %s", v.Step, waitsAnyway, b)
 			}
 			if !slices.Contains(chain, b) {
 				chain = append(chain, b)
@@ -338,7 +349,7 @@ func runOn(v *oracle.Party, before, now exec.Snapshot, enabled []string) (step, 
 			return id, ""
 		}
 	}
-	return "", fmt.Sprintf("%s still waits without the migration, and no session it waits for can go on", v.Step)
+	return "", fmt.Sprintf("%s %s, and no session it waits for can go on", v.Step, waitsAnyway)
 }
 
 // wentThrough judges how the victim's statement ended. One that was itself
@@ -406,6 +417,20 @@ func (c *Collector) Add(run *explore.Run) (confirmed bool, err error) {
 		confirmed = confirmed || f.Result.Confirmed
 	}
 	return confirmed, nil
+}
+
+// Excused reports whether every finding of a failing schedule was shown to
+// be one the app would have waited for anyway. Such a schedule does not
+// count against the migration; any other unconfirmed finding still does.
+func (c *Collector) Excused(run *explore.Run) bool {
+	fs := run.Report.Findings()
+	for _, e := range fs {
+		i := slices.IndexFunc(c.Found, func(f Found) bool { return f.Result.Event.Key() == e.Key() })
+		if i < 0 || !c.Found[i].Result.WaitsAnyway() {
+			return false
+		}
+	}
+	return len(fs) > 0
 }
 
 func sessionOf(step string) string {

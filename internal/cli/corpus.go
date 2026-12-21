@@ -71,7 +71,7 @@ func corpusExit(results []corpus.Result) int {
 			if code == ExitPass {
 				code = ExitIncomplete
 			}
-		case !r.Verdict.OK() || !r.AllConfirmed():
+		case !r.Verdict.OK() || !r.Refuted():
 			code = ExitFindings
 		}
 	}
@@ -92,12 +92,14 @@ func rowName(rel string) string {
 // the first failure when the expected one never did.
 func foundAt(r corpus.Result) string {
 	switch {
-	case r.Search == nil || r.Search.First == nil:
+	case r.Search == nil:
 		return "-"
 	case r.Search.Stopped != nil:
 		return fmt.Sprint(r.Search.Stopped.Preemptions)
+	case r.Failing != nil:
+		return fmt.Sprint(r.Failing.Preemptions)
 	}
-	return fmt.Sprint(r.Search.First.Preemptions)
+	return "-"
 }
 
 // schedules is the number run, then how many at each k.
@@ -134,6 +136,9 @@ func searchState(r corpus.Result) string {
 		s := "complete"
 		if r.Search.GaveUp > 0 {
 			s += fmt.Sprintf(", %d gave up safely", r.Search.GaveUp)
+		}
+		if r.Excused > 0 {
+			s += fmt.Sprintf(", %d excused (the app would have waited anyway)", r.Excused)
 		}
 		return s
 	case r.Search.Stopped != nil:

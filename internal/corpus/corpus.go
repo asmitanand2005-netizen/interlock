@@ -109,8 +109,13 @@ type Result struct {
 	// Confirmed holds one outcome for each different finding in the failing
 	// schedules the search ran, the expected one included.
 	Confirmed []confirm.Result
-	Err       error
-	Elapsed   time.Duration
+	// Failing is the first failing schedule that counts: one whose
+	// findings were not all shown to be waits the app would have had
+	// anyway. Excused counts the failing schedules that were.
+	Failing *explore.Run
+	Excused int
+	Err     error
+	Elapsed time.Duration
 }
 
 // Evaluate probes and explores one case. A broken run is a Result with
@@ -159,7 +164,19 @@ func (r *Result) run(ctx context.Context, srv *pg.Server, o Options) (err error)
 	// safe one until anything fails.
 	opts := explore.Options{Budget: o.Budget, StopWhen: func(run *explore.Run) (bool, error) {
 		_, err := findings.Add(run)
-		return w.Expect == "safe" || expected(w, findings.Found, true) != nil, err
+		if err != nil {
+			return true, err
+		}
+		// A schedule whose findings the app would have waited for anyway
+		// does not count, and the search goes on.
+		if findings.Excused(run) {
+			r.Excused++
+			return false, nil
+		}
+		if r.Failing == nil {
+			r.Failing = run
+		}
+		return w.Expect == "safe" || expected(w, findings.Found, true) != nil, nil
 	}}
 	if o.OnRun != nil {
 		opts.OnRun = func(tr *exec.Trace, rep oracle.Report, out explore.Outcome) { o.OnRun(plan, tr, rep, out) }
@@ -185,6 +202,12 @@ func (r *Result) run(ctx context.Context, srv *pg.Server, o Options) (err error)
 	return err
 }
 
+// Refuted reports whether every finding left unconfirmed was shown to be a
+// wait the app would have had anyway, so none counts against the migration.
+func (r Result) Refuted() bool {
+	return !slices.ContainsFunc(r.Confirmed, func(c confirm.Result) bool { return !c.Confirmed && !c.WaitsAnyway() })
+}
+
 // AllConfirmed reports whether no finding was left unconfirmed.
 func (r Result) AllConfirmed() bool {
 	return !slices.ContainsFunc(r.Confirmed, func(c confirm.Result) bool { return !c.Confirmed })
@@ -208,8 +231,8 @@ func (r *Result) judge() Verdict {
 		return Error
 	case r.Match != nil:
 		return Found
-	case r.Case.Workload.Expect == "safe" && r.Search.Failed > 0:
-		if len(r.Search.First.Report.Findings()) > 0 {
+	case r.Case.Workload.Expect == "safe" && r.Failing != nil:
+		if len(r.Failing.Report.Findings()) > 0 {
 			return FalseAlarm
 		}
 		return Failed
@@ -227,13 +250,13 @@ func (r Result) Saw() string {
 	switch {
 	case r.Match != nil:
 		return describe(*r.Match)
-	case r.Search == nil || r.Search.First == nil:
+	case r.Search == nil || r.Failing == nil:
 		return "nothing"
 	}
-	if f := r.Search.First.Report.Findings(); len(f) > 0 {
+	if f := r.Failing.Report.Findings(); len(f) > 0 {
 		return describe(f[0])
 	}
-	return strings.Join(r.Search.First.Report.Failures(), "; ")
+	return strings.Join(r.Failing.Report.Failures(), "; ")
 }
 
 // Expected is the label in the same words as Saw.

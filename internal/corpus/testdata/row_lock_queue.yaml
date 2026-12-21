@@ -1,0 +1,23 @@
+# The writer queues behind the migration's ADD COLUMN, but it updates the
+# row the picker locked, so it would wait for the picker anyway. The queue
+# stall the snapshot shows is refuted when the migration is taken out, so
+# it does not count: the workload is safe.
+version: 1
+name: row-lock-queue
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, total numeric);
+  INSERT INTO orders (total) SELECT g FROM generate_series(1, 100) g;
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+      hold: brief
+sessions:
+  picker:
+    statements:
+      - BEGIN
+      - SELECT * FROM orders WHERE id = 1 FOR UPDATE
+      - COMMIT
+  writer:
+    statements:
+      - UPDATE orders SET total = 0 WHERE id = 1
+expect: safe

@@ -272,6 +272,7 @@ func search(ctx context.Context, w *workload.Workload, dsn string, maxK int, opt
 	// have waited anyway, and a real stall may come later. A schedule that
 	// would fail without its findings too does end it.
 	var shown *explore.Run // the failing schedule to explain
+	failing := 0           // failing schedules that count: not excused
 	opts.StopWhen = func(run *explore.Run) (bool, error) {
 		confirmed, err := findings.Add(run)
 		rest := run.Report
@@ -280,16 +281,19 @@ func search(ctx context.Context, w *workload.Workload, dsn string, maxK int, opt
 		if real && shown == nil {
 			shown = run
 		}
+		if err != nil || real || !findings.Excused(run) {
+			failing++
+		}
 		return real, err
 	}
 	res, err := explore.Explore(ctx, srv, tpl, plan, explore.NewDFS(maxK), opts)
-	return conclude(out, plan, res, findings.Found, shown, maxK, opts, reproPath, err)
+	return conclude(out, plan, res, findings.Found, shown, failing, maxK, opts, reproPath, err)
 }
 
 // conclude prints the search's result, saves the reproduction file and picks
 // the exit code. What was found is printed even when the search then broke
 // with err.
-func conclude(out io.Writer, plan *workload.Plan, res *explore.Result, found []confirm.Found, shown *explore.Run, maxK int, opts explore.Options, reproPath string, err error) (int, error) {
+func conclude(out io.Writer, plan *workload.Plan, res *explore.Result, found []confirm.Found, shown *explore.Run, failing, maxK int, opts explore.Options, reproPath string, err error) (int, error) {
 	if err != nil && (res == nil || res.Failed == 0) {
 		return ExitError, err
 	}
@@ -319,6 +323,9 @@ func conclude(out io.Writer, plan *workload.Plan, res *explore.Result, found []c
 	if n := len(found); n > 0 && confirmed == 0 && err == nil {
 		sayf(out, "\nNo finding was confirmed (%d not confirmed): the migration was not shown to be the cause.\n", n)
 	}
+	if excused := res.Failed - failing; excused > 0 && err == nil {
+		sayf(out, "%d failing schedules had only findings the app would have waited for anyway; they do not count.\n", excused)
+	}
 	// After an error an unconfirmed finding may simply not have been tested.
 	if reproPath != "" && (err == nil || confirmed > 0) {
 		err = errors.Join(err, writeRepro(reproPath, plan, found, out))
@@ -327,7 +334,7 @@ func conclude(out io.Writer, plan *workload.Plan, res *explore.Result, found []c
 		return ExitError, err
 	}
 	switch {
-	case res.Failed > 0:
+	case failing > 0:
 		return ExitFindings, nil
 	case !res.Complete:
 		return ExitIncomplete, nil
