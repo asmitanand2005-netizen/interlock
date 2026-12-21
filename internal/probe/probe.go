@@ -288,9 +288,11 @@ func pauseAt(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workload.
 			break
 		}
 		select {
-		case <-ran:
+		case err := <-ran:
 			// It finished without reading the gated table: no pause, so
-			// nothing to learn from this table.
+			// nothing to learn from this table. Its own outcome does not
+			// matter; it is rolled back.
+			_ = err
 			_, _ = gate.Exec(bctx, "ROLLBACK")
 			_, _ = conn.Exec(context.WithoutCancel(ctx), "ROLLBACK")
 			return false, nil
@@ -302,7 +304,8 @@ func pauseAt(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workload.
 	if _, err := gate.Exec(bctx, "ROLLBACK"); err != nil {
 		return false, err
 	}
-	<-ran
+	runErr := <-ran
+	_ = runErr // rolled back below; its outcome does not matter
 	_, _ = conn.Exec(context.WithoutCancel(ctx), "ROLLBACK")
 	return held, nil
 }
