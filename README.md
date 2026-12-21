@@ -333,7 +333,7 @@ transaction (squawk gives no lock warning, a write waits for the held lock),
 and a foreign key whose stall lands on the parent table. Interlock gave the
 labelled answer on all three.
 
-**Blind tests.** Two sets of fourteen workloads, each written from a brief
+**Blind tests.** Three sets of fourteen workloads, each written from a brief
 and the PostgreSQL documentation, without access to Interlock's code, cases
 or results, then checked separately in plain `psql`, and committed before
 Interlock's single scored run on them.
@@ -357,6 +357,17 @@ confirmation then found it not caused by the migration, but any finding on a
 safe workload counts), and one `CREATE INDEX CONCURRENTLY` case where
 Interlock reported and confirmed a deadlock that the answer says cannot form.
 Details in `blind2/RESULT.md`.
+
+*Third set* (`blind3/`, the same commit `81d276b`, written after the second
+set's result with new situations to cover: advisory locks, row-change waits,
+lock upgrades, triggers, views, partitions, foreign keys, concurrent index
+builds, long app statements, isolation levels). Score: **11 of 14**. All 6
+stalls were found and confirmed; 5 of the 8 safe workloads passed, and in all
+8 an app statement waited for the migration. The 3 false alarms repeat the
+second set's two kinds: two row-lock cases (not confirmed by Interlock
+itself, but counted), and a `CREATE INDEX CONCURRENTLY` case with
+`lock_timeout` where Interlock again reported and confirmed a deadlock the
+answer says cannot form. Details in `blind3/RESULT.md`.
 
 ## Limits
 
@@ -383,12 +394,13 @@ Details in `blind2/RESULT.md`.
   but a smaller set needing two removals at once can be missed.
 - Searches run one at a time; running several in one process is not
   supported.
-- The corpus was written alongside the tool. The first blind test's single
-  run gave no score, and the second scored 10 of 14, with false alarms when
-  an app statement queued behind the migration would also wait for a row
-  lock, and one confirmed deadlock the answer says cannot form (see the
-  evaluation above). One workload from a real project would be
-  a stronger test than any of them.
+- The corpus was written alongside the tool. Of the blind tests, the first
+  single run gave no score, the second scored 10 of 14 and the third 11 of
+  14. Their false alarms were of two kinds: an app statement queued behind
+  the migration that would also wait for a row lock, and a confirmed
+  deadlock the answer says cannot form, on `CREATE INDEX CONCURRENTLY` with
+  `lock_timeout` (see the evaluation above). One workload from a real
+  project would be a stronger test than any of them.
 - Time a statement spends without reading a table (`pg_sleep`) is not seen
   when its lock is measured, and an `UPDATE` that reaches many rows through
   an index counts as a small batch.

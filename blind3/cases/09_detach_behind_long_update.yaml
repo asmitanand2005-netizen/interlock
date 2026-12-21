@@ -1,0 +1,31 @@
+# Expected: stall, queue-stall, queue-behind-write
+# Reasoning: DETACH PARTITION without CONCURRENTLY takes ACCESS EXCLUSIVE (sql-altertable.html:
+# ACCESS EXCLUSIVE "unless explicitly noted"; only CONCURRENTLY is noted). Order: rollup BEGIN, long
+# UPDATE of all 2025 rows via the parent (ROW EXCLUSIVE on metrics, explicit-locking.html 13.3.1);
+# migration waits behind it; dashboard SELECT (ACCESS SHARE) queues behind the migration (Table 13.2)
+# and takes no row locks, so it would not wait otherwise. Waited-for session holds ROW EXCLUSIVE.
+version: 1
+name: detach-partition-behind-long-update
+setup: |
+  CREATE TABLE metrics (day date NOT NULL, sensor int NOT NULL, value numeric NOT NULL) PARTITION BY RANGE (day);
+  CREATE TABLE metrics_2024 PARTITION OF metrics FOR VALUES FROM ('2024-01-01') TO ('2025-01-01');
+  CREATE TABLE metrics_2025 PARTITION OF metrics FOR VALUES FROM ('2025-01-01') TO ('2026-01-01');
+  INSERT INTO metrics (day, sensor, value) SELECT DATE '2024-01-01' + (g % 730), g % 50, g FROM generate_series(1, 40000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE metrics DETACH PARTITION metrics_2024
+      hold: brief
+sessions:
+  rollup:
+    statements:
+      - BEGIN
+      - UPDATE metrics SET value = value * 2 WHERE day >= DATE '2025-01-01'
+      - COMMIT
+  dashboard:
+    statements:
+      - SELECT count(*) FROM metrics WHERE day >= DATE '2025-06-01'
+expect: stall
+expect_finding: queue-stall
+mechanism: queue-behind-write
+assert:
+  - SELECT NOT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid = 'metrics_2024'::regclass)

@@ -1,0 +1,39 @@
+# Expected: stall, held-lock, held-across-group
+# Reasoning: the AFTER INSERT trigger on orders inserts into order_audit (trigger-definition.html), so
+# the app INSERT also needs ROW EXCLUSIVE on order_audit. Group [1, 2] runs both ALTER TABLEs in one
+# transaction; each takes ACCESS EXCLUSIVE on order_audit (sql-altertable.html), held to the group's
+# commit and conflicting with ROW EXCLUSIVE (explicit-locking.html, 13.3.1, Table 13.2). Order:
+# migration statement 1; writer's INSERT INTO orders fires the trigger and waits on order_audit;
+# migration statement 2; commit; then the INSERT proceeds.
+version: 1
+name: trigger-audit-group
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, customer_id int NOT NULL, total numeric NOT NULL);
+  CREATE TABLE order_audit (id bigserial PRIMARY KEY, order_id bigint NOT NULL, action text NOT NULL);
+  CREATE FUNCTION log_order() RETURNS trigger LANGUAGE plpgsql AS $body$
+  BEGIN
+    INSERT INTO order_audit (order_id, action) VALUES (NEW.id, TG_OP);
+    RETURN NEW;
+  END
+  $body$;
+  CREATE TRIGGER orders_audit AFTER INSERT ON orders FOR EACH ROW EXECUTE FUNCTION log_order();
+  INSERT INTO orders (customer_id, total) SELECT g % 300, g FROM generate_series(1, 3000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE order_audit ADD COLUMN actor text
+      hold: brief
+    - sql: ALTER TABLE order_audit ALTER COLUMN actor SET DEFAULT 'system'
+      hold: brief
+  group: [1, 2]
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (customer_id, total) VALUES (7, 42)
+  reporter:
+    statements:
+      - SELECT count(*) FROM orders WHERE customer_id = 7
+expect: stall
+expect_finding: held-lock
+mechanism: held-across-group
+assert:
+  - SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = 'order_audit' AND column_name = 'actor'

@@ -1,0 +1,31 @@
+# Expected: stall, queue-stall, queue-behind-read
+# Reasoning: ADD COLUMN takes ACCESS EXCLUSIVE on customers (sql-altertable.html, default level). An
+# INSERT into orders checks its foreign key (ddl-constraints.html 5.4.5) by reading customers: a read
+# lock there (explicit-locking.html 13.3.1). Order: checkout BEGIN, INSERT for customer 7 (lock on
+# customers kept to COMMIT); migration waits; storefront INSERT for customer 8 queues behind it on
+# customers (Table 13.2), and would not wait otherwise. On customers checkout only read: a read.
+version: 1
+name: child-insert-queues-behind-parent-add-column
+setup: |
+  CREATE TABLE customers (id int PRIMARY KEY, name text NOT NULL);
+  INSERT INTO customers SELECT g, 'customer ' || g FROM generate_series(1, 100) g;
+  CREATE TABLE orders (id bigserial PRIMARY KEY, customer_id int NOT NULL REFERENCES customers (id), amount numeric NOT NULL);
+  INSERT INTO orders (customer_id, amount) SELECT 1 + g % 100, g FROM generate_series(1, 2000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE customers ADD COLUMN loyalty_tier text
+      hold: brief
+sessions:
+  checkout:
+    statements:
+      - BEGIN
+      - INSERT INTO orders (customer_id, amount) VALUES (7, 49.90)
+      - COMMIT
+  storefront:
+    statements:
+      - INSERT INTO orders (customer_id, amount) VALUES (8, 15.00)
+expect: stall
+expect_finding: queue-stall
+mechanism: queue-behind-read
+assert:
+  - SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = 'customers' AND column_name = 'loyalty_tier'

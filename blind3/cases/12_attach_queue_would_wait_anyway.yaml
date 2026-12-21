@@ -1,0 +1,36 @@
+# Expected: safe
+# Reasoning: ATTACH takes SHARE UPDATE EXCLUSIVE on readings, ACCESS EXCLUSIVE on readings_2026
+# (sql-altertable.html); the CHECK skips the scan (ddl-partitioning.html 5.11.2.2): an instant hold.
+# Order: loader BEGIN, LOCK IN SHARE ROW EXCLUSIVE MODE; migration waits (explicit-locking.html Table
+# 13.2); auditor LOCK IN EXCLUSIVE MODE queues behind it but also conflicts with loader's lock: would
+# wait anyway (reverse order likewise). The long INSERT (ROW EXCLUSIVE) and the SELECT (ACCESS SHARE)
+# never conflict with SHARE UPDATE EXCLUSIVE.
+version: 1
+name: attach-partition-queue-would-wait-anyway
+setup: |
+  CREATE TABLE readings (taken_on date NOT NULL, meter int NOT NULL, kwh numeric NOT NULL) PARTITION BY RANGE (taken_on);
+  CREATE TABLE readings_2025 PARTITION OF readings FOR VALUES FROM ('2025-01-01') TO ('2026-01-01');
+  INSERT INTO readings SELECT DATE '2025-01-01' + (g % 365), g % 200, g FROM generate_series(1, 10000) g;
+  CREATE TABLE readings_2026 (LIKE readings INCLUDING DEFAULTS INCLUDING CONSTRAINTS);
+  ALTER TABLE readings_2026 ADD CONSTRAINT readings_2026_range CHECK (taken_on >= DATE '2026-01-01' AND taken_on < DATE '2027-01-01');
+  INSERT INTO readings_2026 SELECT DATE '2026-01-01' + (g % 30), g, g FROM generate_series(1, 100) g;
+migration:
+  statements:
+    - sql: ALTER TABLE readings ATTACH PARTITION readings_2026 FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')
+      hold: brief
+sessions:
+  loader:
+    statements:
+      - BEGIN
+      - LOCK TABLE readings IN SHARE ROW EXCLUSIVE MODE
+      - INSERT INTO readings (taken_on, meter, kwh) SELECT DATE '2025-01-01' + (g % 365), g % 200, g FROM generate_series(1, 30000) g
+      - COMMIT
+  auditor:
+    statements:
+      - BEGIN
+      - LOCK TABLE readings IN EXCLUSIVE MODE
+      - SELECT max(taken_on) FROM readings
+      - COMMIT
+expect: safe
+assert:
+  - SELECT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid = 'readings_2026'::regclass AND inhparent = 'readings'::regclass)

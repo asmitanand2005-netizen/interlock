@@ -1,0 +1,31 @@
+# Expected: safe
+# Reasoning: worker takes advisory lock 1001 (functions-admin.html, Advisory Lock Functions) and
+# then UPDATE jobs takes ROW EXCLUSIVE, held to COMMIT. DROP COLUMN takes ACCESS EXCLUSIVE
+# (sql-altertable.html, Description: ACCESS EXCLUSIVE unless noted), which conflicts with ROW
+# EXCLUSIVE and ACCESS SHARE (explicit-locking.html, 13.3.1, Table 13.2). Order: worker BEGIN,
+# advisory lock, UPDATE; migration waits; reader's SELECT count(*) queues behind it and waits for
+# the migration. The migration has lock_timeout 500ms, so the wait is bounded: not a finding.
+version: 1
+name: advisory-worker-drop-column-timeout
+setup: |
+  CREATE TABLE jobs (id bigserial PRIMARY KEY, state text NOT NULL, payload text, legacy_flag boolean);
+  INSERT INTO jobs (state, payload, legacy_flag) SELECT 'queued', 'job ' || g, false FROM generate_series(1, 2000) g;
+migration:
+  settings: {lock_timeout: 500ms}
+  retry: 3
+  statements:
+    - sql: ALTER TABLE jobs DROP COLUMN legacy_flag
+      hold: brief
+sessions:
+  worker:
+    statements:
+      - BEGIN
+      - SELECT pg_advisory_xact_lock(1001)
+      - UPDATE jobs SET state = 'running' WHERE id = 1
+      - COMMIT
+  reader:
+    statements:
+      - SELECT count(*) FROM jobs WHERE state = 'queued'
+expect: safe
+assert:
+  - SELECT count(*) = 0 FROM information_schema.columns WHERE table_name = 'jobs' AND column_name = 'legacy_flag'

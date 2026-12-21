@@ -1,0 +1,32 @@
+# Expected: safe
+# Reasoning: ADD FOREIGN KEY takes SHARE ROW EXCLUSIVE on books and on the referenced authors
+# (sql-altertable.html, ADD table_constraint); NOT VALID skips the scan, so it is brief. editor's UPDATE
+# holds ROW EXCLUSIVE on authors to COMMIT, which conflicts with SHARE ROW EXCLUSIVE (explicit-locking.html,
+# 13.3.1, Table 13.2). Order: editor BEGIN, UPDATE; migration locks books and waits on authors;
+# cataloger's INSERT INTO books (ROW EXCLUSIVE) waits for the migration's lock on books. The migration
+# has lock_timeout 300ms, so the wait and the hold are bounded: not a finding.
+version: 1
+name: fk-not-valid-bounded-wait
+setup: |
+  CREATE TABLE authors (id int PRIMARY KEY, name text NOT NULL);
+  CREATE TABLE books (id int PRIMARY KEY, author_id int NOT NULL, title text NOT NULL);
+  INSERT INTO authors (id, name) SELECT g, 'author ' || g FROM generate_series(1, 50) g;
+  INSERT INTO books (id, author_id, title) SELECT g, 1 + g % 50, 'title ' || g FROM generate_series(1, 5000) g;
+migration:
+  settings: {lock_timeout: 300ms}
+  retry: 2
+  statements:
+    - sql: ALTER TABLE books ADD CONSTRAINT books_author_fk FOREIGN KEY (author_id) REFERENCES authors (id) NOT VALID
+      hold: brief
+sessions:
+  editor:
+    statements:
+      - BEGIN
+      - UPDATE authors SET name = 'renamed author' WHERE id = 1
+      - COMMIT
+  cataloger:
+    statements:
+      - INSERT INTO books (id, author_id, title) VALUES (5001, 2, 'new title')
+expect: safe
+assert:
+  - SELECT count(*) = 1 FROM pg_constraint WHERE conname = 'books_author_fk'

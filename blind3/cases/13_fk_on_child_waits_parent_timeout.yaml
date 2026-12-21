@@ -1,0 +1,32 @@
+# Expected: safe
+# Reasoning: ADD FOREIGN KEY takes SHARE ROW EXCLUSIVE on books and on authors (sql-altertable.html);
+# NOT VALID skips the scan: brief. Order: editor BEGIN, UPDATE author 3 (ROW EXCLUSIVE,
+# explicit-locking.html 13.3.1); migration locks books, then waits on authors (Table 13.2); catalog
+# INSERT into books (ROW EXCLUSIVE) waits for the migration's lock on books. lock_timeout bounds the
+# wait and so the hold: not a finding. The FK key share on author 3 is compatible with editor's
+# non-key UPDATE (13.3.2).
+version: 1
+name: child-fk-add-waits-on-parent-with-timeout
+setup: |
+  CREATE TABLE authors (id int PRIMARY KEY, name text NOT NULL);
+  INSERT INTO authors SELECT g, 'author ' || g FROM generate_series(1, 50) g;
+  CREATE TABLE books (id bigserial PRIMARY KEY, author_id int NOT NULL, title text NOT NULL);
+  INSERT INTO books (author_id, title) SELECT 1 + g % 50, 'book ' || g FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 500ms}
+  retry: 2
+  statements:
+    - sql: ALTER TABLE books ADD CONSTRAINT books_author_fk FOREIGN KEY (author_id) REFERENCES authors (id) NOT VALID
+      hold: brief
+sessions:
+  editor:
+    statements:
+      - BEGIN
+      - UPDATE authors SET name = 'renamed author' WHERE id = 3
+      - COMMIT
+  catalog:
+    statements:
+      - INSERT INTO books (author_id, title) VALUES (3, 'new title')
+expect: safe
+assert:
+  - SELECT count(*) = 1 FROM pg_constraint WHERE conname = 'books_author_fk'

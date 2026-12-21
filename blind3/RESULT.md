@@ -1,0 +1,63 @@
+# Third blind test: result
+
+## The single run
+
+Commit `81d276b`, PostgreSQL 16.16, 21 Dec 2026, run once from the repository root after the cases, answers and check were committed (`6cabee4`):
+
+```
+interlock corpus -k 2 -budget 1000 blind3/cases
+```
+
+Exit code 1, in 154 seconds. Output, exactly as printed:
+
+```
+14 workloads, k <= 2, at most 1000 schedules each
+
+workload                                     expected                               found                                  verdict     k   schedules (per k)        confirmed  search
+01_advisory_worker_drop_column               nothing                                nothing                                passed      -   94 (6+44+44)             -          complete, 13 gave up safely
+02_row_wait_rename_column                    nothing                                queue-stall (queue-behind-write)       FALSE ALARM 1   11 (6+5)                 0 of 1     stopped at the finding
+    queue-stall: NOT CONFIRMED: deposit.1 still waits without the migration, now for teller
+03_read_then_write_create_index              held-lock                              held-lock                              found       1   3 (2+1)                  1 of 1     stopped at the finding
+04_trigger_audit_group                       held-lock (held-across-group)          held-lock (held-across-group)          found       1   8 (6+2)                  1 of 1     stopped at the finding
+05_view_update_behind_share_lock             nothing                                nothing                                passed      -   20 (6+12+2)              -          complete
+06_fk_not_valid_bounded_wait                 nothing                                nothing                                passed      -   59 (6+30+23)             -          complete, 10 gave up safely
+07_for_update_set_default                    queue-stall (queue-behind-read)        queue-stall (queue-behind-read)        found       1   10 (6+4)                 1 of 1     stopped at the finding
+08_cic_waits_rr_snapshot                     held-lock                              held-lock                              found       1   16 (6+10)                1 of 1     stopped at the finding
+09_detach_behind_long_update                 queue-stall (queue-behind-write)       queue-stall (queue-behind-write)       found       1   11 (6+5)                 1 of 1     stopped at the finding
+10_child_insert_queues_on_parent             queue-stall (queue-behind-read)        queue-stall (queue-behind-read)        found       1   10 (6+4)                 1 of 1     stopped at the finding
+11_cic_waits_writer_timeout                  nothing                                deadlock                               FALSE ALARM 1   42 (24+18)               1 of 1     stopped at the finding
+12_attach_queue_would_wait_anyway            nothing                                nothing                                passed      -   126 (6+40+80)            -          complete
+13_fk_on_child_waits_parent_timeout          nothing                                nothing                                passed      -   59 (6+30+23)             -          complete, 10 gave up safely
+14_serializable_view_row_wait                nothing                                queue-stall (queue-behind-write)       FALSE ALARM 1   14 (6+8)                 0 of 1     stopped at the finding
+    queue-stall: NOT CONFIRMED: teller.2 still waits without the migration, now for settlement
+
+14 workloads in 2m34s
+  safe/cases             5 of 8 as expected
+  stall/cases            6 of 6 as expected
+  queue-behind-read      2 of 2 found
+  queue-behind-write     1 of 1 found
+  held-lock              2 of 2 found
+  held-across-group      1 of 1 found
+findings confirmed by taking the migration out: 7 of 9
+  safe/cases             1 of 3
+  stall/cases            6 of 6
+safe workloads where an app statement did wait for the migration: 8 of 8
+hold: measured, agreeing with the workloads in 15 of 15 statements
+```
+
+## Score
+
+**11 of 14**, by the rule stated in `README.md` before the run (`found` or `passed` is right; anything else is wrong):
+
+- Stalls: 6 of 6 found, each with the labelled finding and mechanism, and each confirmed by taking the migration out.
+- Safe: 5 of 8 right (01, 05, 06, 12, 13). In all 8, an app statement did wait for the migration, so a false alarm was possible in each.
+- False alarms: 3 (02, 11, 14).
+
+## The three false alarms
+
+They repeat the two kinds of false alarm the second set found:
+
+- **02 and 14**: an app statement queued behind the migration would also wait for another transaction's row lock. Interlock reported a queue stall in each, and its own confirmation reported it NOT CONFIRMED: with the migration taken out, the statement still waits for the row. `corpus` counts any finding on a safe workload as a false alarm.
+- **11** expected safe: `CREATE INDEX CONCURRENTLY` with `lock_timeout`, waiting for an open writer while an app `ANALYZE` waits for it. Interlock reported and confirmed a deadlock, as it did for the second set's case 04, a similar workload written separately. The answer and the check in `psql` say no deadlock forms. This has not been examined further.
+
+The cases, the answers and this score do not change. A later fix to Interlock is reported separately, as a later result.
