@@ -114,7 +114,7 @@ func TestRewriteOfDeadRows(t *testing.T) {
 func TestIndexCopyIsARewrite(t *testing.T) {
 	before := map[uint32]relation{1: {name: "orders", filenode: 10}, 2: {name: "orders_pkey", filenode: 11}}
 	after := map[uint32]relation{1: {name: "orders", filenode: 10}, 2: {name: "orders_pkey", filenode: 12}}
-	if hold, why := judge("ALTER INDEX orders_pkey SET TABLESPACE fast", before, after, true); hold != workload.HoldLong {
+	if hold, why, _ := judge("ALTER INDEX orders_pkey SET TABLESPACE fast", before, after, true); hold != workload.HoldLong {
 		t.Errorf("%s (%s), want long", hold, why)
 	}
 }
@@ -220,5 +220,58 @@ CREATE TRIGGER audit BEFORE TRUNCATE ON orders FOR EACH STATEMENT EXECUTE FUNCTI
 				t.Errorf("%s (%s), want %s (%s)", h.Measured, h.Why, c.want, c.why)
 			}
 		})
+	}
+}
+
+// A statement that reads one table and only then takes a strong lock on
+// another holds that lock briefly; one that locks first and then reads
+// holds it throughout. The probe pauses the read to tell them apart.
+func TestLockBeforeOrAfterTheRead(t *testing.T) {
+	const brief, long = workload.HoldBrief, workload.HoldLong
+	for _, c := range []struct {
+		name, sql, want, why string
+	}{
+		{"read, then lock", "DO $$ BEGIN PERFORM sum(total) FROM orders; ALTER TABLE customers ADD COLUMN note text; END $$", brief, "before it locks customers"},
+		{"lock, then read", "DO $$ BEGIN LOCK TABLE customers IN ACCESS EXCLUSIVE MODE; PERFORM sum(total) FROM orders; END $$", long, "scanned orders"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := measure(t, tables+rows, nil, sql(c.sql)...)[0]
+			if h.Measured != c.want || !strings.Contains(h.Why, c.why) {
+				t.Errorf("%s (%s), want %s (%s)", h.Measured, h.Why, c.want, c.why)
+			}
+		})
+	}
+}
+
+// A hold that depends on the app's schema change is measured after it too:
+// with the CHECK that proves the column not null dropped by an app session,
+// SET NOT NULL has to scan.
+func TestHoldAfterAnAppSchemaChange(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	srv, err := pg.Open(ctx, pg.DSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = srv.Close(context.Background()) }()
+	tpl, err := srv.NewTemplate(ctx, tables+rows+"ALTER TABLE orders ADD CONSTRAINT present CHECK (user_id IS NOT NULL);")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tpl.Drop(context.Background()) }()
+	w := &workload.Workload{
+		Migration: workload.Migration{Statements: sql("ALTER TABLE orders ALTER COLUMN user_id SET NOT NULL")},
+		Sessions:  map[string]workload.Session{"maintenance": {Statements: []string{"ALTER TABLE orders DROP CONSTRAINT present", "SELECT count(*) FROM orders"}}},
+	}
+	holds, err := Measure(ctx, srv, tpl, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := holds[0]; h.Measured != workload.HoldLong || !strings.Contains(h.Why, "after an app session's schema change") {
+		t.Errorf("%s (%s), want long after the app's change", h.Measured, h.Why)
+	}
+	w.Sessions = map[string]workload.Session{"reader": {Statements: []string{"SELECT count(*) FROM orders"}}}
+	if holds, err = Measure(ctx, srv, tpl, w); err != nil || holds[0].Measured != workload.HoldBrief {
+		t.Errorf("with no app schema change: %+v, %v", holds, err)
 	}
 }
