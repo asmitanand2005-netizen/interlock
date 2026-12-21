@@ -333,16 +333,30 @@ transaction (squawk gives no lock warning, a write waits for the held lock),
 and a foreign key whose stall lands on the parent table. Interlock gave the
 labelled answer on all three.
 
-**Blind test.** Fourteen workloads written from a brief and the PostgreSQL
-documentation, without access to Interlock's code, cases or results, then
-checked separately in plain `psql`, and committed before Interlock ran on them
-(`blind/`). The single run gave no
+**Blind tests.** Two sets of fourteen workloads, each written from a brief
+and the PostgreSQL documentation, without access to Interlock's code, cases
+or results, then checked separately in plain `psql`, and committed before
+Interlock ran on them once.
+
+*First set* (`blind/`, commit `a15886a`). The single run gave no
 score: Interlock's loader refused case 12, whose session ends inside an open
 transaction, which the brief had wrongly said was allowed, and `corpus` stops
 at the first file it refuses. Run afterwards one file at a time on the same
 commit, reported apart from that score: the 13 other cases all gave the
 labelled answer, 7 of 7 stalls and 6 of 6 safe, with a false alarm possible
 in each of the 6. Details in `blind/RESULT.md`.
+
+*Second set* (`blind2/`, commit `81d276b`, after the brief was corrected
+against the loader; all 14 loaded). Score: **10 of 14**. All 7 stalls were
+found with the labelled finding and mechanism, and confirmed. 3 of the 7 safe
+workloads passed; in all 7 an app statement waited for the migration, so a
+false alarm was possible in each. The 4 false alarms: three cases where an
+app statement queued behind the migration would also wait for another
+session's row lock (Interlock reported a queue stall, and its own
+confirmation then found it not caused by the migration, but any finding on a
+safe workload counts), and one `CREATE INDEX CONCURRENTLY` case where
+Interlock reported and confirmed a deadlock that the answer says cannot form.
+Details in `blind2/RESULT.md`.
 
 ## Limits
 
@@ -369,9 +383,11 @@ in each of the 6. Details in `blind/RESULT.md`.
   but a smaller set needing two removals at once can be missed.
 - Searches run one at a time; running several in one process is not
   supported.
-- The corpus was written alongside the tool, and the blind test's single run
-  gave no score (see the evaluation above); one workload from a real project
-  would be a stronger test than either.
+- The corpus was written alongside the tool. The first blind test's single
+  run gave no score, and the second scored 10 of 14, with false alarms when
+  an app statement queued behind the migration would also wait for a row
+  lock (see the evaluation above). One workload from a real project would be
+  a stronger test than any of them.
 - Time a statement spends without reading a table (`pg_sleep`) is not seen
   when its lock is measured, and an `UPDATE` that reaches many rows through
   an index counts as a small batch.
