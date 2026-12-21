@@ -293,7 +293,7 @@ func concurrentlyOff(sql string) bool {
 // runs as one plain step. Comments and string literals are ignored.
 func NoTransaction(sql string) bool {
 	s := strings.TrimSpace(strings.TrimRight(Normalize(sql), "; "))
-	return noTransactionRE.MatchString(s) && !(reindexTableRE.MatchString(s) && concurrentlyOff(sql))
+	return noTransactionRE.MatchString(s) && (!reindexTableRE.MatchString(s) || !concurrentlyOff(sql))
 }
 
 var concurrentlyRE = regexp.MustCompile(`\bCONCURRENTLY\b`)
