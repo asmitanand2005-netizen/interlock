@@ -296,16 +296,13 @@ func NoTransaction(sql string) bool {
 	return noTransactionRE.MatchString(s) && !(reindexTableRE.MatchString(s) && concurrentlyOff(sql))
 }
 
-var (
-	vacuumFullRE   = regexp.MustCompile(`^VACUUM\b.*\bFULL\b`)
-	fullOffRE      = regexp.MustCompile(`\bFULL (FALSE|OFF|0)\b`)
-	concurrentlyRE = regexp.MustCompile(`\bCONCURRENTLY\b`)
-)
+var concurrentlyRE = regexp.MustCompile(`\bCONCURRENTLY\b`)
 
 // LocksThroughout reports whether a statement holds a lock that blocks the
 // app for as long as it works, and yet runs only outside a transaction:
-// VACUUM FULL, CLUSTER with no table, and REINDEX of a schema, database or
-// system without CONCURRENTLY. The engine can pause a migration between
+// every VACUUM (FULL takes ACCESS EXCLUSIVE; a plain one holds SHARE UPDATE
+// EXCLUSIVE, which blocks an app's SHARE lock or ANALYZE), CLUSTER with no
+// table, and REINDEX of a schema, database or system without CONCURRENTLY. The engine can pause a migration between
 // two statements but not inside one, so it cannot play an app statement
 // against that lock, and no search over such a workload means anything.
 func LocksThroughout(sql string) bool {
@@ -315,7 +312,7 @@ func LocksThroughout(sql string) bool {
 	s := Normalize(sql)
 	switch {
 	case strings.HasPrefix(s, "VACUUM"):
-		return vacuumFullRE.MatchString(s) && !fullOffRE.MatchString(s)
+		return true
 	case strings.HasPrefix(s, "CLUSTER"):
 		return true
 	case strings.HasPrefix(s, "REINDEX"):

@@ -493,8 +493,8 @@ func TestLocksThroughout(t *testing.T) {
 	for sql, want := range map[string]bool{
 		"VACUUM FULL orders":                         true,
 		"vacuum (analyze, full) orders":              true,
-		"VACUUM (FULL off) orders":                   false,
-		"VACUUM orders":                              false,
+		"VACUUM (FULL off) orders":                   true, // a plain VACUUM holds SHARE UPDATE EXCLUSIVE throughout
+		"VACUUM orders":                              true,
 		"CLUSTER":                                    true,
 		"CLUSTER orders USING orders_pkey":           false, // runs in a transaction: hold long
 		"REINDEX SCHEMA public":                      true,
