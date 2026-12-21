@@ -1,0 +1,29 @@
+# Modelled on Mattermost's migration 000243_create_channelmembers_scheme_admin_index.up.sql
+# (https://github.com/mattermost/mattermost/blob/6cd22bd12d0a292dc20f0fcf7128be0c71b894aa/server/channels/db/migrations/postgres/000243_create_channelmembers_scheme_admin_index.up.sql), on simplified tables.
+# The app sessions are a model of the traffic, not captured traffic.
+# Expected: safe
+# Reasoning:
+#   As 04: SHARE UPDATE EXCLUSIVE blocks none of the app's statements.
+version: 1
+name: mattermost-channelmembers-scheme-admin-index
+source: https://github.com/mattermost/mattermost/blob/6cd22bd12d0a292dc20f0fcf7128be0c71b894aa/server/channels/db/migrations/postgres/000243_create_channelmembers_scheme_admin_index.up.sql
+setup: |
+  CREATE TABLE channels (id text PRIMARY KEY, name text NOT NULL, createat bigint NOT NULL, lastpostat bigint NOT NULL DEFAULT 0);
+  CREATE TABLE channelmembers (channelid text NOT NULL REFERENCES channels (id), userid text NOT NULL, schemeadmin boolean NOT NULL DEFAULT false, autotranslation boolean, msgcount bigint NOT NULL DEFAULT 0, PRIMARY KEY (channelid, userid));
+  CREATE TABLE posts (id text PRIMARY KEY, channelid text NOT NULL, userid text NOT NULL, createat bigint NOT NULL, message varchar(65535) NOT NULL DEFAULT '');
+  INSERT INTO channels SELECT 'c' || g, 'channel ' || g, g, g FROM generate_series(1, 200) g;
+  INSERT INTO channelmembers (channelid, userid) SELECT 'c' || (1 + g % 200), 'u' || g FROM generate_series(1, 2000) g;
+  INSERT INTO posts SELECT 'p' || g, 'c' || (1 + g % 200), 'u' || (1 + g % 2000), g, 'hello ' || g FROM generate_series(1, 5000) g;
+migration:
+  statements:
+    - sql: CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_channelmembers_channel_id_scheme_admin ON channelmembers (channelid, userid) WHERE schemeadmin = true
+sessions:
+  export:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM channelmembers
+      - COMMIT
+  viewer:
+    statements:
+      - UPDATE channelmembers SET msgcount = msgcount + 1 WHERE channelid = 'c1' AND userid = 'u200'
+expect: safe

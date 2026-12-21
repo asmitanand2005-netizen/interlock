@@ -1,0 +1,38 @@
+# Modelled on Mattermost's migration 000221_add_disable_join_leave_messages_to_channels.up.sql
+# (https://github.com/mattermost/mattermost/blob/6cd22bd12d0a292dc20f0fcf7128be0c71b894aa/server/channels/db/migrations/postgres/000221_add_disable_join_leave_messages_to_channels.up.sql), on simplified tables.
+# The app sessions are a model of the traffic, not captured traffic.
+# Expected: stall, queue-stall, queue-behind-read
+# Reasoning:
+#   ADD COLUMN with a constant default changes only the catalog (PostgreSQL 11
+#   and later), but takes ACCESS EXCLUSIVE on channels (sql-altertable.html).
+#   With the export's transaction holding ACCESS SHARE, the migration waits,
+#   and the poster's UPDATE of channels (ROW EXCLUSIVE) queues behind it
+#   (explicit-locking.html, Table 13.2). No lock_timeout is set in the file.
+version: 1
+name: mattermost-add-disable-join-leave-messages
+source: https://github.com/mattermost/mattermost/blob/6cd22bd12d0a292dc20f0fcf7128be0c71b894aa/server/channels/db/migrations/postgres/000221_add_disable_join_leave_messages_to_channels.up.sql
+setup: |
+  CREATE TABLE channels (id text PRIMARY KEY, name text NOT NULL, createat bigint NOT NULL, lastpostat bigint NOT NULL DEFAULT 0);
+  CREATE TABLE channelmembers (channelid text NOT NULL REFERENCES channels (id), userid text NOT NULL, schemeadmin boolean NOT NULL DEFAULT false, autotranslation boolean, msgcount bigint NOT NULL DEFAULT 0, PRIMARY KEY (channelid, userid));
+  CREATE TABLE posts (id text PRIMARY KEY, channelid text NOT NULL, userid text NOT NULL, createat bigint NOT NULL, message varchar(65535) NOT NULL DEFAULT '');
+  INSERT INTO channels SELECT 'c' || g, 'channel ' || g, g, g FROM generate_series(1, 200) g;
+  INSERT INTO channelmembers (channelid, userid) SELECT 'c' || (1 + g % 200), 'u' || g FROM generate_series(1, 2000) g;
+  INSERT INTO posts SELECT 'p' || g, 'c' || (1 + g % 200), 'u' || (1 + g % 2000), g, 'hello ' || g FROM generate_series(1, 5000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE channels ADD COLUMN IF NOT EXISTS disablejoinleavemessages boolean NOT NULL DEFAULT false
+sessions:
+  export:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM channels
+      - COMMIT
+  poster:
+    statements:
+      - BEGIN
+      - INSERT INTO posts (id, channelid, userid, createat, message) VALUES ('p-new', 'c1', 'u1', 99999, 'hi')
+      - UPDATE channels SET lastpostat = 99999 WHERE id = 'c1'
+      - COMMIT
+expect: stall
+expect_finding: queue-stall
+mechanism: queue-behind-read
