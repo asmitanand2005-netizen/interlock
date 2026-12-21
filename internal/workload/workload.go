@@ -231,26 +231,39 @@ func (w *Workload) SessionNames() []string {
 
 var settingNameRE = regexp.MustCompile(`^[a-z_][a-z0-9_.]*$`)
 
-// durationRE is a PostgreSQL duration: a number with an optional unit
-// (milliseconds when none).
-var durationRE = regexp.MustCompile(`^([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?\s*(us|ms|s|min|h|d)?$`)
+// durationRE is a PostgreSQL duration: a decimal number with an optional
+// unit (milliseconds when none). An integer with a leading zero is left
+// out: PostgreSQL reads 010 as octal, and 08 not at all.
+var durationRE = regexp.MustCompile(`^(0|[1-9][0-9]*|[0-9]*\.[0-9]*)([eE][-+]?[0-9]+)?\s*(us|ms|s|min|h|d)?$`)
 
-var msPerUnit = map[string]float64{"us": 0.001, "": 1, "ms": 1, "s": 1000, "min": 60000, "h": 3600000, "d": 86400000}
+// timeUnits are PostgreSQL's time units in milliseconds, each with the next
+// smaller one, to which a fractional value is rounded first.
+var timeUnits = map[string]struct{ ms, smaller float64 }{
+	"d": {86400000, 3600000}, "h": {3600000, 60000}, "min": {60000, 1000},
+	"s": {1000, 1}, "ms": {1, 0.001}, "us": {0.001, 0}, "": {1, 0},
+}
 
-// lockTimeoutMS reads a lock_timeout the way PostgreSQL 16 does: converted
-// to whole milliseconds, rounding half to even. It must come to at least
-// 1ms, since 0 means "no timeout" (so 500us or 0.5ms is not the safe form
-// it looks like), and fit in an int, or the server refuses it.
+// lockTimeoutMS reads a lock_timeout the way PostgreSQL 16 does: a
+// fractional value is rounded to a whole number of the next smaller unit
+// (0.008min to 0s), then to whole milliseconds, both half to even. It must
+// come to at least 1ms, since 0 means "no timeout" (so 500us, 0.5ms or
+// 0.008min is not the safe form it looks like), and fit in an int, or the
+// server refuses it.
 func lockTimeoutMS(v string) (int64, bool) {
 	m := durationRE.FindStringSubmatch(strings.TrimSpace(v))
-	if m == nil {
+	if m == nil || m[1] == "." {
 		return 0, false
 	}
 	f, err := strconv.ParseFloat(m[1]+m[2], 64)
 	if err != nil {
 		return 0, false
 	}
-	ms := math.RoundToEven(f * msPerUnit[m[3]])
+	u := timeUnits[m[3]]
+	ms := f * u.ms
+	if u.smaller > 0 {
+		ms = math.RoundToEven(ms/u.smaller) * u.smaller
+	}
+	ms = math.RoundToEven(ms)
 	if ms < 1 || ms > math.MaxInt32 {
 		return 0, false
 	}
