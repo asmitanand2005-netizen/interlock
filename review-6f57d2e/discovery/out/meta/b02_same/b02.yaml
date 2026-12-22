@@ -1,0 +1,24 @@
+version: 1
+name: b02
+setup: "CREATE TABLE orders (id bigserial PRIMARY KEY, customer_id int NOT NULL, total numeric NOT NULL);\nCREATE TABLE order_audit (id bigserial PRIMARY KEY, order_id bigint NOT NULL, total numeric NOT NULL);\nCREATE FUNCTION audit_order() RETURNS trigger LANGUAGE plpgsql AS $fn$\nBEGIN\n  INSERT INTO order_audit (order_id, total) VALUES (NEW.id, NEW.total);\n  RETURN NEW;\nEND\n$fn$;\nCREATE TRIGGER orders_audit AFTER INSERT ON orders FOR EACH ROW EXECUTE FUNCTION audit_order();\nINSERT INTO orders (customer_id, total) SELECT g % 100, g FROM generate_series(1, 2000) g;\n"
+migration:
+  statements:
+  - sql: ALTER TABLE order_audit ADD COLUMN source text
+    hold: brief
+sessions:
+  auditor:
+    statements:
+    - BEGIN
+    - SELECT count(*) FROM order_audit
+    - COMMIT
+  checkout:
+    statements:
+    - INSERT INTO orders (customer_id, total) VALUES (1, 10)
+assert:
+- SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = 'order_audit' AND column_name = 'source'
+check:
+  k: 2
+  budget: 6000
+expect: stall
+expect_finding: queue-stall
+mechanism: queue-behind-read

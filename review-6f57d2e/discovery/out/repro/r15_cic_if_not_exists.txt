@@ -1,0 +1,10 @@
+$ interlock check /srv/review/repro/r15_cic_if_not_exists.yaml
+hold: migration.1 brief (runs outside a transaction, so it is one step whatever it reads)
+workload r15-cic-if-not-exists: 2 sessions, 4 steps
+k=0: 2 schedules, complete
+k=1: 4 schedules, complete
+k=2: 1 schedules, complete
+7 schedules run in 1.321s: 6 passed, 1 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (7 schedules)
+
+[exit 0] [1.5s]

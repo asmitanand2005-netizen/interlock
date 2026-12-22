@@ -1,0 +1,33 @@
+version: 1
+name: b15
+setup: 'CREATE TABLE customers (id int PRIMARY KEY, email text NOT NULL);
+
+  CREATE TABLE old_invoices (id int PRIMARY KEY, customer_id int NOT NULL REFERENCES customers (id));
+
+  INSERT INTO customers SELECT g, ''u'' || g || ''@example.com'' FROM generate_series(1, 500) g;
+
+  INSERT INTO old_invoices SELECT g, g % 500 + 1 FROM generate_series(1, 500) g;
+
+  '
+migration:
+  statements:
+  - sql: DROP TABLE old_invoices
+    hold: brief
+  - sql: CREATE TABLE zz_after (id int)
+sessions:
+  profile:
+    statements:
+    - BEGIN
+    - UPDATE customers SET email = 'new@example.com' WHERE id = 3
+    - COMMIT
+  login:
+    statements:
+    - SELECT email FROM customers WHERE id = 9
+assert:
+- SELECT to_regclass('old_invoices') IS NULL
+check:
+  k: 2
+  budget: 6000
+expect: stall
+expect_finding: queue-stall
+mechanism: queue-behind-write

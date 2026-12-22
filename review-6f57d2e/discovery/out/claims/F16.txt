@@ -1,0 +1,4 @@
+25 caught   scans not seen                                            2.0s --- FAIL: TestMeasure (0.00s)
+45 caught   the migration is never taken out                          2.8s --- FAIL: TestFindingsAreConfirmed (0.00s)
+2 of 2 planted bugs caught
+[exit 0]

@@ -1,0 +1,21 @@
+$ interlock check /srv/review/repro/r09_control_no_first_read.yaml
+hold: migration.1 long (scanned orders)
+workload r09-control: 2 sessions, 4 steps
+k=0: 2 schedules, complete
+k=1: 1 schedules, not complete
+3 schedules run in 698ms: 2 passed, 0 gave up safely, 1 failed
+FAIL: found at k=1 after 547ms
+schedule: migration.1.begin migration.1 reader.1 migration.1.commit
+
+HELD LOCK on table customers, seen after step reader.1
+  migration  holds  ACCESS EXCLUSIVE  migration.1  DO $$ BEGIN ALTER TABLE customers ADD COLUMN note text; PERFORM sum(t...
+  reader     waits  ACCESS SHARE      reader.1     SELECT name FROM customers WHERE id = 1                                   <- blocked by the migration's lock
+  The migration keeps ACCESS EXCLUSIVE on customers until its transaction commits (hold: long).
+  Fix: keep the migration's transaction short, or move its slow part out of the locked transaction.
+
+Counted, not findings: 0 bounded stall(s), 0 brief held lock(s), 0 timeout(s)
+RESULT: FAIL
+  held-lock after step reader.1
+held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), reader.1 went through; sessions that were not waiting stayed as they were
+
+[exit 1] [1.0s]

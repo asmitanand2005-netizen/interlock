@@ -1,0 +1,35 @@
+version: 1
+name: b13
+setup: 'CREATE TABLE orders (id bigserial PRIMARY KEY, total int NOT NULL);
+
+  CREATE TABLE orders_archive (id bigint NOT NULL, total int NOT NULL);
+
+  INSERT INTO orders (total) SELECT g FROM generate_series(1, 500) g;
+
+  INSERT INTO orders_archive SELECT g, g FROM generate_series(1, 5000) g;
+
+  '
+migration:
+  group:
+  - 1
+  - 2
+  statements:
+  - sql: ALTER TABLE orders ADD COLUMN archived boolean
+    hold: brief
+  - sql: CREATE INDEX orders_archive_id ON orders_archive (id)
+    hold: long
+sessions:
+  s2_checkout:
+    statements:
+    - INSERT INTO orders (total) VALUES (10)
+  s1_lookup:
+    statements:
+    - SELECT total FROM orders WHERE id = 5
+assert:
+- SELECT count(*) = 1 FROM pg_indexes WHERE indexname = 'orders_archive_id'
+check:
+  k: 2
+  budget: 6000
+expect: stall
+expect_finding: held-lock
+mechanism: held-across-group

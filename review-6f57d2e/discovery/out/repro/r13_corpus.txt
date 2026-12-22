@@ -1,0 +1,15 @@
+$ interlock corpus /srv/review/repro/r13_refuted_scored_found.yaml
+1 workloads, k <= 2, at most 1000 schedules each
+
+workload                                     expected                               found                                  verdict     k   schedules (per k)        confirmed  search
+.                                            queue-stall (queue-behind-read)        queue-stall (queue-behind-read)        found       -   20 (6+12+2)              0 of 1     complete, 1 excused (the app would have waited anyway)
+    queue-stall: NOT CONFIRMED: worker.1 still waits without the migration, now for claimer
+
+1 workloads in 4s
+  stall/repro            1 of 1 as expected
+  queue-behind-read      1 of 1 found
+findings confirmed by taking the migration out: 0 of 1
+  stall/repro            0 of 1
+hold: measured, agreeing with the workloads in 0 of 0 statements
+
+[exit 0] [4.4s]

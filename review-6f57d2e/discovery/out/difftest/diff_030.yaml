@@ -1,0 +1,23 @@
+version: 1
+name: diff_030
+setup: |
+  CREATE TABLE t (id int PRIMARY KEY, v int);
+  INSERT INTO t SELECT g, g FROM generate_series(1, 200) g;
+  CREATE TABLE u (id int PRIMARY KEY, t_id int REFERENCES t (id));
+  INSERT INTO u SELECT g, g FROM generate_series(1, 50) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 1
+  statements:
+    - sql: ALTER TABLE t ALTER COLUMN v SET DEFAULT 0
+      hold: brief
+sessions:
+  app1:
+    statements:
+      - SELECT count(*) FROM t
+      - SELECT count(*) FROM u
+  app2:
+    statements:
+      - BEGIN
+      - INSERT INTO t (id) VALUES (1002)
+      - COMMIT

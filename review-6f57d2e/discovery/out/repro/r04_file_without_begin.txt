@@ -1,0 +1,11 @@
+$ interlock check /srv/review/repro/r04_file_without_begin.yaml
+hold: migration.1 brief (no scan and no rewrite)
+hold: migration.2 brief (no scan and no rewrite)
+workload r04-file-without-begin: 3 sessions, 6 steps
+k=0: 6 schedules, complete
+k=1: 44 schedules, complete
+k=2: 94 schedules, complete
+144 schedules run in 29.54s: 122 passed, 22 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (144 schedules)
+
+[exit 0] [29.7s]

@@ -1,0 +1,7 @@
+pgtest: dropped 1 leftover database(s): [interlock_tpl_b443bace]
+--- FAIL: TestStaleRefutation (0.00s)
+    r17_stale_refutation_test.go:31: a schedule whose own experiment failed another way was excused by an earlier schedule's refutation
+FAIL
+FAIL	github.com/asmitanand2005-netizen/interlock/internal/confirm	0.071s
+FAIL
+[exit 1]

@@ -1,0 +1,8 @@
+hold: migration.1 brief (no scan and no rewrite)
+workload add-column-safe: 3 sessions, 5 steps
+k=0: 6 schedules, complete
+k=1: 38 schedules, complete
+k=2: 36 schedules, complete
+80 schedules run in 20.779s: 68 passed, 12 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (80 schedules)
+[exit 0]

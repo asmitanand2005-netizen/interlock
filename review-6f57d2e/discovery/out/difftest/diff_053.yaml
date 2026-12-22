@@ -1,0 +1,21 @@
+version: 1
+name: diff_053
+setup: |
+  CREATE TABLE t (id int PRIMARY KEY, v int);
+  INSERT INTO t SELECT g, g FROM generate_series(1, 200) g;
+  CREATE TABLE u (id int PRIMARY KEY, t_id int REFERENCES t (id));
+  INSERT INTO u SELECT g, g FROM generate_series(1, 50) g;
+migration:
+  statements:
+    - sql: ALTER TABLE t ALTER COLUMN v SET DEFAULT 0
+      hold: brief
+sessions:
+  app1:
+    statements:
+      - SELECT count(*) FROM t
+      - UPDATE t SET id = id WHERE id = 2
+  app2:
+    statements:
+      - BEGIN
+      - UPDATE t SET id = id WHERE id = 1
+      - COMMIT

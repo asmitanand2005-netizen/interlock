@@ -1,0 +1,34 @@
+$ interlock check /srv/review/repro/r12_app_deadlock_blamed.yaml
+hold: migration.1 brief (no scan and no rewrite)
+workload r12-app-deadlock: 3 sessions, 9 steps
+k=0: 6 schedules, complete
+k=1: 87 schedules, complete
+k=2: 378 schedules, complete
+471 schedules run in 3m36.443s: 244 passed, 150 gave up safely, 77 failed
+FAIL: found at k=1 after 7.843s
+schedule: holder.1 holder.2 migration.1 worker.1 worker.2 worker.3 holder.3 holder.4 worker.4
+
+BOUNDED STALL on table t, seen after step worker.3 (recorded, not a finding)
+  holder     holds  ROW EXCLUSIVE     holder.2     UPDATE t SET v = v + 1 WHERE id = 1
+  migration  waits  ACCESS EXCLUSIVE  migration.1  ALTER TABLE t ADD COLUMN x int
+  worker     waits  ROW EXCLUSIVE     worker.3     UPDATE t SET v = v + 1 WHERE id = 1  <- queued behind the migration
+  The migration has lock_timeout 2s, so it gives up after at most that long and worker goes ahead.
+
+DEADLOCK between holder and migration and worker, seen after step holder.3
+  migration  waits  ACCESS EXCLUSIVE on t  migration.1  ALTER TABLE t ADD COLUMN x int
+  PostgreSQL breaks a deadlock with 40P01; which statements it aborts depends on timing, so only the cycle is compared.
+  Fix: take locks in the same order in the migration and the app, or have the migration lock every table it needs in its first statement.
+
+APP DEADLOCK between holder and worker, seen after step holder.3 (recorded, not a finding)
+  PostgreSQL breaks a deadlock with 40P01; which statements it aborts depends on timing, so only the cycle is compared.
+  Aborted this run: holder.3.
+  The cycle's waits are not relation locks (row locks, say), so they are not shown.
+
+Counted, not findings: 1 bounded stall(s), 0 brief held lock(s), 0 timeout(s)
+RESULT: FAIL
+  deadlock after step holder.3
+deadlock: NOT CONFIRMED: worker.3 was aborted by a deadlock without the migration too
+
+No finding was confirmed (1 not confirmed): the migration was not shown to be the cause.
+
+[exit 1] [216.6s]

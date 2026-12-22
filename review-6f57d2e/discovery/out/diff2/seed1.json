@@ -1,0 +1,58 @@
+[
+ {
+  "i": 0,
+  "kind": "group",
+  "exit": 1,
+  "sec": 3.1,
+  "mig": [
+   "CREATE INDEX i1 ON orders (total)",
+   "ALTER TABLE orders ADD CONSTRAINT c2 CHECK (total >= 0)"
+  ],
+  "timeout": true,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app2.2 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app2.2 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 1,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 1.3,
+  "mig": [
+   "ALTER TABLE orders ADD CONSTRAINT c1 CHECK (total >= 0) NOT VALID"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 2,
+  "kind": "group",
+  "exit": 0,
+  "sec": 4.5,
+  "mig": [
+   "ALTER TABLE customers ALTER COLUMN credit SET STATISTICS 200",
+   "ALTER TABLE events ADD COLUMN x2 int"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ }
+]

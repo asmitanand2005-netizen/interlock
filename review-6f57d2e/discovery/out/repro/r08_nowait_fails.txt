@@ -1,0 +1,10 @@
+$ interlock check /srv/review/repro/r08_nowait_fails.yaml
+hold: migration.1 long (scanned orders)
+workload r08-nowait: 2 sessions, 7 steps
+k=0: 2 schedules, complete
+k=1: 5 schedules, complete
+k=2: 10 schedules, complete
+17 schedules run in 3.271s: 17 passed, 0 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (17 schedules)
+
+[exit 0] [3.5s]

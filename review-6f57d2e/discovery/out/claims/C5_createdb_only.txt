@@ -1,0 +1,4 @@
+hold: migration.1 brief (no scan and no rewrite)
+workload add-column-unsafe: 3 sessions, 5 steps
+interlock: schedule 1 ([]): session migration: set deadlock_timeout: ERROR: permission denied to set parameter "deadlock_timeout" (SQLSTATE 42501)
+[exit 2]

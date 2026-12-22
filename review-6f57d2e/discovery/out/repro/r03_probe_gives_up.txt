@@ -1,0 +1,11 @@
+$ interlock check /srv/review/repro/r03_probe_gives_up.yaml
+hold: migration.1 runs as hold: brief, not probed: ERROR: invalid transaction termination (SQLSTATE 2D000)
+hold: migration.2 runs as hold: brief, not probed: statement 1 failed
+workload r03-probe-gives-up: 2 sessions, 3 steps
+k=0: 2 schedules, complete
+k=1: 1 schedules, complete
+k=2: 0 schedules, complete
+3 schedules run in 552ms: 3 passed, 0 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (3 schedules)
+
+[exit 0] [0.7s]

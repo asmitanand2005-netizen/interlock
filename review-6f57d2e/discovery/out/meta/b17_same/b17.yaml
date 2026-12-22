@@ -1,0 +1,27 @@
+version: 1
+name: b17
+setup: 'CREATE TABLE accounts (id int PRIMARY KEY, email text NOT NULL, email_lower text);
+
+  INSERT INTO accounts (id, email) SELECT g, ''User'' || g || ''@Example.com'' FROM generate_series(1, 3000) g;
+
+  '
+migration:
+  statements:
+  - sql: UPDATE accounts SET email_lower = lower(email) WHERE email_lower IS NULL
+    hold: long
+sessions:
+  signup:
+    statements:
+    - INSERT INTO accounts VALUES (900001, 'New@Example.com', 'new@example.com')
+  profile:
+    statements:
+    - UPDATE accounts SET email = 'Changed@Example.com' WHERE id = 77
+  login:
+    statements:
+    - SELECT id FROM accounts WHERE id = 77
+check:
+  k: 2
+  budget: 6000
+expect: stall
+expect_finding: held-lock
+mechanism: held-lock

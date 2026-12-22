@@ -1,0 +1,2 @@
+p=$1; m=$2; export INTERLOCK_DSN="postgres://interlock:interlock@127.0.0.1:$p/interlock?sslmode=disable"; i=0
+for f in /srv/disc/out/difftest/*.yaml; do i=$((i+1)); [ $((i%2)) = $m ] || continue; /home/claude/bin/interlock explore -k 2 -budget 1000 $f > /tmp/t$m 2>&1; c=$?; t=$(grep -c lock_timeout $f); echo "$(basename $f) $c timeout=$t $(grep -oE '^(queue-stall|held-lock|deadlock): [A-Z ]+' /tmp/t$m | sort -u | tr '\n' ',')"; done > /srv/disc/out/tally$m.txt

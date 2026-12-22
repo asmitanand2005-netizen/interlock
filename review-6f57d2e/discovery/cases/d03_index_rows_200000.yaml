@@ -1,0 +1,13 @@
+version: 1
+name: d03-index-rows-200000
+setup: |
+  CREATE TABLE orders (id bigint, user_id int, total numeric);
+  INSERT INTO orders SELECT g, g % 100, g FROM generate_series(1, 200000) g;
+migration:
+  statements:
+    - sql: CREATE INDEX orders_total ON orders ((total::text), user_id, id)
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+check: {k: 2, budget: 1000}

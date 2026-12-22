@@ -1,0 +1,22 @@
+$ interlock explore -k 2 -budget 3000 -o /srv/disc/out/diff2/s7_11.repro.yaml /srv/disc/out/diff2/s7_11.yaml
+hold: migration.1 long (rewrote customers, customers_pkey)
+workload d: 2 sessions, 7 steps
+k=0: 2 schedules, complete
+k=1: 1 schedules, not complete
+3 schedules run in 928ms: 2 passed, 0 gave up safely, 1 failed
+FAIL: found at k=1 after 733ms
+schedule: migration.1.begin migration.1 app1.1 app1.2 app1.3 migration.1.commit app1.4
+
+HELD LOCK on table customers, seen after step app1.3
+  migration  holds  ACCESS EXCLUSIVE  migration.1  ALTER TABLE customers ALTER COLUMN credit TYPE bigint
+  app1       waits  SHARE             app1.3       LOCK TABLE customers IN SHARE MODE                     <- blocked by the migration's lock
+  The migration keeps ACCESS EXCLUSIVE on customers until its transaction commits (hold: long).
+  Fix: add a new column, backfill it in batches, then swap the names; each DDL with lock_timeout. (A binary-coercible change, such as varchar(n) to text, skips the rewrite and needs none of this.)
+
+Counted, not findings: 0 bounded stall(s), 0 brief held lock(s), 0 timeout(s)
+RESULT: FAIL
+  held-lock after step app1.3
+held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.3 went through; sessions that were not waiting stayed as they were
+wrote /srv/disc/out/diff2/s7_11.repro.yaml
+
+[exit 1] [1.2s]

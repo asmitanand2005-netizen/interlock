@@ -1,0 +1,117 @@
+== regressions/01_add_column.yaml
+hold: migration.1 brief (no scan and no rewrite)
+workload add-column-check: 3 sessions, 5 steps
+k=0: 6 schedules, complete
+k=1: 38 schedules, complete
+k=2: 36 schedules, complete
+80 schedules run in 19.102s: 68 passed, 12 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (80 schedules)
+
+== regressions/02_add_column_volatile_default.yaml
+hold: migration.1 brief (no scan and no rewrite)
+hold: migration.2 brief (no scan and no rewrite)
+hold: migration.3 brief (no scan and no rewrite)
+hold: migration.4 brief (no scan and no rewrite)
+workload add-column-volatile-default-check: 2 sessions, 7 steps
+k=0: 2 schedules, complete
+k=1: 9 schedules, complete
+k=2: 16 schedules, complete
+27 schedules run in 5.854s: 25 passed, 2 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (27 schedules)
+
+== regressions/03_create_index.yaml
+hold: migration.1 brief (runs outside a transaction, so it is one step whatever it reads)
+workload create-index-check: 2 sessions, 4 steps
+k=0: 2 schedules, complete
+k=1: 2 schedules, complete
+k=2: 0 schedules, complete
+4 schedules run in 773ms: 4 passed, 0 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (4 schedules)
+
+== regressions/04_drop_index.yaml
+hold: migration.1 brief (runs outside a transaction, so it is one step whatever it reads)
+workload drop-index-check: 3 sessions, 5 steps
+k=0: 6 schedules, complete
+k=1: 12 schedules, complete
+k=2: 2 schedules, complete
+20 schedules run in 4.318s: 20 passed, 0 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (20 schedules)
+
+== regressions/05_change_column_type.yaml
+hold: migration.1 brief (no scan and no rewrite)
+hold: migration.2 brief (no scan and no rewrite)
+hold: migration.3 brief (no scan and no rewrite)
+hold: migration.4 brief (no scan and no rewrite)
+hold: migration.5 brief (no scan and no rewrite)
+hold: migration.6 brief (no scan and no rewrite)
+workload change-column-type-check: 2 sessions, 9 steps
+k=0: 2 schedules, complete
+k=1: 11 schedules, complete
+k=2: 38 schedules, complete
+51 schedules run in 12.712s: 45 passed, 6 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (51 schedules)
+
+== regressions/06_set_not_null.yaml
+hold: migration.1 brief (no scan and no rewrite)
+hold: migration.2 long (scanned orders)
+hold: migration.3 brief (no scan and no rewrite)
+hold: migration.4 brief (no scan and no rewrite)
+workload set-not-null-check: 2 sessions, 9 steps
+k=0: 2 schedules, complete
+k=1: 11 schedules, complete
+k=2: 38 schedules, complete
+51 schedules run in 12.106s: 45 passed, 6 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (51 schedules)
+
+== regressions/07_add_check.yaml
+hold: migration.1 brief (no scan and no rewrite)
+hold: migration.2 long (scanned orders)
+workload add-check-check: 2 sessions, 7 steps
+k=0: 2 schedules, complete
+k=1: 9 schedules, complete
+k=2: 12 schedules, complete
+23 schedules run in 4.941s: 22 passed, 1 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (23 schedules)
+
+== regressions/08_add_foreign_key.yaml
+hold: migration.1 brief (no scan and no rewrite)
+hold: migration.2 long (scanned customers, orders)
+workload add-foreign-key-check: 3 sessions, 8 steps
+k=0: 6 schedules, complete
+k=1: 60 schedules, complete
+k=2: 104 schedules, complete
+170 schedules run in 39.881s: 158 passed, 12 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (170 schedules)
+
+== regressions/09_hold_one_wait_on_another.yaml
+hold: migration.1 brief (no scan and no rewrite)
+hold: migration.2 brief (no scan and no rewrite)
+workload hold-one-wait-on-another-check: 3 sessions, 6 steps
+k=0: 6 schedules, complete
+k=1: 44 schedules, complete
+k=2: 94 schedules, complete
+144 schedules run in 34.641s: 122 passed, 22 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (144 schedules)
+
+== regressions/10_two_ddls_one_transaction.yaml
+hold: migration.1 brief (no scan and no rewrite)
+hold: migration.2 brief (no scan and no rewrite)
+workload two-ddls-one-transaction-check: 2 sessions, 5 steps
+k=0: 2 schedules, complete
+k=1: 7 schedules, complete
+k=2: 10 schedules, complete
+19 schedules run in 4.264s: 17 passed, 2 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (19 schedules)
+
+10 checks:
+  exit 0  regressions/01_add_column.yaml
+  exit 0  regressions/02_add_column_volatile_default.yaml
+  exit 0  regressions/03_create_index.yaml
+  exit 0  regressions/04_drop_index.yaml
+  exit 0  regressions/05_change_column_type.yaml
+  exit 0  regressions/06_set_not_null.yaml
+  exit 0  regressions/07_add_check.yaml
+  exit 0  regressions/08_add_foreign_key.yaml
+  exit 0  regressions/09_hold_one_wait_on_another.yaml
+  exit 0  regressions/10_two_ddls_one_transaction.yaml
+[exit 0]

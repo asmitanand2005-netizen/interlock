@@ -1,0 +1,16 @@
+version: 1
+name: diff_010
+setup: |
+  CREATE TABLE t (id int PRIMARY KEY, v int);
+  INSERT INTO t SELECT g, g FROM generate_series(1, 200) g;
+  CREATE TABLE u (id int PRIMARY KEY, t_id int REFERENCES t (id));
+  INSERT INTO u SELECT g, g FROM generate_series(1, 50) g;
+migration:
+  statements:
+    - sql: ALTER TABLE t RENAME COLUMN v TO w
+      hold: brief
+sessions:
+  app1:
+    statements:
+      - INSERT INTO u (id, t_id) VALUES (1000, 3)
+      - INSERT INTO t (id) VALUES (1001)

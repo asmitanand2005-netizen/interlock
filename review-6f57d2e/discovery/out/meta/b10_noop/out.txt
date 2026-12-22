@@ -1,0 +1,12 @@
+$ interlock corpus -k 2 -budget 6000 /srv/disc/out/meta/b10_noop/b10.yaml
+1 workloads, k <= 2, at most 6000 schedules each
+
+workload                                     expected                               found                                  verdict     k   schedules (per k)        confirmed  search
+.                                            nothing                                nothing                                passed      -   334 (6+63+265)           -          complete, 32 gave up safely
+
+1 workloads in 1m19s
+  safe/b10_noop          1 of 1 as expected
+safe workloads where an app statement did wait for the migration: 1 of 1
+hold: measured, agreeing with the workloads in 0 of 0 statements
+
+[exit 0] [79.1s]

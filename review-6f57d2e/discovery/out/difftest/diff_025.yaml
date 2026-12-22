@@ -1,0 +1,22 @@
+version: 1
+name: diff_025
+setup: |
+  CREATE TABLE t (id int PRIMARY KEY, v int);
+  INSERT INTO t SELECT g, g FROM generate_series(1, 200) g;
+  CREATE TABLE u (id int PRIMARY KEY, t_id int REFERENCES t (id));
+  INSERT INTO u SELECT g, g FROM generate_series(1, 50) g;
+migration:
+  statements:
+    - sql: DROP INDEX IF EXISTS nothing_here
+      hold: brief
+sessions:
+  app1:
+    statements:
+      - BEGIN
+      - SELECT * FROM t WHERE id = 2 FOR SHARE
+      - COMMIT
+  app2:
+    statements:
+      - BEGIN
+      - SELECT * FROM t WHERE id = 2 FOR SHARE
+      - COMMIT

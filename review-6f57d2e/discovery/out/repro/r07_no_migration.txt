@@ -1,0 +1,9 @@
+$ interlock check /srv/review/repro/r07_no_migration.yaml
+workload r07-no-migration: 2 sessions, 4 steps
+k=0: 2 schedules, complete
+k=1: 2 schedules, complete
+k=2: 0 schedules, complete
+4 schedules run in 758ms: 4 passed, 0 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (4 schedules)
+
+[exit 0] [0.9s]

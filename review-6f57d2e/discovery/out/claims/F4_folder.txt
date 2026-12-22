@@ -1,0 +1,12 @@
+== /srv/review/repro/r06_nested/10_ok.yaml
+hold: migration.1 brief (runs outside a transaction, so it is one step whatever it reads)
+workload r06-ok: 2 sessions, 2 steps
+k=0: 2 schedules, complete
+k=1: 0 schedules, complete
+k=2: 0 schedules, complete
+2 schedules run in 375ms: 2 passed, 0 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (2 schedules)
+
+1 checks:
+  exit 0  /srv/review/repro/r06_nested/10_ok.yaml
+[exit 0]

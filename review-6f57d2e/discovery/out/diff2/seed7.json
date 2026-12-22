@@ -1,0 +1,1100 @@
+[
+ {
+  "i": 0,
+  "kind": "long",
+  "exit": 0,
+  "sec": 7.9,
+  "mig": [
+   "CREATE INDEX i1 ON orders (total)"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 1,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 13.2,
+  "mig": [
+   "DROP INDEX IF EXISTS orders_customer"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 2,
+  "kind": "group",
+  "exit": 0,
+  "sec": 3.2,
+  "mig": [
+   "ALTER TABLE events ATTACH PARTITION events_3 FOR VALUES FROM (200) TO (300)",
+   "CREATE OR REPLACE VIEW big_orders AS SELECT * FROM orders WHERE total > 20"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 3,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 52.0,
+  "mig": [
+   "ALTER TABLE customers ALTER COLUMN credit SET DEFAULT 1"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 4,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 0.8,
+  "mig": [
+   "ALTER TABLE customers ALTER COLUMN credit SET STATISTICS 200"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 5,
+  "kind": "group",
+  "exit": 1,
+  "sec": 1.2,
+  "mig": [
+   "CREATE OR REPLACE VIEW big_orders AS SELECT * FROM orders WHERE total > 20",
+   "ALTER TABLE orders ADD CONSTRAINT f2 FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID"
+  ],
+  "timeout": false,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.2 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app1.2 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 6,
+  "kind": "long",
+  "exit": 1,
+  "sec": 1.3,
+  "mig": [
+   "CREATE INDEX i1 ON orders (total)"
+  ],
+  "timeout": false,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.2 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app1.2 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 7,
+  "kind": "group",
+  "exit": 1,
+  "sec": 3.6,
+  "mig": [
+   "CREATE OR REPLACE VIEW big_orders AS SELECT * FROM orders WHERE total > 20",
+   "DROP INDEX IF EXISTS orders_customer"
+  ],
+  "timeout": true,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app2.2 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app2.2 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 8,
+  "kind": "long",
+  "exit": 1,
+  "sec": 4.6,
+  "mig": [
+   "ALTER TABLE orders ADD CONSTRAINT c1 CHECK (total >= 0)"
+  ],
+  "timeout": false,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.4 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app1.4 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 9,
+  "kind": "long",
+  "exit": 0,
+  "sec": 145.6,
+  "mig": [
+   "ALTER TABLE events ATTACH PARTITION events_3 FOR VALUES FROM (200) TO (300)"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 10,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 37.5,
+  "mig": [
+   "ALTER TABLE customers ALTER COLUMN credit SET STATISTICS 200"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 11,
+  "kind": "long",
+  "exit": 1,
+  "sec": 1.2,
+  "mig": [
+   "ALTER TABLE customers ALTER COLUMN credit TYPE bigint"
+  ],
+  "timeout": false,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.3 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app1.3 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 12,
+  "kind": "group",
+  "exit": 1,
+  "sec": 3.3,
+  "mig": [
+   "ALTER TABLE orders ADD CONSTRAINT c1 CHECK (total >= 0) NOT VALID",
+   "ALTER TABLE customers ALTER COLUMN credit SET STATISTICS 200"
+  ],
+  "timeout": false,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.2 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app1.2 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 13,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 1.0,
+  "mig": [
+   "ALTER TABLE events ADD COLUMN x1 int"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 14,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 107.9,
+  "mig": [
+   "ALTER TABLE orders ADD COLUMN x1 text"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 15,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 4.7,
+  "mig": [
+   "ALTER TABLE audit ADD COLUMN x1 int"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 16,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 43.7,
+  "mig": [
+   "ALTER TABLE customers ADD COLUMN x1 int DEFAULT 3"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 17,
+  "kind": "group",
+  "exit": 1,
+  "sec": 3.7,
+  "mig": [
+   "ALTER TABLE audit ADD COLUMN x1 int",
+   "CREATE INDEX i2 ON orders (total)"
+  ],
+  "timeout": false,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.3 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app1.3 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 18,
+  "kind": "long",
+  "exit": 1,
+  "sec": 1.1,
+  "mig": [
+   "ALTER TABLE customers ALTER COLUMN credit TYPE bigint"
+  ],
+  "timeout": false,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.2 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app1.2 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 19,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 17.4,
+  "mig": [
+   "ALTER TABLE orders ADD CONSTRAINT f1 FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 20,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 2.2,
+  "mig": [
+   "ALTER TABLE orders ADD COLUMN x1 text"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 21,
+  "kind": "group",
+  "exit": 1,
+  "sec": 3.3,
+  "mig": [
+   "DROP INDEX IF EXISTS orders_customer",
+   "ALTER TABLE customers ALTER COLUMN credit SET STATISTICS 200"
+  ],
+  "timeout": true,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.2 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app1.2 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 22,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 1.1,
+  "mig": [
+   "ALTER TABLE orders ADD CONSTRAINT f1 FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 23,
+  "kind": "long",
+  "exit": 0,
+  "sec": 64.8,
+  "mig": [
+   "ALTER TABLE orders ADD CONSTRAINT f1 FOREIGN KEY (customer_id) REFERENCES customers (id)"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 24,
+  "kind": "group",
+  "exit": 0,
+  "sec": 4.6,
+  "mig": [
+   "ALTER TABLE events ADD COLUMN x1 int",
+   "ALTER TABLE audit ADD COLUMN x2 int"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 25,
+  "kind": "group",
+  "exit": 1,
+  "sec": 1.2,
+  "mig": [
+   "ALTER TABLE audit ADD COLUMN x1 int",
+   "ALTER TABLE orders ADD CONSTRAINT f2 FOREIGN KEY (customer_id) REFERENCES customers (id)"
+  ],
+  "timeout": false,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.3 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app1.3 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 26,
+  "kind": "long",
+  "exit": 0,
+  "sec": 33.9,
+  "mig": [
+   "ALTER TABLE orders ADD CONSTRAINT c1 CHECK (total >= 0)"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 27,
+  "kind": "group",
+  "exit": 0,
+  "sec": 62.9,
+  "mig": [
+   "ALTER TABLE orders ADD CONSTRAINT f1 FOREIGN KEY (customer_id) REFERENCES customers (id)",
+   "CREATE OR REPLACE VIEW big_orders AS SELECT * FROM orders WHERE total > 20"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 28,
+  "kind": "group",
+  "exit": 1,
+  "sec": 3.4,
+  "mig": [
+   "ALTER TABLE audit ADD COLUMN x1 int",
+   "DROP INDEX IF EXISTS orders_customer"
+  ],
+  "timeout": true,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.2 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app1.2 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 29,
+  "kind": "long",
+  "exit": 0,
+  "sec": 1.1,
+  "mig": [
+   "ALTER TABLE events ATTACH PARTITION events_3 FOR VALUES FROM (200) TO (300)"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 30,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 1.2,
+  "mig": [
+   "DROP INDEX IF EXISTS orders_customer"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 31,
+  "kind": "long",
+  "exit": 0,
+  "sec": 63.7,
+  "mig": [
+   "CREATE INDEX i1 ON orders (total)"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 32,
+  "kind": "long",
+  "exit": 0,
+  "sec": 7.6,
+  "mig": [
+   "ALTER TABLE orders ADD CONSTRAINT f1 FOREIGN KEY (customer_id) REFERENCES customers (id)"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 33,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 1.9,
+  "mig": [
+   "ALTER TABLE orders ADD COLUMN x1 text"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 34,
+  "kind": "group",
+  "exit": 0,
+  "sec": 10.6,
+  "mig": [
+   "ALTER TABLE customers ALTER COLUMN credit TYPE bigint",
+   "ALTER TABLE events ADD COLUMN x2 int"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 35,
+  "kind": "group",
+  "exit": 1,
+  "sec": 1.1,
+  "mig": [
+   "CREATE INDEX i1 ON orders (total)",
+   "ALTER TABLE orders ADD CONSTRAINT f2 FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID"
+  ],
+  "timeout": false,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.2 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app1.2 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 36,
+  "kind": "group",
+  "exit": 1,
+  "sec": 3.7,
+  "mig": [
+   "ALTER TABLE events ADD COLUMN x1 int",
+   "CREATE OR REPLACE VIEW big_orders AS SELECT * FROM orders WHERE total > 20"
+  ],
+  "timeout": false,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app2.1 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app2.1 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 37,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 29.4,
+  "mig": [
+   "CREATE OR REPLACE VIEW big_orders AS SELECT * FROM orders WHERE total > 20"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 38,
+  "kind": "long",
+  "exit": 1,
+  "sec": 3.2,
+  "mig": [
+   "CREATE INDEX i1 ON orders (total)"
+  ],
+  "timeout": true,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.2 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app1.2 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 39,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 1.3,
+  "mig": [
+   "ALTER TABLE orders ADD CONSTRAINT c1 CHECK (total >= 0) NOT VALID"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 40,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 1.7,
+  "mig": [
+   "ALTER TABLE customers ALTER COLUMN credit SET DEFAULT 1"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 41,
+  "kind": "group",
+  "exit": 0,
+  "sec": 4.4,
+  "mig": [
+   "ALTER TABLE customers ADD COLUMN x1 int DEFAULT 3",
+   "ALTER TABLE customers ALTER COLUMN credit TYPE bigint"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 42,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 1.8,
+  "mig": [
+   "DROP INDEX IF EXISTS orders_customer"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 43,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 10.7,
+  "mig": [
+   "ALTER TABLE orders ADD COLUMN x1 text"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 44,
+  "kind": "long",
+  "exit": 1,
+  "sec": 2.8,
+  "mig": [
+   "ALTER TABLE customers ALTER COLUMN credit TYPE bigint"
+  ],
+  "timeout": false,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.3 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app1.3 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 45,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 0.9,
+  "mig": [
+   "CREATE OR REPLACE VIEW big_orders AS SELECT * FROM orders WHERE total > 20"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 46,
+  "kind": "long",
+  "exit": 1,
+  "sec": 3.0,
+  "mig": [
+   "CREATE INDEX i1 ON orders (total)"
+  ],
+  "timeout": true,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.2 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app1.2 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 47,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 17.7,
+  "mig": [
+   "CREATE INDEX CONCURRENTLY i1 ON orders (total)"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 48,
+  "kind": "group",
+  "exit": 1,
+  "sec": 3.5,
+  "mig": [
+   "CREATE INDEX i1 ON orders (total)",
+   "ALTER TABLE events ADD COLUMN x2 int"
+  ],
+  "timeout": true,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.2 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app1.2 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 49,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 1.2,
+  "mig": [
+   "CREATE INDEX CONCURRENTLY i1 ON orders (total)"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 50,
+  "kind": "long",
+  "exit": 0,
+  "sec": 56.6,
+  "mig": [
+   "CREATE INDEX i1 ON orders (total)"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 51,
+  "kind": "group",
+  "exit": 0,
+  "sec": 55.2,
+  "mig": [
+   "CREATE INDEX i1 ON orders (total)",
+   "ALTER TABLE events ATTACH PARTITION events_3 FOR VALUES FROM (200) TO (300)"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 52,
+  "kind": "group",
+  "exit": 0,
+  "sec": 3.9,
+  "mig": [
+   "CREATE INDEX i1 ON orders (total)",
+   "ALTER TABLE orders ADD CONSTRAINT f2 FOREIGN KEY (customer_id) REFERENCES customers (id)"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 53,
+  "kind": "long",
+  "exit": 1,
+  "sec": 3.7,
+  "mig": [
+   "ALTER TABLE orders ADD CONSTRAINT f1 FOREIGN KEY (customer_id) REFERENCES customers (id)"
+  ],
+  "timeout": false,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app2.2 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app2.2 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 54,
+  "kind": "long",
+  "exit": 1,
+  "sec": 4.3,
+  "mig": [
+   "CREATE INDEX i1 ON orders (total)"
+  ],
+  "timeout": false,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app2.2 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app2.2 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 55,
+  "kind": "group",
+  "exit": 1,
+  "sec": 3.0,
+  "mig": [
+   "ALTER TABLE audit ADD COLUMN x1 int",
+   "ALTER TABLE orders ADD CONSTRAINT f2 FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID"
+  ],
+  "timeout": false,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.2 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app1.2 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 56,
+  "kind": "group",
+  "exit": 0,
+  "sec": 3.8,
+  "mig": [
+   "ALTER TABLE audit ADD COLUMN x1 int",
+   "ALTER TABLE customers ALTER COLUMN credit SET STATISTICS 200"
+  ],
+  "timeout": false,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 57,
+  "kind": "group",
+  "exit": 1,
+  "sec": 2.3,
+  "mig": [
+   "ALTER TABLE customers ALTER COLUMN credit TYPE bigint",
+   "ALTER TABLE events ADD COLUMN x2 int"
+  ],
+  "timeout": true,
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.2 went through; sessions "
+  ],
+  "err": [],
+  "agree": true,
+  "detail": "victim app1.2 busy=True blocked by migration=True on ['relation']"
+ },
+ {
+  "i": 58,
+  "kind": "brief",
+  "exit": 0,
+  "sec": 1.1,
+  "mig": [
+   "ALTER TABLE orders ADD CONSTRAINT f1 FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ },
+ {
+  "i": 59,
+  "kind": "group",
+  "exit": 0,
+  "sec": 1.2,
+  "mig": [
+   "ALTER TABLE customers ALTER COLUMN credit SET STATISTICS 200",
+   "ALTER TABLE orders ADD CONSTRAINT f2 FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID"
+  ],
+  "timeout": true,
+  "found": [],
+  "err": [],
+  "agree": true,
+  "detail": [
+   "none",
+   null,
+   null,
+   0
+  ]
+ }
+]

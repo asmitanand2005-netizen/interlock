@@ -1,0 +1,6 @@
+$ interlock check /srv/disc/cases/d01_deferrable_report.yaml
+hold: migration.1 brief (no scan and no rewrite)
+workload d01-deferrable-report: 3 sessions, 7 steps
+interlock: schedule 7 ([migration.1 billing.1 billing.2 report.1 report.2]): step report.2: engine error: run did not settle within 5s (in flight: report.2)
+
+[exit 2] [6.4s]

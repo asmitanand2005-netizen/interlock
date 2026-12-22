@@ -1,0 +1,37 @@
+version: 1
+name: b14
+setup: 'CREATE TABLE wallets (id int PRIMARY KEY, balance int NOT NULL);
+
+  CREATE TABLE wallet_log (id bigserial PRIMARY KEY, wallet_id int NOT NULL, delta int NOT NULL);
+
+  INSERT INTO wallets SELECT g, 100 FROM generate_series(1, 500) g;
+
+
+  CREATE TABLE zz_extra (id int PRIMARY KEY, v int);
+
+  CREATE INDEX zz_extra_v ON zz_extra (v);
+
+  INSERT INTO zz_extra SELECT g, g FROM generate_series(1, 500) g;
+
+  '
+migration:
+  statements:
+  - sql: ALTER TABLE wallets ADD COLUMN currency text
+    hold: brief
+sessions:
+  transfer:
+    statements:
+    - BEGIN
+    - SELECT balance FROM wallets WHERE id = 1
+    - SELECT balance FROM wallets WHERE id = 1 FOR UPDATE
+    - UPDATE wallets SET balance = balance - 5 WHERE id = 1
+    - COMMIT
+  logger:
+    statements:
+    - INSERT INTO wallet_log (wallet_id, delta) VALUES (1, -5)
+assert:
+- SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = 'wallets' AND column_name = 'currency'
+check:
+  k: 2
+  budget: 6000
+expect: safe

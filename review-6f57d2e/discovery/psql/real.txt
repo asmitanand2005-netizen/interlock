@@ -1,0 +1,51 @@
+== F1: slow autocommit report, no BEGIN
+  waits: ('migration', 'relation', 'AccessExclusiveLock', ('report',))
+  waits: ('writer', 'relation', 'RowExclusiveLock', ('migration',))
+  t= 0.00s report     took   7691 ms ok                 SELECT count(DISTINCT md5(total::text)) FROM orders
+  t= 0.50s migration  took   7193 ms ok                 ALTER TABLE orders ADD COLUMN status text
+  t= 0.80s writer     took   6894 ms ok                 INSERT INTO orders (user_id,total) VALUES (1,10)
+== F2: rewrite whose default is a project function
+  waits: ('writer', 'relation', 'RowExclusiveLock', ('migration',))
+  t= 0.00s migration  took   4565 ms ok                 ALTER TABLE orders ADD COLUMN ref text DEFAULT new_ref()
+  t= 0.30s writer     took   4197 ms ok                 INSERT INTO orders (user_id,total) VALUES (1,10)
+== F7: one instant DDL in BEGIN/COMMIT, writer hitting it continuously
+  waits: ('writer1', 'relation', 'RowExclusiveLock', ('migration',))
+  waits: ('migration', 'relation', 'AccessExclusiveLock', ())
+  t= 0.00s migration  took      5 ms ok                 BEGIN; ALTER TABLE orders ADD COLUMN status text; COMMIT
+  t= 0.00s writer0    took      3 ms ok                 INSERT INTO orders (user_id,total) VALUES (1,10)
+  t= 0.00s writer1    took      6 ms ok                 INSERT INTO orders (user_id,total) VALUES (1,10)
+  t= 0.00s writer2    took      3 ms ok                 INSERT INTO orders (user_id,total) VALUES (1,10)
+  t= 0.01s writer3    took      3 ms ok                 INSERT INTO orders (user_id,total) VALUES (1,10)
+  t= 0.01s writer4    took      1 ms ok                 INSERT INTO orders (user_id,total) VALUES (1,10)
+== F9: DO block reads, locks customers, reads again
+  waits: ('reader', 'relation', 'AccessShareLock', ('migration',))
+  t= 0.00s migration  took   6603 ms ok                 DO $$ BEGIN PERFORM count(*) FROM orders; ALTER TABLE customers ADD CO
+  t= 1.50s reader     took   5105 ms ok                 SELECT name FROM customers WHERE id = 1
+== F9 weak lock (runner N1): temp staging read against TRUNCATE
+  waits: ('purge', 'relation', 'AccessExclusiveLock', ('migration',))
+  t= 0.00s migration  took   6235 ms ok                 CREATE TEMP TABLE staged AS SELECT md5(total::text) h, count(*) FROM o
+  t= 0.30s purge      took   5980 ms ok                 TRUNCATE orders
+== F12: CIC with lock_timeout 400ms, server deadlock_timeout 1s
+  waits: ('migration', 'virtualxid', 'ShareLock', ('support',))
+  waits: ('stats', 'relation', 'ShareUpdateExclusiveLock', ('migration',))
+  waits: ('migration', 'virtualxid', 'ShareLock', ('stats',))
+  t= 0.00s support    took      1 ms ok                 BEGIN; UPDATE tickets SET status='closed' WHERE id=5
+  t= 0.20s migration  took    705 ms LockNotAvailable   CREATE INDEX CONCURRENTLY tickets_status ON tickets (status)
+  t= 0.35s stats      took    558 ms ok                 ANALYZE tickets
+  t= 0.50s support    took      1 ms ok                 COMMIT
+== F12: CIC with lock_timeout 400ms, server deadlock_timeout 200ms
+  waits: ('migration', 'virtualxid', 'ShareLock', ('support',))
+  waits: ('stats', 'relation', 'ShareUpdateExclusiveLock', ('migration',))
+  waits: ('migration', 'virtualxid', 'ShareLock', ('stats',))
+  t= 0.00s support    took      1 ms ok                 BEGIN; UPDATE tickets SET status='closed' WHERE id=5
+  t= 0.20s migration  took    353 ms ok                 CREATE INDEX CONCURRENTLY tickets_status ON tickets (status)
+  t= 0.35s stats      took    201 ms DeadlockDetected   ANALYZE tickets
+  t= 0.50s support    took      1 ms ok                 COMMIT
+== F12: CIC with lock_timeout 2s, server deadlock_timeout 1s
+  waits: ('migration', 'virtualxid', 'ShareLock', ('support',))
+  waits: ('stats', 'relation', 'ShareUpdateExclusiveLock', ('migration',))
+  waits: ('migration', 'virtualxid', 'ShareLock', ('stats',))
+  t= 0.00s support    took      2 ms ok                 BEGIN; UPDATE tickets SET status='closed' WHERE id=5
+  t= 0.20s migration  took   1152 ms ok                 CREATE INDEX CONCURRENTLY tickets_status ON tickets (status)
+  t= 0.35s stats      took   1001 ms DeadlockDetected   ANALYZE tickets
+  t= 0.50s support    took      3 ms ok                 COMMIT

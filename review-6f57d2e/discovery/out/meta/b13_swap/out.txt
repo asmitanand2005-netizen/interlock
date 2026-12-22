@@ -1,0 +1,14 @@
+$ interlock corpus -k 2 -budget 6000 /srv/disc/out/meta/b13_swap/b13.yaml
+1 workloads, k <= 2, at most 6000 schedules each
+
+workload                                     expected                               found                                  verdict     k   schedules (per k)        confirmed  search
+.                                            held-lock (held-across-group)          held-lock (held-across-group)          found       1   7 (6+1)                  1 of 1     stopped at the finding
+
+1 workloads in 2s
+  stall/b13_swap         1 of 1 as expected
+  held-across-group      1 of 1 found
+findings confirmed by taking the migration out: 1 of 1
+  stall/b13_swap         1 of 1
+hold: measured, agreeing with the workloads in 2 of 2 statements
+
+[exit 0] [2.1s]

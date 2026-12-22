@@ -1,0 +1,621 @@
+{
+ "base": {
+  "b10": "exit 0 []",
+  "b14": "exit 0 []",
+  "b02": "exit 1 ['queue-stall: CONFIRMED']",
+  "b03": "exit 1 ['held-lock: CONFIRMED']",
+  "b05": "exit 1 ['held-lock: CONFIRMED']",
+  "b07": "exit 1 ['deadlock: CONFIRMED']",
+  "b09": "exit 1 ['held-lock: CONFIRMED']",
+  "b11": "exit 1 ['deadlock: CONFIRMED']",
+  "b13": "exit 1 ['held-lock: CONFIRMED']",
+  "b15": "exit 1 ['queue-stall: CONFIRMED']",
+  "b19": "exit 1 ['held-lock: CONFIRMED']",
+  "r01": "exit 2 []",
+  "r02": "exit 2 []",
+  "r03": "exit 2 []",
+  "r04": "exit 2 []",
+  "r05": "exit 2 []",
+  "r06": "exit 2 []",
+  "r07": "exit 2 []",
+  "r08": "exit 2 []",
+  "r09": "exit 1 []",
+  "r10": "exit 3 []",
+  "r11": "exit 1 ['held-lock: CONFIRMED']",
+  "r12": "exit 2 []"
+ },
+ "rows": [
+  {
+   "name": "ACCESS SHARE conflicts with nothing",
+   "file": "internal/oracle/modes.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "app-held block read as a queue stall",
+   "file": "internal/oracle/oracle.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "a migration deadlock labelled app-only",
+   "file": "internal/oracle/oracle.go",
+   "status": "caught",
+   "by": {
+    "b07": "exit 1 []",
+    "b11": "exit 1 []"
+   },
+   "ran": 22
+  },
+  {
+   "name": "only the first deadlock cycle kept",
+   "file": "internal/exec/cycle.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "locks on uncommitted tables dropped",
+   "file": "internal/pg/locks.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "VACUUM allowed in a transaction",
+   "file": "internal/workload/sqltext.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "col$a$ read as a dollar quote",
+   "file": "internal/workload/sqltext.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 13
+  },
+  {
+   "name": "preemptions not counted",
+   "file": "internal/explore/dfs.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 23
+  },
+  {
+   "name": "replayed enabled sets not compared",
+   "file": "internal/explore/dfs.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "giving up counted as fair",
+   "file": "internal/explore/explore.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "leaving a waiting migration costs a preemption",
+   "file": "internal/explore/dfs.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 23
+  },
+  {
+   "name": "waiting sessions not a failure",
+   "file": "internal/explore/explore.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "scans not seen",
+   "file": "internal/probe/probe.go",
+   "status": "caught",
+   "by": {
+    "b19": "exit 0 []"
+   },
+   "ran": 22
+  },
+  {
+   "name": "scan counters read before they arrive",
+   "file": "internal/probe/probe.go",
+   "status": "caught",
+   "by": {
+    "b19": "exit 0 []"
+   },
+   "ran": 22
+  },
+  {
+   "name": "TRUNCATE measured as a rewrite",
+   "file": "internal/probe/probe.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "earlier statements not applied",
+   "file": "internal/probe/probe.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "a lock held throughout VACUUM FULL passes",
+   "file": "internal/probe/probe.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "cycle locks read too late are trusted",
+   "file": "internal/oracle/oracle.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "any finding of the right kind counts as found",
+   "file": "internal/corpus/corpus.go",
+   "status": "outside check"
+  },
+  {
+   "name": "an unfinished search scored as passed",
+   "file": "internal/corpus/corpus.go",
+   "status": "outside check"
+  },
+  {
+   "name": "a miss does not exit 1",
+   "file": "internal/cli/corpus.go",
+   "status": "outside check"
+  },
+  {
+   "name": "the noise session uses the migrated table",
+   "file": "internal/corpus/noise.go",
+   "status": "outside check"
+  },
+  {
+   "name": "the migration is never taken out",
+   "file": "internal/exec/executor.go",
+   "status": "caught",
+   "by": {
+    "b02": "exit 1 ['queue-stall: NOT CONFIRMED']",
+    "b03": "exit 1 ['held-lock: NOT CONFIRMED']",
+    "b05": "exit 1 ['held-lock: NOT CONFIRMED']",
+    "b07": "exit 1 ['deadlock: NOT CONFIRMED']",
+    "b09": "exit 1 ['held-lock: NOT CONFIRMED']",
+    "b11": "exit 1 ['deadlock: NOT CONFIRMED']",
+    "b13": "exit 1 ['held-lock: NOT CONFIRMED']",
+    "b15": "exit 1 ['queue-stall: NOT CONFIRMED']",
+    "b19": "exit 1 ['held-lock: NOT CONFIRMED']",
+    "r11": "exit 1 ['held-lock: NOT CONFIRMED']"
+   },
+   "ran": 22
+  },
+  {
+   "name": "a removed migration is retried",
+   "file": "internal/exec/executor.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "the wrong session is cancelled",
+   "file": "internal/exec/executor.go",
+   "status": "caught",
+   "by": {
+    "b02": "exit 2 ['queue-stall: NOT TESTED']",
+    "b05": "exit 2 ['held-lock: NOT TESTED']",
+    "b07": "exit 2 ['deadlock: NOT TESTED']",
+    "b11": "exit 2 ['deadlock: NOT TESTED']",
+    "b15": "exit 2 ['queue-stall: NOT TESTED']"
+   },
+   "ran": 22
+  },
+  {
+   "name": "a victim that still waits counts as released",
+   "file": "internal/confirm/confirm.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "a deadlock without the migration is ignored",
+   "file": "internal/confirm/confirm.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "a reproduction file keeps the steps after the finding",
+   "file": "internal/repro/repro.go",
+   "status": "outside check"
+  },
+  {
+   "name": "a replay that differs is accepted",
+   "file": "internal/confirm/confirm.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "a check ignores its own budget",
+   "file": "internal/cli/cli.go",
+   "status": "caught",
+   "by": {
+    "r10": "exit 0 []"
+   },
+   "ran": 22
+  },
+  {
+   "name": "an unconfirmed finding is never tested again",
+   "file": "internal/confirm/confirm.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "the evaluation stops at an unconfirmed finding",
+   "file": "internal/corpus/corpus.go",
+   "status": "outside check"
+  },
+  {
+   "name": "the unconfirmed finding is saved",
+   "file": "internal/cli/cli.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "an interrupted test reads as a result",
+   "file": "internal/cli/cli.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "a finding is lost when the search breaks",
+   "file": "internal/cli/cli.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "session orders are ignored",
+   "file": "internal/explore/dfs.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "random scheduling counts no preemptions",
+   "file": "internal/explore/random.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 23
+  },
+  {
+   "name": "the Wilson interval drops the variance term",
+   "file": "internal/eval/stats.go",
+   "status": "outside check"
+  },
+  {
+   "name": "crude alarms on stalls count as false alarms",
+   "file": "internal/eval/eval.go",
+   "status": "outside check"
+  },
+  {
+   "name": "a random hit is any finding",
+   "file": "internal/eval/eval.go",
+   "status": "outside check"
+  },
+  {
+   "name": "a BEGIN goes without its COMMIT",
+   "file": "internal/reduce/reduce.go",
+   "status": "outside check"
+  },
+  {
+   "name": "ddmin stops before it is 1-minimal",
+   "file": "internal/reduce/ddmin.go",
+   "status": "outside check"
+  },
+  {
+   "name": "a deadlock matches any cycle",
+   "file": "internal/reduce/reduce.go",
+   "status": "outside check"
+  },
+  {
+   "name": "an unresolved candidate keeps the finding",
+   "file": "internal/reduce/run.go",
+   "status": "outside check"
+  },
+  {
+   "name": "a migration file's transaction is not a group",
+   "file": "internal/workload/migrationfile.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 13
+  },
+  {
+   "name": "a migration file is read from the current folder",
+   "file": "internal/workload/migrationfile.go",
+   "status": "caught",
+   "by": {
+    "b10": "exit 2 []"
+   },
+   "ran": 13
+  },
+  {
+   "name": "a loaded migration keeps its file name",
+   "file": "internal/workload/migrationfile.go",
+   "status": "caught",
+   "by": {
+    "b10": "exit 2 []"
+   },
+   "ran": 13
+  },
+  {
+   "name": "an escape string is split anyway",
+   "file": "internal/workload/migrationfile.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 13
+  },
+  {
+   "name": "BEGIN options are dropped",
+   "file": "internal/workload/migrationfile.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 13
+  },
+  {
+   "name": "a deadlock candidate gets one try",
+   "file": "internal/reduce/run.go",
+   "status": "outside check"
+  },
+  {
+   "name": "words split only on spaces and line ends",
+   "file": "internal/workload/sqltext.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 13
+  },
+  {
+   "name": "a sub-millisecond lock_timeout is accepted",
+   "file": "internal/workload/workload.go",
+   "status": "caught",
+   "by": {
+    "r02": "exit 0 []"
+   },
+   "ran": 13
+  },
+  {
+   "name": "an interrupted setup drops on the cancelled context",
+   "file": "internal/pg/server.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "two-phase commit is let through",
+   "file": "internal/workload/sqltext.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 13
+  },
+  {
+   "name": "the corpus matches the extension's case",
+   "file": "internal/corpus/corpus.go",
+   "status": "outside check"
+  },
+  {
+   "name": "a fraction is not rounded to the next smaller unit first",
+   "file": "internal/workload/workload.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 13
+  },
+  {
+   "name": "a handled app error stops the run",
+   "file": "internal/explore/explore.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "a dollar-quoted set_config name is not read",
+   "file": "internal/workload/sqltext.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 13
+  },
+  {
+   "name": "an UPDATE of pg_settings is let through",
+   "file": "internal/workload/sqltext.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 13
+  },
+  {
+   "name": "a migration file's lock_timeout is dropped",
+   "file": "internal/workload/migrationfile.go",
+   "status": "caught",
+   "by": {
+    "b10": "exit 2 []"
+   },
+   "ran": 13
+  },
+  {
+   "name": "an app statement's error is ignored",
+   "file": "internal/explore/explore.go",
+   "status": "caught",
+   "by": {
+    "r05": "exit 0 []"
+   },
+   "ran": 22
+  },
+  {
+   "name": "a timer's cancel is taken for a lock outcome",
+   "file": "internal/explore/explore.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "a finding hides a timer's cancel",
+   "file": "internal/explore/explore.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "idle-session timeouts are not timers",
+   "file": "internal/explore/explore.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 23
+  },
+  {
+   "name": "a user mapping is refused as outliving the run",
+   "file": "internal/workload/sqltext.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 13
+  },
+  {
+   "name": "a reduction keeps a candidate whose app statement fails",
+   "file": "internal/reduce/run.go",
+   "status": "outside check"
+  },
+  {
+   "name": "SET inside a value is read as a timer",
+   "file": "internal/workload/sqltext.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 13
+  },
+  {
+   "name": "a quoted set_config is let through",
+   "file": "internal/workload/sqltext.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 13
+  },
+  {
+   "name": "ALTER DATABASE in setup is let through",
+   "file": "internal/workload/workload.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 13
+  },
+  {
+   "name": "the corpus row keeps an upper-case .YAML",
+   "file": "internal/cli/corpus.go",
+   "status": "outside check"
+  },
+  {
+   "name": "a second YAML document is dropped",
+   "file": "internal/workload/workload.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 13
+  },
+  {
+   "name": "index reads under a function's table lock are ignored",
+   "file": "internal/probe/probe.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "TRUNCATE is brief whatever its trigger reads",
+   "file": "internal/probe/probe.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "a plain VACUUM is accepted",
+   "file": "internal/workload/sqltext.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "an excused schedule still fails explore",
+   "file": "internal/cli/cli.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "a refuted finding still fails the corpus",
+   "file": "internal/corpus/corpus.go",
+   "status": "outside check"
+  },
+  {
+   "name": "the gate never finds the lock held",
+   "file": "internal/probe/probe.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "the app's schema change is not measured after",
+   "file": "internal/probe/probe.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "a folder check ignores an error",
+   "file": "internal/cli/cli.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "HAND app-held check looks at nothing",
+   "file": "internal/oracle/oracle.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "HAND group hold treated as brief",
+   "file": "internal/oracle/oracle.go",
+   "status": "caught",
+   "by": {
+    "b13": "exit 0 []"
+   },
+   "ran": 22
+  },
+  {
+   "name": "HAND lock_timeout ignored by the oracle",
+   "file": "internal/oracle/oracle.go",
+   "status": "caught",
+   "by": {
+    "b10": "exit 1 ['queue-stall: CONFIRMED']"
+   },
+   "ran": 23
+  },
+  {
+   "name": "HAND victim always counts as released",
+   "file": "internal/confirm/confirm.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  },
+  {
+   "name": "HAND RowShare does not conflict with AccessExclusive",
+   "file": "internal/oracle/modes.go",
+   "status": "not caught",
+   "by": {},
+   "ran": 22
+  }
+ ]
+}

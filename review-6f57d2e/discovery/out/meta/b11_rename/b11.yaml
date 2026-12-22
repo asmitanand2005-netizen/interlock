@@ -1,0 +1,26 @@
+version: 1
+name: b11
+setup: 'CREATE TABLE zz_stock (id int PRIMARY KEY, sku text NOT NULL, qty int NOT NULL);
+
+  INSERT INTO zz_stock SELECT g, ''sku-'' || g, g % 40 FROM generate_series(1, 5000) g;
+
+  '
+migration:
+  statements:
+  - sql: CREATE INDEX CONCURRENTLY stock_sku ON zz_stock (sku)
+sessions:
+  reconcile:
+    statements:
+    - BEGIN ISOLATION LEVEL REPEATABLE READ
+    - SELECT sum(qty) FROM zz_stock
+    - LOCK TABLE zz_stock IN SHARE MODE
+    - SELECT count(*) FROM zz_stock WHERE qty = 0
+    - COMMIT
+assert:
+- SELECT indisvalid FROM pg_index WHERE indexrelid = 'stock_sku'::regclass
+check:
+  k: 2
+  budget: 6000
+expect: stall
+expect_finding: deadlock
+mechanism: deadlock

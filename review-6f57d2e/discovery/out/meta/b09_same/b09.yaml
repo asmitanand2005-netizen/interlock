@@ -1,0 +1,31 @@
+version: 1
+name: b09
+setup: 'CREATE TABLE ledger (id int PRIMARY KEY, amount int NOT NULL);
+
+  INSERT INTO ledger SELECT g, g FROM generate_series(1, 5000) g;
+
+  '
+migration:
+  settings:
+    lock_timeout: 1.5s
+  retry: 2
+  statements:
+  - sql: ALTER TABLE ledger ALTER COLUMN amount TYPE bigint
+    hold: long
+sessions:
+  report:
+    statements:
+    - BEGIN
+    - SELECT sum(amount) FROM ledger
+    - COMMIT
+  poster:
+    statements:
+    - UPDATE ledger SET amount = 5 WHERE id = 1
+assert:
+- SELECT data_type = 'bigint' FROM information_schema.columns WHERE table_name = 'ledger' AND column_name = 'amount'
+check:
+  k: 2
+  budget: 6000
+expect: stall
+expect_finding: held-lock
+mechanism: held-lock

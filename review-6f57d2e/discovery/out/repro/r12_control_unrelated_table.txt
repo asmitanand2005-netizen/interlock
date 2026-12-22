@@ -1,0 +1,10 @@
+$ interlock check /srv/review/repro/r12_control_unrelated_table.yaml
+hold: migration.1 brief (no scan and no rewrite)
+workload r12-control: 3 sessions, 9 steps
+k=0: 6 schedules, complete
+k=1: 40 schedules, complete
+k=2: 104 schedules, complete
+150 schedules run in 43.213s: 150 passed, 0 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (150 schedules)
+
+[exit 0] [43.5s]

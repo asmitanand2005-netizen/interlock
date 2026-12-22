@@ -1,0 +1,33 @@
+version: 1
+name: b03
+setup: 'CREATE TABLE items (id int PRIMARY KEY, sku text NOT NULL, price int NOT NULL);
+
+  INSERT INTO items SELECT g, ''sku-'' || g, g % 500 FROM generate_series(1, 5000) g;
+
+  CREATE INDEX items_price ON items (price);
+
+
+  CREATE TABLE zz_extra (id int PRIMARY KEY, v int);
+
+  CREATE INDEX zz_extra_v ON zz_extra (v);
+
+  INSERT INTO zz_extra SELECT g, g FROM generate_series(1, 500) g;
+
+  '
+migration:
+  statements:
+  - sql: REINDEX INDEX items_price
+    hold: long
+sessions:
+  detail:
+    statements:
+    - SELECT sku FROM items WHERE id = 42
+  listing:
+    statements:
+    - SELECT count(*) FROM items
+check:
+  k: 2
+  budget: 6000
+expect: stall
+expect_finding: held-lock
+mechanism: held-lock

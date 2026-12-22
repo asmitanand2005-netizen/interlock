@@ -1,0 +1,11 @@
+$ interlock explore -k 2 -budget 3000 -o /srv/disc/out/diff2/s7_00.repro.yaml /srv/disc/out/diff2/s7_00.yaml
+hold: migration.1 long (scanned orders)
+workload d: 2 sessions, 9 steps
+k=0: 2 schedules, complete
+k=1: 7 schedules, complete
+k=2: 20 schedules, complete
+29 schedules run in 7.681s: 29 passed, 0 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (29 schedules)
+/srv/disc/out/diff2/s7_00.repro.yaml not written: no finding
+
+[exit 0] [7.9s]

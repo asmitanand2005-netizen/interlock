@@ -1,0 +1,462 @@
+[
+ {
+  "id": "d01_deferrable_report",
+  "exit": 2,
+  "sec": 6.4,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)"
+  ],
+  "runs": "",
+  "verdict": "",
+  "found": [],
+  "err": [
+   "schedule 7 ([migration.1 billing.1 billing.2 report.1 report.2]): step report.2: engine error: run did not settle within 5s (in flight: report.2)"
+  ]
+ },
+ {
+  "id": "d02_group_last_statement",
+  "exit": 1,
+  "sec": 0.8,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)",
+   "migration.2 brief (no scan and no rewrite)"
+  ],
+  "runs": "3 schedules run in 687ms: 2 passed, 0 gave up safely, 1 failed",
+  "verdict": "FAIL",
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), writer.1 went through; session"
+  ],
+  "err": []
+ },
+ {
+  "id": "d03_index_rows_1000",
+  "exit": 1,
+  "sec": 0.9,
+  "holds": [
+   "migration.1 long (scanned orders)"
+  ],
+  "runs": "3 schedules run in 652ms: 2 passed, 0 gave up safely, 1 failed",
+  "verdict": "FAIL",
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), writer.1 went through; session"
+  ],
+  "err": []
+ },
+ {
+  "id": "d03_index_rows_200000",
+  "exit": 1,
+  "sec": 2.6,
+  "holds": [
+   "migration.1 long (scanned orders)"
+  ],
+  "runs": "3 schedules run in 2.08s: 2 passed, 0 gave up safely, 1 failed",
+  "verdict": "FAIL",
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), writer.1 went through; session"
+  ],
+  "err": []
+ },
+ {
+  "id": "d03_index_rows_6000000",
+  "exit": 1,
+  "sec": 46.0,
+  "holds": [
+   "migration.1 long (scanned orders)"
+  ],
+  "runs": "3 schedules run in 38.137s: 2 passed, 0 gave up safely, 1 failed",
+  "verdict": "FAIL",
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), writer.1 went through; session"
+  ],
+  "err": []
+ },
+ {
+  "id": "r01_autocommit_report",
+  "exit": 0,
+  "sec": 1.3,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)"
+  ],
+  "runs": "6 schedules run in 1.058s: 6 passed, 0 gave up safely, 0 failed",
+  "verdict": "PASS",
+  "found": [],
+  "err": []
+ },
+ {
+  "id": "r01_control_begin_commit",
+  "exit": 1,
+  "sec": 2.3,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)"
+  ],
+  "runs": "10 schedules run in 2.071s: 9 passed, 0 gave up safely, 1 failed",
+  "verdict": "FAIL",
+  "found": [
+   "queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), writer.1 went through; sessions that we"
+  ],
+  "err": []
+ },
+ {
+  "id": "r02_control_two_copies",
+  "exit": 1,
+  "sec": 3.1,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)"
+  ],
+  "runs": "14 schedules run in 2.993s: 13 passed, 0 gave up safely, 1 failed",
+  "verdict": "FAIL",
+  "found": [
+   "queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), report_two.2 went through; sessions tha"
+  ],
+  "err": []
+ },
+ {
+  "id": "r02_one_kind_of_session",
+  "exit": 0,
+  "sec": 0.8,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)"
+  ],
+  "runs": "4 schedules run in 693ms: 4 passed, 0 gave up safely, 0 failed",
+  "verdict": "PASS",
+  "found": [],
+  "err": []
+ },
+ {
+  "id": "r03_control_no_call",
+  "exit": 1,
+  "sec": 0.9,
+  "holds": [
+   "migration.1 long (rewrote orders, orders_pkey)"
+  ],
+  "runs": "3 schedules run in 695ms: 2 passed, 0 gave up safely, 1 failed",
+  "verdict": "FAIL",
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), writer.1 went through; session"
+  ],
+  "err": []
+ },
+ {
+  "id": "r03_probe_gives_up",
+  "exit": 0,
+  "sec": 0.7,
+  "holds": [
+   "migration.1 runs as hold: brief, not probed: ERROR: invalid transaction termination (SQLSTATE 2D000)",
+   "migration.2 runs as hold: brief, not probed: statement 1 failed"
+  ],
+  "runs": "3 schedules run in 552ms: 3 passed, 0 gave up safely, 0 failed",
+  "verdict": "PASS",
+  "found": [],
+  "err": []
+ },
+ {
+  "id": "r03b_temp_table_in_group",
+  "exit": 0,
+  "sec": 1.5,
+  "holds": [
+   "migration.1 brief (reads refs before it locks staging, and the read holds no lock that blocks the app)",
+   "migration.2 runs as hold: brief, not probed: ERROR: relation \"staging\" does not exist (SQLSTATE 42P01)",
+   "migration.3 runs as hold: brief, not probed: statement 2 failed"
+  ],
+  "runs": "6 schedules run in 1.203s: 6 passed, 0 gave up safely, 0 failed",
+  "verdict": "PASS",
+  "found": [],
+  "err": []
+ },
+ {
+  "id": "r04_control_group",
+  "exit": 1,
+  "sec": 2.3,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)",
+   "migration.2 brief (no scan and no rewrite)"
+  ],
+  "runs": "9 schedules run in 2.041s: 8 passed, 0 gave up safely, 1 failed",
+  "verdict": "FAIL",
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), report.2 went through; session"
+  ],
+  "err": []
+ },
+ {
+  "id": "r04_file_without_begin",
+  "exit": 0,
+  "sec": 29.7,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)",
+   "migration.2 brief (no scan and no rewrite)"
+  ],
+  "runs": "144 schedules run in 29.54s: 122 passed, 22 gave up safely, 0 failed",
+  "verdict": "PASS",
+  "found": [],
+  "err": []
+ },
+ {
+  "id": "r05_lock_timeout_1h",
+  "exit": 0,
+  "sec": 5.1,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)"
+  ],
+  "runs": "26 schedules run in 4.973s: 20 passed, 6 gave up safely, 0 failed",
+  "verdict": "PASS",
+  "found": [],
+  "err": []
+ },
+ {
+  "id": "r07_no_migration",
+  "exit": 0,
+  "sec": 0.9,
+  "holds": [],
+  "runs": "4 schedules run in 758ms: 4 passed, 0 gave up safely, 0 failed",
+  "verdict": "PASS",
+  "found": [],
+  "err": []
+ },
+ {
+  "id": "r07b_k0",
+  "exit": 0,
+  "sec": 1.5,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)"
+  ],
+  "runs": "6 schedules run in 1.164s: 6 passed, 0 gave up safely, 0 failed",
+  "verdict": "PASS",
+  "found": [],
+  "err": []
+ },
+ {
+  "id": "r08_nowait_fails",
+  "exit": 0,
+  "sec": 3.5,
+  "holds": [
+   "migration.1 long (scanned orders)"
+  ],
+  "runs": "17 schedules run in 3.271s: 17 passed, 0 gave up safely, 0 failed",
+  "verdict": "PASS",
+  "found": [],
+  "err": []
+ },
+ {
+  "id": "r08b_serialization",
+  "exit": 0,
+  "sec": 1.1,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)"
+  ],
+  "runs": "5 schedules run in 926ms: 5 passed, 0 gave up safely, 0 failed",
+  "verdict": "PASS",
+  "found": [],
+  "err": []
+ },
+ {
+  "id": "r08c_row_wait_unreported",
+  "exit": 0,
+  "sec": 1.0,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)",
+   "migration.2 brief (no scan and no rewrite)"
+  ],
+  "runs": "5 schedules run in 915ms: 5 passed, 0 gave up safely, 0 failed",
+  "verdict": "PASS",
+  "found": [],
+  "err": []
+ },
+ {
+  "id": "r09_control_no_first_read",
+  "exit": 1,
+  "sec": 1.0,
+  "holds": [
+   "migration.1 long (scanned orders)"
+  ],
+  "runs": "3 schedules run in 698ms: 2 passed, 0 gave up safely, 1 failed",
+  "verdict": "FAIL",
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), reader.1 went through; session"
+  ],
+  "err": []
+ },
+ {
+  "id": "r09_second_read",
+  "exit": 0,
+  "sec": 0.6,
+  "holds": [
+   "migration.1 brief (reads orders before it locks customers, and the read holds no lock that blocks the app)"
+  ],
+  "runs": "2 schedules run in 394ms: 2 passed, 0 gave up safely, 0 failed",
+  "verdict": "PASS",
+  "found": [],
+  "err": []
+ },
+ {
+  "id": "r09b_control_no_public_table",
+  "exit": 1,
+  "sec": 0.9,
+  "holds": [
+   "migration.1 long (scanned orders)"
+  ],
+  "runs": "3 schedules run in 696ms: 2 passed, 0 gave up safely, 1 failed",
+  "verdict": "FAIL",
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), reader.1 went through; session"
+  ],
+  "err": []
+ },
+ {
+  "id": "r09b_same_name_in_public",
+  "exit": 0,
+  "sec": 0.6,
+  "holds": [
+   "migration.1 brief (reads orders before it locks customers, and the read holds no lock that blocks the app)"
+  ],
+  "runs": "2 schedules run in 326ms: 2 passed, 0 gave up safely, 0 failed",
+  "verdict": "PASS",
+  "found": [],
+  "err": []
+ },
+ {
+  "id": "r10_one_statement_block",
+  "exit": 1,
+  "sec": 0.8,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)"
+  ],
+  "runs": "3 schedules run in 672ms: 2 passed, 0 gave up safely, 1 failed",
+  "verdict": "FAIL",
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), writer.1 went through; session"
+  ],
+  "err": []
+ },
+ {
+  "id": "r10b_two_ddls_do",
+  "exit": 0,
+  "sec": 0.5,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)"
+  ],
+  "runs": "2 schedules run in 350ms: 2 passed, 0 gave up safely, 0 failed",
+  "verdict": "PASS",
+  "found": [],
+  "err": []
+ },
+ {
+  "id": "r10b_two_ddls_group",
+  "exit": 1,
+  "sec": 0.8,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)",
+   "migration.2 brief (no scan and no rewrite)"
+  ],
+  "runs": "3 schedules run in 693ms: 2 passed, 0 gave up safely, 1 failed",
+  "verdict": "FAIL",
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), writer.1 went through; session"
+  ],
+  "err": []
+ },
+ {
+  "id": "r11_short_lock_timeout",
+  "exit": 1,
+  "sec": 3.3,
+  "holds": [
+   "migration.1 brief (runs outside a transaction, so it is one step whatever it reads)"
+  ],
+  "runs": "12 schedules run in 3.089s: 10 passed, 1 gave up safely, 1 failed",
+  "verdict": "FAIL",
+  "found": [
+   "deadlock: CONFIRMED: with the migration there, support.3 closes the cycle; with the migration taken out just before it, the app s"
+  ],
+  "err": []
+ },
+ {
+  "id": "r12_app_deadlock_blamed",
+  "exit": 1,
+  "sec": 216.6,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)"
+  ],
+  "runs": "471 schedules run in 3m36.443s: 244 passed, 150 gave up safely, 77 failed",
+  "verdict": "FAIL",
+  "found": [
+   "deadlock: NOT CONFIRMED: worker.3 was aborted by a deadlock without the migration too"
+  ],
+  "err": []
+ },
+ {
+  "id": "r12_control_unrelated_table",
+  "exit": 0,
+  "sec": 43.5,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)"
+  ],
+  "runs": "150 schedules run in 43.213s: 150 passed, 0 gave up safely, 0 failed",
+  "verdict": "PASS",
+  "found": [],
+  "err": []
+ },
+ {
+  "id": "r13_refuted_scored_found",
+  "exit": 0,
+  "sec": 4.4,
+  "holds": [
+   "migration.1 brief (no scan and no rewrite)"
+  ],
+  "runs": "20 schedules run in 4.023s: 19 passed, 0 gave up safely, 1 failed",
+  "verdict": "FAIL",
+  "found": [
+   "queue-stall: NOT CONFIRMED: worker.1 still waits without the migration, now for claimer"
+  ],
+  "err": []
+ },
+ {
+  "id": "r14_exists_guard",
+  "exit": 1,
+  "sec": 0.9,
+  "holds": [
+   "migration.1 long (scanned orders)"
+  ],
+  "runs": "3 schedules run in 710ms: 2 passed, 0 gave up safely, 1 failed",
+  "verdict": "FAIL",
+  "found": [
+   "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), writer.1 went through; session"
+  ],
+  "err": []
+ },
+ {
+  "id": "r15_cic_if_not_exists",
+  "exit": 0,
+  "sec": 1.5,
+  "holds": [
+   "migration.1 brief (runs outside a transaction, so it is one step whatever it reads)"
+  ],
+  "runs": "7 schedules run in 1.321s: 6 passed, 1 gave up safely, 0 failed",
+  "verdict": "PASS",
+  "found": [],
+  "err": []
+ },
+ {
+  "id": "r06_nested",
+  "exit": 0,
+  "sec": 0.5,
+  "holds": [
+   "migration.1 brief (runs outside a transaction, so it is one step whatever it reads)"
+  ],
+  "runs": "2 schedules run in 394ms: 2 passed, 0 gave up safely, 0 failed",
+  "verdict": "PASS",
+  "found": [],
+  "err": []
+ },
+ {
+  "id": "r13_corpus",
+  "exit": 0,
+  "sec": 4.4,
+  "holds": [
+   "measured, agreeing with the workloads in 0 of 0 statements"
+  ],
+  "runs": "",
+  "verdict": "",
+  "found": [],
+  "err": []
+ }
+]

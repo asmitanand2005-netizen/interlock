@@ -1,0 +1,8 @@
+$ interlock check /srv/review/repro/r07b_k0.yaml
+hold: migration.1 brief (no scan and no rewrite)
+workload r07b-k0: 3 sessions, 5 steps
+k=0: 6 schedules, complete
+6 schedules run in 1.164s: 6 passed, 0 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 0 preemptions; search complete (6 schedules)
+
+[exit 0] [1.5s]

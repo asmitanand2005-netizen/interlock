@@ -1,0 +1,47 @@
+version: 1
+name: d
+setup: 'CREATE TABLE customers (id int PRIMARY KEY, name text NOT NULL, credit int);
+
+  CREATE TABLE orders (id int PRIMARY KEY, customer_id int REFERENCES customers (id), total int, note text);
+
+  CREATE INDEX orders_customer ON orders (customer_id);
+
+  CREATE TABLE audit (id bigserial PRIMARY KEY, order_id int);
+
+  CREATE FUNCTION log_order() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN INSERT INTO audit (order_id) VALUES (NEW.id); RETURN NEW; END $f$;
+
+  CREATE TRIGGER orders_log AFTER INSERT ON orders FOR EACH ROW EXECUTE FUNCTION log_order();
+
+  CREATE TABLE events (id int, day int NOT NULL) PARTITION BY RANGE (day);
+
+  CREATE TABLE events_1 PARTITION OF events FOR VALUES FROM (0) TO (100);
+
+  CREATE TABLE events_2 PARTITION OF events FOR VALUES FROM (100) TO (200);
+
+  CREATE TABLE events_3 (id int, day int NOT NULL);
+
+  CREATE VIEW big_orders AS SELECT * FROM orders WHERE total > 10;
+
+  INSERT INTO customers SELECT g, ''c'' || g, 5 FROM generate_series(1, 200) g;
+
+  INSERT INTO orders SELECT g, 1 + g % 200, g FROM generate_series(1, 500) g;
+
+  INSERT INTO events SELECT g, g % 200 FROM generate_series(1, 400) g;
+
+  '
+migration:
+  statements:
+  - sql: CREATE OR REPLACE VIEW big_orders AS SELECT * FROM orders WHERE total > 20
+  - sql: ALTER TABLE orders ADD CONSTRAINT f2 FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID
+  group:
+  - 1
+  - 2
+sessions:
+  app1:
+    statements:
+    - BEGIN
+    - INSERT INTO orders (id, customer_id, total) VALUES (1000, 3, 5)
+    - COMMIT
+check:
+  k: 2
+  budget: 3000

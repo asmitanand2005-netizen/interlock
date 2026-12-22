@@ -1,0 +1,14 @@
+$ interlock corpus -k 2 -budget 6000 /srv/disc/out/meta/b03_same/b03.yaml
+1 workloads, k <= 2, at most 6000 schedules each
+
+workload                                     expected                               found                                  verdict     k   schedules (per k)        confirmed  search
+.                                            held-lock                              held-lock                              found       1   7 (6+1)                  1 of 1     stopped at the finding
+
+1 workloads in 2s
+  stall/b03_same         1 of 1 as expected
+  held-lock              1 of 1 found
+findings confirmed by taking the migration out: 1 of 1
+  stall/b03_same         1 of 1
+hold: measured, agreeing with the workloads in 1 of 1 statements
+
+[exit 0] [1.8s]

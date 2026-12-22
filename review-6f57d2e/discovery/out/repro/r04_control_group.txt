@@ -1,0 +1,22 @@
+$ interlock check /srv/review/repro/r04_control_group.yaml
+hold: migration.1 brief (no scan and no rewrite)
+hold: migration.2 brief (no scan and no rewrite)
+workload r04-control: 3 sessions, 8 steps
+k=0: 6 schedules, complete
+k=1: 3 schedules, not complete
+9 schedules run in 2.041s: 8 passed, 0 gave up safely, 1 failed
+FAIL: found at k=1 after 1.859s
+schedule: migration.group.begin migration.1 migration.2 report.1 report.2 migration.group.commit report.3 writer.1
+
+HELD LOCK on table customers, seen after step report.2
+  migration  holds  ACCESS EXCLUSIVE  migration.2  ALTER TABLE customers ADD COLUMN region text
+  report     waits  ACCESS SHARE      report.2     SELECT count(*) FROM customers                <- blocked by the migration's lock
+  The migration keeps ACCESS EXCLUSIVE on customers until its group transaction commits (hold: group).
+  Fix: split the group into separate transactions, each with lock_timeout and retry.
+
+Counted, not findings: 0 bounded stall(s), 0 brief held lock(s), 0 timeout(s)
+RESULT: FAIL
+  held-lock after step report.2
+held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), report.2 went through; sessions that were not waiting stayed as they were
+
+[exit 1] [2.3s]

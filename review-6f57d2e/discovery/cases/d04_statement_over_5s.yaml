@@ -1,0 +1,17 @@
+version: 1
+name: d04-statement-over-5s
+setup: |
+  CREATE TABLE orders (id bigint, user_id int, total numeric);
+  INSERT INTO orders SELECT g, g % 100, g FROM generate_series(1, 6000000) g;
+  CREATE FUNCTION new_ref() RETURNS text LANGUAGE plpgsql AS $$
+  BEGIN
+    RETURN 'ref-' || floor(random() * 1e9)::text;
+  END $$;
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN ref text DEFAULT new_ref()
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+check: {k: 2, budget: 1000}

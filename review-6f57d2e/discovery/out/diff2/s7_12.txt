@@ -1,0 +1,23 @@
+$ interlock explore -k 2 -budget 3000 -o /srv/disc/out/diff2/s7_12.repro.yaml /srv/disc/out/diff2/s7_12.yaml
+hold: migration.1 brief (no scan and no rewrite)
+hold: migration.2 brief (no scan and no rewrite)
+workload d: 3 sessions, 10 steps
+k=0: 6 schedules, complete
+k=1: 5 schedules, not complete
+11 schedules run in 3.103s: 10 passed, 0 gave up safely, 1 failed
+FAIL: found at k=1 after 2.905s
+schedule: migration.group.begin migration.1 migration.2 app1.1 app1.2 migration.group.commit app1.3 app2.1 app2.2 app2.3
+
+HELD LOCK on table orders, seen after step app1.2
+  migration  holds  ACCESS EXCLUSIVE  migration.1  ALTER TABLE orders ADD CONSTRAINT c1 CHECK (total >= 0) NOT VALID
+  app1       waits  ACCESS SHARE      app1.2       SELECT count(*) FROM big_orders                                    <- blocked by the migration's lock
+  The migration keeps ACCESS EXCLUSIVE on orders until its group transaction commits (hold: group).
+  Fix: split the group into separate transactions, each with lock_timeout and retry.
+
+Counted, not findings: 0 bounded stall(s), 0 brief held lock(s), 0 timeout(s)
+RESULT: FAIL
+  held-lock after step app1.2
+held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.2 went through; sessions that were not waiting stayed as they were
+wrote /srv/disc/out/diff2/s7_12.repro.yaml
+
+[exit 1] [3.3s]

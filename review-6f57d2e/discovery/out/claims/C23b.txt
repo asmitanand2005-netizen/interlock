@@ -1,0 +1,2 @@
+interlock: -o /tmp/x.yaml: the file exists already (or cannot be checked); name a new one
+[exit 2]

@@ -1,0 +1,1 @@
+for m in 0:55403 1:55405; do i=${m%%:*}; p=${m##*:}; ( . /srv/runner/env.sh; export DDSN="postgres://interlock:interlock@127.0.0.1:$p/interlock?sslmode=disable"; python3 /srv/disc/tools/mutate.py $i 2 > /srv/disc/out/mutate$i.log 2>&1 ) & done; wait

@@ -1,0 +1,4 @@
+hold: migration.1 long (rewrote orders)
+workload d04-statement-over-5s: 2 sessions, 4 steps
+interlock: schedule 1 ([migration.1.begin migration.1]): step migration.1: engine error: run did not settle within 5s (in flight: migration.1)
+[exit 2]

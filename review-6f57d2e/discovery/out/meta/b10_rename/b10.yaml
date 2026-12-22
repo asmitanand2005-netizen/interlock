@@ -1,0 +1,25 @@
+version: 1
+name: b10
+setup: 'CREATE TABLE zz_parcels (id bigserial PRIMARY KEY, weight int NOT NULL);
+
+  INSERT INTO zz_parcels (weight) SELECT g % 90 + 1 FROM generate_series(1, 5000) g;
+
+  '
+migration:
+  file: b10.sql
+  retry: 2
+sessions:
+  report:
+    statements:
+    - BEGIN
+    - SELECT count(*) FROM zz_parcels
+    - COMMIT
+  intake:
+    statements:
+    - INSERT INTO zz_parcels (weight) VALUES (12)
+assert:
+- SELECT convalidated FROM pg_constraint WHERE conname = 'parcels_weight_ck'
+check:
+  k: 2
+  budget: 6000
+expect: safe

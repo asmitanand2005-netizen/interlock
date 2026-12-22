@@ -1,0 +1,32 @@
+version: 1
+name: b05
+setup: 'CREATE TABLE zz_customers (id int PRIMARY KEY, credit int NOT NULL);
+
+  CREATE TABLE zz_orders (id bigserial PRIMARY KEY, customer_id int NOT NULL, total int NOT NULL);
+
+  INSERT INTO zz_customers SELECT g, 100 FROM generate_series(1, 500) g;
+
+  INSERT INTO zz_orders (customer_id, total) SELECT g % 500 + 1, g FROM generate_series(1, 2000) g;
+
+  '
+migration:
+  statements:
+  - sql: ALTER TABLE zz_orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES zz_customers (id) NOT VALID
+    hold: brief
+sessions:
+  billing:
+    statements:
+    - BEGIN
+    - UPDATE zz_customers SET credit = credit - 10 WHERE id = 3
+    - COMMIT
+  checkout:
+    statements:
+    - INSERT INTO zz_orders (customer_id, total) VALUES (7, 10)
+assert:
+- SELECT count(*) = 1 FROM pg_constraint WHERE conname = 'orders_customer_fk'
+check:
+  k: 2
+  budget: 6000
+expect: stall
+expect_finding: held-lock
+mechanism: held-while-waiting

@@ -1,0 +1,38 @@
+version: 1
+name: b19
+setup: 'CREATE TABLE readings (id bigint NOT NULL, at date NOT NULL, v int NOT NULL) PARTITION BY RANGE (at);
+
+  CREATE TABLE readings_2025 PARTITION OF readings FOR VALUES FROM (''2025-01-01'') TO (''2026-01-01'');
+
+  CREATE TABLE readings_rest PARTITION OF readings DEFAULT;
+
+  CREATE TABLE readings_2026 (id bigint NOT NULL, at date NOT NULL, v int NOT NULL, CHECK (at >= ''2026-01-01'' AND at < ''2027-01-01''));
+
+  INSERT INTO readings SELECT g, date ''2025-01-01'' + g % 365, g FROM generate_series(1, 1000) g;
+
+  INSERT INTO readings SELECT g, date ''2027-01-01'' + g % 365, g FROM generate_series(1, 5000) g;
+
+  INSERT INTO readings_2026 SELECT g, date ''2026-01-01'' + g % 365, g FROM generate_series(1, 1000) g;
+
+  '
+migration:
+  statements:
+  - sql: ALTER TABLE readings ATTACH PARTITION readings_2026 FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')
+    hold: long
+sessions:
+  ingest:
+    statements:
+    - SELECT 1
+    - INSERT INTO readings VALUES (9001, '2027-06-01', 1)
+  history:
+    statements:
+    - SELECT 1
+    - SELECT sum(v) FROM readings WHERE at >= '2025-01-01' AND at < '2026-01-01'
+assert:
+- SELECT count(*) = 3 FROM pg_inherits WHERE inhparent = 'readings'::regclass
+check:
+  k: 2
+  budget: 6000
+expect: stall
+expect_finding: held-lock
+mechanism: held-lock

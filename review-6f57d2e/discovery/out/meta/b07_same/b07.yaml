@@ -1,0 +1,30 @@
+version: 1
+name: b07
+setup: 'CREATE TABLE events (id bigint NOT NULL, at date NOT NULL, kind text NOT NULL) PARTITION BY RANGE (at);
+
+  CREATE TABLE events_2026_01 PARTITION OF events FOR VALUES FROM (''2026-01-01'') TO (''2026-02-01'');
+
+  CREATE TABLE events_2026_02 PARTITION OF events FOR VALUES FROM (''2026-02-01'') TO (''2026-03-01'');
+
+  INSERT INTO events SELECT g, date ''2026-01-01'' + g % 59, ''k'' || g % 5 FROM generate_series(1, 2000) g;
+
+  '
+migration:
+  statements:
+  - sql: ALTER TABLE events ADD COLUMN actor text
+    hold: brief
+sessions:
+  rollup:
+    statements:
+    - BEGIN
+    - SELECT count(*) FROM events_2026_01
+    - SELECT count(*) FROM events
+    - COMMIT
+assert:
+- SELECT count(*) = 3 FROM information_schema.columns WHERE table_name LIKE 'events%' AND column_name = 'actor'
+check:
+  k: 2
+  budget: 6000
+expect: stall
+expect_finding: deadlock
+mechanism: deadlock

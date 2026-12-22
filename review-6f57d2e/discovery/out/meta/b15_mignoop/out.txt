@@ -1,0 +1,14 @@
+$ interlock corpus -k 2 -budget 6000 /srv/disc/out/meta/b15_mignoop/b15.yaml
+1 workloads, k <= 2, at most 6000 schedules each
+
+workload                                     expected                               found                                  verdict     k   schedules (per k)        confirmed  search
+.                                            queue-stall (queue-behind-write)       queue-stall (queue-behind-write)       found       1   17 (6+11)                1 of 1     stopped at the finding
+
+1 workloads in 4s
+  stall/b15_mignoop      1 of 1 as expected
+  queue-behind-write     1 of 1 found
+findings confirmed by taking the migration out: 1 of 1
+  stall/b15_mignoop      1 of 1
+hold: measured, agreeing with the workloads in 1 of 1 statements
+
+[exit 0] [4.2s]

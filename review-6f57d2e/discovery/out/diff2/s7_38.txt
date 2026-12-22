@@ -1,0 +1,22 @@
+$ interlock explore -k 2 -budget 3000 -o /srv/disc/out/diff2/s7_38.repro.yaml /srv/disc/out/diff2/s7_38.yaml
+hold: migration.1 long (scanned orders)
+workload d: 3 sessions, 10 steps
+k=0: 6 schedules, complete
+k=1: 6 schedules, not complete
+12 schedules run in 3.089s: 11 passed, 0 gave up safely, 1 failed
+FAIL: found at k=1 after 2.895s
+schedule: migration.1.begin migration.1 app1.1 app1.2 migration.1.commit app1.3 app1.4 app2.1 app2.2 app2.3
+
+HELD LOCK on table orders, seen after step app1.2
+  migration  holds  SHARE          migration.1  CREATE INDEX i1 ON orders (total)
+  app1       waits  ROW EXCLUSIVE  app1.2       UPDATE orders SET total = total + 1 WHERE id = 3  <- blocked by the migration's lock
+  The migration keeps SHARE on orders until its transaction commits (hold: long).
+  Fix: use CREATE INDEX CONCURRENTLY, which takes SHARE UPDATE EXCLUSIVE and lets writes through; assert the index is valid afterwards.
+
+Counted, not findings: 0 bounded stall(s), 0 brief held lock(s), 0 timeout(s)
+RESULT: FAIL
+  held-lock after step app1.2
+held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), app1.2 went through; sessions that were not waiting stayed as they were
+wrote /srv/disc/out/diff2/s7_38.repro.yaml
+
+[exit 1] [3.2s]

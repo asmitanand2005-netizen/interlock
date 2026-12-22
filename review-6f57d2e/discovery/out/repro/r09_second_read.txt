@@ -1,0 +1,10 @@
+$ interlock check /srv/review/repro/r09_second_read.yaml
+hold: migration.1 brief (reads orders before it locks customers, and the read holds no lock that blocks the app)
+workload r09-second-read: 2 sessions, 2 steps
+k=0: 2 schedules, complete
+k=1: 0 schedules, complete
+k=2: 0 schedules, complete
+2 schedules run in 394ms: 2 passed, 0 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (2 schedules)
+
+[exit 0] [0.6s]

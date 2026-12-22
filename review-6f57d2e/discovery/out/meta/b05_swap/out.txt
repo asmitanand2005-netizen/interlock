@@ -1,0 +1,14 @@
+$ interlock corpus -k 2 -budget 6000 /srv/disc/out/meta/b05_swap/b05.yaml
+1 workloads, k <= 2, at most 6000 schedules each
+
+workload                                     expected                               found                                  verdict     k   schedules (per k)        confirmed  search
+.                                            held-lock (held-while-waiting)         held-lock (held-while-waiting)         found       1   11 (6+5)                 1 of 1     stopped at the finding
+
+1 workloads in 3s
+  stall/b05_swap         1 of 1 as expected
+  held-while-waiting     1 of 1 found
+findings confirmed by taking the migration out: 1 of 1
+  stall/b05_swap         1 of 1
+hold: measured, agreeing with the workloads in 1 of 1 statements
+
+[exit 0] [3.1s]

@@ -1,0 +1,14 @@
+$ interlock corpus -k 2 -budget 6000 /srv/disc/out/meta/b02_same/b02.yaml
+1 workloads, k <= 2, at most 6000 schedules each
+
+workload                                     expected                               found                                  verdict     k   schedules (per k)        confirmed  search
+.                                            queue-stall (queue-behind-read)        queue-stall (queue-behind-read)        found       1   10 (6+4)                 1 of 1     stopped at the finding
+
+1 workloads in 3s
+  stall/b02_same         1 of 1 as expected
+  queue-behind-read      1 of 1 found
+findings confirmed by taking the migration out: 1 of 1
+  stall/b02_same         1 of 1
+hold: measured, agreeing with the workloads in 1 of 1 statements
+
+[exit 0] [2.8s]
