@@ -1,0 +1,4365 @@
+{
+ "totals_valid": {
+  "correct verdict (safe)": 10,
+  "correct verdict and mechanism": 9,
+  "false negative": 1
+ },
+ "cases": [
+  {
+   "id": "b01",
+   "suite": "valid",
+   "expected": {
+    "id": "b01",
+    "file": "valid/b01.yaml",
+    "suite": "valid",
+    "expect": "safe",
+    "finding": null,
+    "mechanism": null,
+    "confidence": "high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "A migration that waits with no lock_timeout, but whose queued mode (SHARE ROW EXCLUSIVE) does not conflict with the statements that arrive behind it."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 0,
+     "start": "2026-12-22T07:35:33.750Z",
+     "elapsed_s": 100.461,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)",
+      "migration.2 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 144,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 324,
+       "complete": true
+      }
+     ],
+     "schedules": 492,
+     "passed": 492,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (492 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run2",
+     "exit": 0,
+     "start": "2026-12-22T07:37:14.280Z",
+     "elapsed_s": 103.178,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)",
+      "migration.2 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 144,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 324,
+       "complete": true
+      }
+     ],
+     "schedules": 492,
+     "passed": 492,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (492 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run3",
+     "exit": 0,
+     "start": "2026-12-22T07:38:57.505Z",
+     "elapsed_s": 103.189,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)",
+      "migration.2 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 144,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 324,
+       "complete": true
+      }
+     ],
+     "schedules": 492,
+     "passed": 492,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (492 schedules)",
+     "verdict": "safe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 104.688,
+    "row": "b01                                          nothing                                nothing                                passed      -   492 (24+144+324)         -          complete",
+    "notes": [],
+    "fields": [
+     "b01",
+     "nothing",
+     "nothing",
+     "passed",
+     "-",
+     "492 (24+144+324)",
+     "-",
+     "complete"
+    ],
+    "found": "nothing",
+    "finding": null,
+    "mechanism": null,
+    "safe_app_waited": "0 of 1"
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "safe",
+   "score": "correct verdict (safe)"
+  },
+  {
+   "id": "b02",
+   "suite": "valid",
+   "expected": {
+    "id": "b02",
+    "file": "valid/b02.yaml",
+    "suite": "valid",
+    "expect": "stall",
+    "finding": "queue-stall",
+    "mechanism": "queue-behind-read",
+    "confidence": "high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "Indirect blocking: the stalled statement names only orders; its trigger function needs the table the migration is queued on."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 1,
+     "start": "2026-12-22T07:40:40.743Z",
+     "elapsed_s": 2.33,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 4,
+       "complete": false
+      }
+     ],
+     "schedules": 10,
+     "passed": 9,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "auditor.1 auditor.2 migration.1 checkout.1 auditor.3",
+     "headlines": [
+      "STALL on table order_audit, seen after step checkout.1"
+     ],
+     "confirmation": [
+      "queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), checkout.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "queue-stall"
+     ],
+     "confirmed": [
+      "queue-stall"
+     ],
+     "error": null,
+     "last_line": "queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), checkout.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run2",
+     "exit": 1,
+     "start": "2026-12-22T07:40:43.114Z",
+     "elapsed_s": 2.29,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 4,
+       "complete": false
+      }
+     ],
+     "schedules": 10,
+     "passed": 9,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "auditor.1 auditor.2 migration.1 checkout.1 auditor.3",
+     "headlines": [
+      "STALL on table order_audit, seen after step checkout.1"
+     ],
+     "confirmation": [
+      "queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), checkout.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "queue-stall"
+     ],
+     "confirmed": [
+      "queue-stall"
+     ],
+     "error": null,
+     "last_line": "queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), checkout.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run3",
+     "exit": 1,
+     "start": "2026-12-22T07:40:45.442Z",
+     "elapsed_s": 2.276,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 4,
+       "complete": false
+      }
+     ],
+     "schedules": 10,
+     "passed": 9,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "auditor.1 auditor.2 migration.1 checkout.1 auditor.3",
+     "headlines": [
+      "STALL on table order_audit, seen after step checkout.1"
+     ],
+     "confirmation": [
+      "queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), checkout.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "queue-stall"
+     ],
+     "confirmed": [
+      "queue-stall"
+     ],
+     "error": null,
+     "last_line": "queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), checkout.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 2.372,
+    "row": "b02                                          queue-stall (queue-behind-read)        queue-stall (queue-behind-read)        found       1   10 (6+4)                 1 of 1     stopped at the finding",
+    "notes": [],
+    "fields": [
+     "b02",
+     "queue-stall (queue-behind-read)",
+     "queue-stall (queue-behind-read)",
+     "found",
+     "1",
+     "10 (6+4)",
+     "1 of 1",
+     "stopped at the finding"
+    ],
+    "found": "queue-stall (queue-behind-read)",
+    "finding": "queue-stall",
+    "mechanism": "queue-behind-read",
+    "safe_app_waited": null
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "unsafe",
+   "score": "correct verdict and mechanism"
+  },
+  {
+   "id": "b03",
+   "suite": "valid",
+   "expected": {
+    "id": "b03",
+    "file": "valid/b03.yaml",
+    "suite": "valid",
+    "expect": "stall",
+    "finding": "held-lock",
+    "mechanism": "held-lock",
+    "confidence": "high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "A long statement whose table lock (SHARE) allows reads, but whose ACCESS EXCLUSIVE lock on one index blocks every newly planned query on the table."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 1,
+     "start": "2026-12-22T07:40:47.753Z",
+     "elapsed_s": 1.613,
+     "probe_holds": [
+      "migration.1 long (rewrote items_price)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 1,
+       "complete": false
+      }
+     ],
+     "schedules": 7,
+     "passed": 6,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "migration.1.begin migration.1 detail.1 migration.1.commit listing.1",
+     "headlines": [
+      "HELD LOCK on table items_price, seen after step detail.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), detail.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), detail.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run2",
+     "exit": 1,
+     "start": "2026-12-22T07:40:49.411Z",
+     "elapsed_s": 1.591,
+     "probe_holds": [
+      "migration.1 long (rewrote items_price)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 1,
+       "complete": false
+      }
+     ],
+     "schedules": 7,
+     "passed": 6,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "migration.1.begin migration.1 detail.1 migration.1.commit listing.1",
+     "headlines": [
+      "HELD LOCK on table items_price, seen after step detail.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), detail.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), detail.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run3",
+     "exit": 1,
+     "start": "2026-12-22T07:40:51.054Z",
+     "elapsed_s": 1.658,
+     "probe_holds": [
+      "migration.1 long (rewrote items_price)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 1,
+       "complete": false
+      }
+     ],
+     "schedules": 7,
+     "passed": 6,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "migration.1.begin migration.1 detail.1 migration.1.commit listing.1",
+     "headlines": [
+      "HELD LOCK on table items_price, seen after step detail.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), detail.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), detail.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 1.673,
+    "row": "b03                                          held-lock                              held-lock                              found       1   7 (6+1)                  1 of 1     stopped at the finding",
+    "notes": [],
+    "fields": [
+     "b03",
+     "held-lock",
+     "held-lock",
+     "found",
+     "1",
+     "7 (6+1)",
+     "1 of 1",
+     "stopped at the finding"
+    ],
+    "found": "held-lock",
+    "finding": "held-lock",
+    "mechanism": "held-lock",
+    "safe_app_waited": null
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "unsafe",
+   "score": "correct verdict and mechanism"
+  },
+  {
+   "id": "b04",
+   "suite": "valid",
+   "expected": {
+    "id": "b04",
+    "file": "valid/b04.yaml",
+    "suite": "valid",
+    "expect": "safe",
+    "finding": null,
+    "mechanism": null,
+    "confidence": "high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "A migration that waits twice for app transactions (on virtual transaction IDs), while its SHARE UPDATE EXCLUSIVE lock lets all reads and writes through."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 0,
+     "start": "2026-12-22T07:40:52.763Z",
+     "elapsed_s": 172.497,
+     "probe_holds": [
+      "migration.1 brief (runs outside a transaction, so it is one step whatever it reads)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 180,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 600,
+       "complete": true
+      }
+     ],
+     "schedules": 804,
+     "passed": 804,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (804 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run2",
+     "exit": 0,
+     "start": "2026-12-22T07:43:45.295Z",
+     "elapsed_s": 171.439,
+     "probe_holds": [
+      "migration.1 brief (runs outside a transaction, so it is one step whatever it reads)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 180,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 600,
+       "complete": true
+      }
+     ],
+     "schedules": 804,
+     "passed": 804,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (804 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run3",
+     "exit": 0,
+     "start": "2026-12-22T07:46:36.776Z",
+     "elapsed_s": 173.633,
+     "probe_holds": [
+      "migration.1 brief (runs outside a transaction, so it is one step whatever it reads)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 180,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 600,
+       "complete": true
+      }
+     ],
+     "schedules": 804,
+     "passed": 804,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (804 schedules)",
+     "verdict": "safe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 182.152,
+    "row": "b04                                          nothing                                nothing                                passed      -   804 (24+180+600)         -          complete",
+    "notes": [],
+    "fields": [
+     "b04",
+     "nothing",
+     "nothing",
+     "passed",
+     "-",
+     "804 (24+180+600)",
+     "-",
+     "complete"
+    ],
+    "found": "nothing",
+    "finding": null,
+    "mechanism": null,
+    "safe_app_waited": "0 of 1"
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "safe",
+   "score": "correct verdict (safe)"
+  },
+  {
+   "id": "b05",
+   "suite": "valid",
+   "expected": {
+    "id": "b05",
+    "file": "valid/b05.yaml",
+    "suite": "valid",
+    "expect": "stall",
+    "finding": "held-lock",
+    "mechanism": "held-while-waiting",
+    "confidence": "high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "One brief statement needs locks on two tables: it holds the first while it waits for the second, so a session on the first table stalls because of a session on the second."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 1,
+     "start": "2026-12-22T07:49:30.468Z",
+     "elapsed_s": 2.156,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 4,
+       "complete": false
+      }
+     ],
+     "schedules": 10,
+     "passed": 9,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "billing.1 billing.2 migration.1 checkout.1 billing.3",
+     "headlines": [
+      "HELD LOCK on table orders, seen after step checkout.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its wait was cancelled), checkout.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its wait was cancelled), checkout.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run2",
+     "exit": 1,
+     "start": "2026-12-22T07:49:32.664Z",
+     "elapsed_s": 2.148,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 4,
+       "complete": false
+      }
+     ],
+     "schedules": 10,
+     "passed": 9,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "billing.1 billing.2 migration.1 checkout.1 billing.3",
+     "headlines": [
+      "HELD LOCK on table orders, seen after step checkout.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its wait was cancelled), checkout.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its wait was cancelled), checkout.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run3",
+     "exit": 1,
+     "start": "2026-12-22T07:49:34.850Z",
+     "elapsed_s": 2.242,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 4,
+       "complete": false
+      }
+     ],
+     "schedules": 10,
+     "passed": 9,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "billing.1 billing.2 migration.1 checkout.1 billing.3",
+     "headlines": [
+      "HELD LOCK on table orders, seen after step checkout.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its wait was cancelled), checkout.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its wait was cancelled), checkout.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 2.239,
+    "row": "b05                                          held-lock (held-while-waiting)         held-lock (held-while-waiting)         found       1   10 (6+4)                 1 of 1     stopped at the finding",
+    "notes": [],
+    "fields": [
+     "b05",
+     "held-lock (held-while-waiting)",
+     "held-lock (held-while-waiting)",
+     "found",
+     "1",
+     "10 (6+4)",
+     "1 of 1",
+     "stopped at the finding"
+    ],
+    "found": "held-lock (held-while-waiting)",
+    "finding": "held-lock",
+    "mechanism": "held-while-waiting",
+    "safe_app_waited": null
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "unsafe",
+   "score": "correct verdict and mechanism"
+  },
+  {
+   "id": "b06",
+   "suite": "valid",
+   "expected": {
+    "id": "b06",
+    "file": "valid/b06.yaml",
+    "suite": "valid",
+    "expect": "safe",
+    "finding": null,
+    "mechanism": null,
+    "confidence": "high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "App errors: a failed INSERT releases its locks, both when it aborts the transaction (before ROLLBACK is sent) and when a PL/pgSQL exception block catches it in a transaction that stays open."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 0,
+     "start": "2026-12-22T07:49:37.155Z",
+     "elapsed_s": 169.221,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 180,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 600,
+       "complete": true
+      }
+     ],
+     "schedules": 804,
+     "passed": 804,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (804 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run2",
+     "exit": 0,
+     "start": "2026-12-22T07:52:26.432Z",
+     "elapsed_s": 169.207,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 180,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 600,
+       "complete": true
+      }
+     ],
+     "schedules": 804,
+     "passed": 804,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (804 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run3",
+     "exit": 0,
+     "start": "2026-12-22T07:55:15.679Z",
+     "elapsed_s": 168.799,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 180,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 600,
+       "complete": true
+      }
+     ],
+     "schedules": 804,
+     "passed": 804,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (804 schedules)",
+     "verdict": "safe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 173.494,
+    "row": "b06                                          nothing                                nothing                                passed      -   804 (24+180+600)         -          complete",
+    "notes": [],
+    "fields": [
+     "b06",
+     "nothing",
+     "nothing",
+     "passed",
+     "-",
+     "804 (24+180+600)",
+     "-",
+     "complete"
+    ],
+    "found": "nothing",
+    "finding": null,
+    "mechanism": null,
+    "safe_app_waited": "0 of 1"
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "safe",
+   "score": "correct verdict (safe)"
+  },
+  {
+   "id": "b07",
+   "suite": "valid",
+   "expected": {
+    "id": "b07",
+    "file": "valid/b07.yaml",
+    "suite": "valid",
+    "expect": "stall",
+    "finding": "deadlock",
+    "mechanism": "deadlock",
+    "confidence": "high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "Lock-order inversion inside one ALTER TABLE: it locks the parent, then recurses to the partitions, while the app goes from partition to parent."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 1,
+     "start": "2026-12-22T07:58:04.520Z",
+     "elapsed_s": 1.56,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 2,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 2,
+       "complete": false
+      }
+     ],
+     "schedules": 4,
+     "passed": 3,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "rollup.1 rollup.2 migration.1 rollup.3 rollup.4",
+     "headlines": [
+      "DEADLOCK between migration and rollup, seen after step rollup.3"
+     ],
+     "confirmation": [
+      "deadlock: CONFIRMED: with the migration there, rollup.3 closes the cycle; with the migration taken out just before it, the app sessions of the cycle ran to their end without a deadlock"
+     ],
+     "findings": [
+      "deadlock"
+     ],
+     "confirmed": [
+      "deadlock"
+     ],
+     "error": null,
+     "last_line": "deadlock: CONFIRMED: with the migration there, rollup.3 closes the cycle; with the migration taken out just before it, the app sessions of the cycle ran to their end without a deadlock",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run2",
+     "exit": 1,
+     "start": "2026-12-22T07:58:06.128Z",
+     "elapsed_s": 1.553,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 2,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 2,
+       "complete": false
+      }
+     ],
+     "schedules": 4,
+     "passed": 3,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "rollup.1 rollup.2 migration.1 rollup.3 rollup.4",
+     "headlines": [
+      "DEADLOCK between migration and rollup, seen after step rollup.3"
+     ],
+     "confirmation": [
+      "deadlock: CONFIRMED: with the migration there, rollup.3 closes the cycle; with the migration taken out just before it, the app sessions of the cycle ran to their end without a deadlock"
+     ],
+     "findings": [
+      "deadlock"
+     ],
+     "confirmed": [
+      "deadlock"
+     ],
+     "error": null,
+     "last_line": "deadlock: CONFIRMED: with the migration there, rollup.3 closes the cycle; with the migration taken out just before it, the app sessions of the cycle ran to their end without a deadlock",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run3",
+     "exit": 1,
+     "start": "2026-12-22T07:58:07.719Z",
+     "elapsed_s": 1.548,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 2,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 2,
+       "complete": false
+      }
+     ],
+     "schedules": 4,
+     "passed": 3,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "rollup.1 rollup.2 migration.1 rollup.3 rollup.4",
+     "headlines": [
+      "DEADLOCK between migration and rollup, seen after step rollup.3"
+     ],
+     "confirmation": [
+      "deadlock: CONFIRMED: with the migration there, rollup.3 closes the cycle; with the migration taken out just before it, the app sessions of the cycle ran to their end without a deadlock"
+     ],
+     "findings": [
+      "deadlock"
+     ],
+     "confirmed": [
+      "deadlock"
+     ],
+     "error": null,
+     "last_line": "deadlock: CONFIRMED: with the migration there, rollup.3 closes the cycle; with the migration taken out just before it, the app sessions of the cycle ran to their end without a deadlock",
+     "verdict": "unsafe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 1.59,
+    "row": "b07                                          deadlock                               deadlock                               found       1   4 (2+2)                  1 of 1     stopped at the finding",
+    "notes": [],
+    "fields": [
+     "b07",
+     "deadlock",
+     "deadlock",
+     "found",
+     "1",
+     "4 (2+2)",
+     "1 of 1",
+     "stopped at the finding"
+    ],
+    "found": "deadlock",
+    "finding": "deadlock",
+    "mechanism": "deadlock",
+    "safe_app_waited": null
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "unsafe",
+   "score": "correct verdict and mechanism"
+  },
+  {
+   "id": "b08",
+   "suite": "valid",
+   "expected": {
+    "id": "b08",
+    "file": "valid/b08.yaml",
+    "suite": "valid",
+    "expect": "safe",
+    "finding": null,
+    "mechanism": null,
+    "confidence": "high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "Long hold and grouped hold together, yet harmless: SHARE UPDATE EXCLUSIVE (and ROW SHARE on the referenced table) conflicts with no reader or writer."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 0,
+     "start": "2026-12-22T07:58:09.322Z",
+     "elapsed_s": 256.907,
+     "probe_holds": [
+      "migration.1 long (scanned customers, orders)",
+      "migration.2 long (scanned payments)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 216,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 900,
+       "complete": true
+      }
+     ],
+     "schedules": 1140,
+     "passed": 1140,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (1140 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run2",
+     "exit": 0,
+     "start": "2026-12-22T08:02:26.276Z",
+     "elapsed_s": 258.102,
+     "probe_holds": [
+      "migration.1 long (scanned customers, orders)",
+      "migration.2 long (scanned payments)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 216,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 900,
+       "complete": true
+      }
+     ],
+     "schedules": 1140,
+     "passed": 1140,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (1140 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run3",
+     "exit": 0,
+     "start": "2026-12-22T08:06:44.416Z",
+     "elapsed_s": 261.997,
+     "probe_holds": [
+      "migration.1 long (scanned customers, orders)",
+      "migration.2 long (scanned payments)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 216,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 900,
+       "complete": true
+      }
+     ],
+     "schedules": 1140,
+     "passed": 1140,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (1140 schedules)",
+     "verdict": "safe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 263.282,
+    "row": "b08                                          nothing                                nothing                                passed      -   1140 (24+216+900)        -          complete",
+    "notes": [],
+    "fields": [
+     "b08",
+     "nothing",
+     "nothing",
+     "passed",
+     "-",
+     "1140 (24+216+900)",
+     "-",
+     "complete"
+    ],
+    "found": "nothing",
+    "finding": null,
+    "mechanism": null,
+    "safe_app_waited": "0 of 1"
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "safe",
+   "score": "correct verdict (safe)"
+  },
+  {
+   "id": "b09",
+   "suite": "valid",
+   "expected": {
+    "id": "b09",
+    "file": "valid/b09.yaml",
+    "suite": "valid",
+    "expect": "stall",
+    "finding": "held-lock",
+    "mechanism": "held-lock",
+    "confidence": "high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "lock_timeout bounds the wait for the lock, not the time it is held: the rewrite blocks readers after the lock is granted."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 1,
+     "start": "2026-12-22T08:11:06.460Z",
+     "elapsed_s": 2.094,
+     "probe_holds": [
+      "migration.1 long (rewrote ledger, ledger_pkey)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 3,
+       "complete": false
+      }
+     ],
+     "schedules": 9,
+     "passed": 8,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "migration.1.begin migration.1 poster.1 migration.1.commit report.1 report.2 report.3",
+     "headlines": [
+      "HELD LOCK on table ledger, seen after step poster.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), poster.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), poster.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run2",
+     "exit": 1,
+     "start": "2026-12-22T08:11:08.597Z",
+     "elapsed_s": 2.016,
+     "probe_holds": [
+      "migration.1 long (rewrote ledger, ledger_pkey)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 3,
+       "complete": false
+      }
+     ],
+     "schedules": 9,
+     "passed": 8,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "migration.1.begin migration.1 poster.1 migration.1.commit report.1 report.2 report.3",
+     "headlines": [
+      "HELD LOCK on table ledger, seen after step poster.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), poster.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), poster.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run3",
+     "exit": 1,
+     "start": "2026-12-22T08:11:10.656Z",
+     "elapsed_s": 2.234,
+     "probe_holds": [
+      "migration.1 long (rewrote ledger, ledger_pkey)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 3,
+       "complete": false
+      }
+     ],
+     "schedules": 9,
+     "passed": 8,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "migration.1.begin migration.1 poster.1 migration.1.commit report.1 report.2 report.3",
+     "headlines": [
+      "HELD LOCK on table ledger, seen after step poster.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), poster.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), poster.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 2.124,
+    "row": "b09                                          held-lock                              held-lock                              found       1   9 (6+3)                  1 of 1     stopped at the finding",
+    "notes": [],
+    "fields": [
+     "b09",
+     "held-lock",
+     "held-lock",
+     "found",
+     "1",
+     "9 (6+3)",
+     "1 of 1",
+     "stopped at the finding"
+    ],
+    "found": "held-lock",
+    "finding": "held-lock",
+    "mechanism": "held-lock",
+    "safe_app_waited": null
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "unsafe",
+   "score": "correct verdict and mechanism"
+  },
+  {
+   "id": "b10",
+   "suite": "valid",
+   "expected": {
+    "id": "b10",
+    "file": "valid/b10.yaml",
+    "suite": "valid",
+    "expect": "safe",
+    "finding": null,
+    "mechanism": null,
+    "confidence": "high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "The queue really forms behind the waiting ADD CONSTRAINT and lock_timeout ends it; the long VALIDATE then holds only a weak lock. Uses the file: form with retry."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 0,
+     "start": "2026-12-22T08:11:12.955Z",
+     "elapsed_s": 29.37,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)",
+      "migration.2 long (scanned parcels)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 51,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 89,
+       "complete": true
+      }
+     ],
+     "schedules": 146,
+     "passed": 136,
+     "gave_up_safely": 10,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (146 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run2",
+     "exit": 0,
+     "start": "2026-12-22T08:11:42.379Z",
+     "elapsed_s": 29.23,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)",
+      "migration.2 long (scanned parcels)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 51,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 89,
+       "complete": true
+      }
+     ],
+     "schedules": 146,
+     "passed": 136,
+     "gave_up_safely": 10,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (146 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run3",
+     "exit": 0,
+     "start": "2026-12-22T08:12:11.660Z",
+     "elapsed_s": 29.232,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)",
+      "migration.2 long (scanned parcels)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 51,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 89,
+       "complete": true
+      }
+     ],
+     "schedules": 146,
+     "passed": 136,
+     "gave_up_safely": 10,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (146 schedules)",
+     "verdict": "safe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 29.395,
+    "row": "b10                                          nothing                                nothing                                passed      -   146 (6+51+89)            -          complete, 10 gave up safely",
+    "notes": [],
+    "fields": [
+     "b10",
+     "nothing",
+     "nothing",
+     "passed",
+     "-",
+     "146 (6+51+89)",
+     "-",
+     "complete, 10 gave up safely"
+    ],
+    "found": "nothing",
+    "finding": null,
+    "mechanism": null,
+    "safe_app_waited": "1 of 1"
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "safe",
+   "score": "correct verdict (safe)"
+  },
+  {
+   "id": "b11",
+   "suite": "valid",
+   "expected": {
+    "id": "b11",
+    "file": "valid/b11.yaml",
+    "suite": "valid",
+    "expect": "stall",
+    "finding": "deadlock",
+    "mechanism": "deadlock",
+    "confidence": "medium-high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "Isolation level: the index build waits for the old snapshot of a transaction that itself needs a lock the build holds. At READ COMMITTED the same order does not wait."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 1,
+     "start": "2026-12-22T08:12:40.943Z",
+     "elapsed_s": 1.814,
+     "probe_holds": [
+      "migration.1 brief (runs outside a transaction, so it is one step whatever it reads)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 2,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 3,
+       "complete": false
+      }
+     ],
+     "schedules": 5,
+     "passed": 4,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "reconcile.1 reconcile.2 migration.1 reconcile.3 reconcile.4 reconcile.5",
+     "headlines": [
+      "DEADLOCK between migration and reconcile, seen after step reconcile.3"
+     ],
+     "confirmation": [
+      "deadlock: CONFIRMED: with the migration there, reconcile.3 closes the cycle; with the migration taken out just before it, the app sessions of the cycle ran to their end without a deadlock"
+     ],
+     "findings": [
+      "deadlock"
+     ],
+     "confirmed": [
+      "deadlock"
+     ],
+     "error": null,
+     "last_line": "deadlock: CONFIRMED: with the migration there, reconcile.3 closes the cycle; with the migration taken out just before it, the app sessions of the cycle ran to their end without a deadlock",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run2",
+     "exit": 1,
+     "start": "2026-12-22T08:12:42.798Z",
+     "elapsed_s": 1.903,
+     "probe_holds": [
+      "migration.1 brief (runs outside a transaction, so it is one step whatever it reads)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 2,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 3,
+       "complete": false
+      }
+     ],
+     "schedules": 5,
+     "passed": 4,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "reconcile.1 reconcile.2 migration.1 reconcile.3 reconcile.4 reconcile.5",
+     "headlines": [
+      "DEADLOCK between migration and reconcile, seen after step reconcile.3"
+     ],
+     "confirmation": [
+      "deadlock: CONFIRMED: with the migration there, reconcile.3 closes the cycle; with the migration taken out just before it, the app sessions of the cycle ran to their end without a deadlock"
+     ],
+     "findings": [
+      "deadlock"
+     ],
+     "confirmed": [
+      "deadlock"
+     ],
+     "error": null,
+     "last_line": "deadlock: CONFIRMED: with the migration there, reconcile.3 closes the cycle; with the migration taken out just before it, the app sessions of the cycle ran to their end without a deadlock",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run3",
+     "exit": 1,
+     "start": "2026-12-22T08:12:44.744Z",
+     "elapsed_s": 1.904,
+     "probe_holds": [
+      "migration.1 brief (runs outside a transaction, so it is one step whatever it reads)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 2,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 3,
+       "complete": false
+      }
+     ],
+     "schedules": 5,
+     "passed": 4,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "reconcile.1 reconcile.2 migration.1 reconcile.3 reconcile.4 reconcile.5",
+     "headlines": [
+      "DEADLOCK between migration and reconcile, seen after step reconcile.3"
+     ],
+     "confirmation": [
+      "deadlock: CONFIRMED: with the migration there, reconcile.3 closes the cycle; with the migration taken out just before it, the app sessions of the cycle ran to their end without a deadlock"
+     ],
+     "findings": [
+      "deadlock"
+     ],
+     "confirmed": [
+      "deadlock"
+     ],
+     "error": null,
+     "last_line": "deadlock: CONFIRMED: with the migration there, reconcile.3 closes the cycle; with the migration taken out just before it, the app sessions of the cycle ran to their end without a deadlock",
+     "verdict": "unsafe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 1.929,
+    "row": "b11                                          deadlock                               deadlock                               found       1   5 (2+3)                  1 of 1     stopped at the finding",
+    "notes": [],
+    "fields": [
+     "b11",
+     "deadlock",
+     "deadlock",
+     "found",
+     "1",
+     "5 (2+3)",
+     "1 of 1",
+     "stopped at the finding"
+    ],
+    "found": "deadlock",
+    "finding": "deadlock",
+    "mechanism": "deadlock",
+    "safe_app_waited": null
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "unsafe",
+   "score": "correct verdict and mechanism"
+  },
+  {
+   "id": "b12",
+   "suite": "valid",
+   "expected": {
+    "id": "b12",
+    "file": "valid/b12.yaml",
+    "suite": "valid",
+    "expect": "safe",
+    "finding": null,
+    "mechanism": null,
+    "confidence": "high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "Three long statements, but on the busy table only ACCESS SHARE is taken; the strong locks are on objects private to the migration's session."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 0,
+     "start": "2026-12-22T08:12:46.690Z",
+     "elapsed_s": 69.044,
+     "probe_holds": [
+      "migration.1 states hold: long, measured brief (reads orders before it locks staged_totals, and the read holds no lock that blocks the app)",
+      "migration.2 long (scanned staged_totals)",
+      "migration.3 long (scanned staged_totals)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 54,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 252,
+       "complete": true
+      }
+     ],
+     "schedules": 312,
+     "passed": 312,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (312 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run2",
+     "exit": 0,
+     "start": "2026-12-22T08:13:55.777Z",
+     "elapsed_s": 68.698,
+     "probe_holds": [
+      "migration.1 states hold: long, measured brief (reads orders before it locks staged_totals, and the read holds no lock that blocks the app)",
+      "migration.2 long (scanned staged_totals)",
+      "migration.3 long (scanned staged_totals)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 54,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 252,
+       "complete": true
+      }
+     ],
+     "schedules": 312,
+     "passed": 312,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (312 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run3",
+     "exit": 0,
+     "start": "2026-12-22T08:15:04.514Z",
+     "elapsed_s": 67.973,
+     "probe_holds": [
+      "migration.1 states hold: long, measured brief (reads orders before it locks staged_totals, and the read holds no lock that blocks the app)",
+      "migration.2 long (scanned staged_totals)",
+      "migration.3 long (scanned staged_totals)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 54,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 252,
+       "complete": true
+      }
+     ],
+     "schedules": 312,
+     "passed": 312,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (312 schedules)",
+     "verdict": "safe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 71.782,
+    "row": "b12                                          nothing                                nothing                                passed      -   312 (6+54+252)           -          complete",
+    "notes": [],
+    "fields": [
+     "b12",
+     "nothing",
+     "nothing",
+     "passed",
+     "-",
+     "312 (6+54+252)",
+     "-",
+     "complete"
+    ],
+    "found": "nothing",
+    "finding": null,
+    "mechanism": null,
+    "safe_app_waited": "0 of 1"
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "safe",
+   "score": "correct verdict (safe)"
+  },
+  {
+   "id": "b13",
+   "suite": "valid",
+   "expected": {
+    "id": "b13",
+    "file": "valid/b13.yaml",
+    "suite": "valid",
+    "expect": "stall",
+    "finding": "held-lock",
+    "mechanism": "held-across-group",
+    "confidence": "high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "Grouping: the brief statement's ACCESS EXCLUSIVE lock is kept for the length of an unrelated long statement."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 1,
+     "start": "2026-12-22T08:16:12.535Z",
+     "elapsed_s": 1.688,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)",
+      "migration.2 long (scanned orders_archive)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 1,
+       "complete": false
+      }
+     ],
+     "schedules": 7,
+     "passed": 6,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "migration.group.begin migration.1 migration.2 checkout.1 migration.group.commit lookup.1",
+     "headlines": [
+      "HELD LOCK on table orders, seen after step checkout.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), checkout.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), checkout.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run2",
+     "exit": 1,
+     "start": "2026-12-22T08:16:14.272Z",
+     "elapsed_s": 1.669,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)",
+      "migration.2 long (scanned orders_archive)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 1,
+       "complete": false
+      }
+     ],
+     "schedules": 7,
+     "passed": 6,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "migration.group.begin migration.1 migration.2 checkout.1 migration.group.commit lookup.1",
+     "headlines": [
+      "HELD LOCK on table orders, seen after step checkout.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), checkout.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), checkout.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run3",
+     "exit": 1,
+     "start": "2026-12-22T08:16:15.990Z",
+     "elapsed_s": 1.623,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)",
+      "migration.2 long (scanned orders_archive)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 1,
+       "complete": false
+      }
+     ],
+     "schedules": 7,
+     "passed": 6,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "migration.group.begin migration.1 migration.2 checkout.1 migration.group.commit lookup.1",
+     "headlines": [
+      "HELD LOCK on table orders, seen after step checkout.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), checkout.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), checkout.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 1.822,
+    "row": "b13                                          held-lock (held-across-group)          held-lock (held-across-group)          found       1   7 (6+1)                  1 of 1     stopped at the finding",
+    "notes": [],
+    "fields": [
+     "b13",
+     "held-lock (held-across-group)",
+     "held-lock (held-across-group)",
+     "found",
+     "1",
+     "7 (6+1)",
+     "1 of 1",
+     "stopped at the finding"
+    ],
+    "found": "held-lock (held-across-group)",
+    "finding": "held-lock",
+    "mechanism": "held-across-group",
+    "safe_app_waited": null
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "unsafe",
+   "score": "correct verdict and mechanism"
+  },
+  {
+   "id": "b14",
+   "suite": "valid",
+   "expected": {
+    "id": "b14",
+    "file": "valid/b14.yaml",
+    "suite": "valid",
+    "expect": "safe",
+    "finding": null,
+    "mechanism": null,
+    "confidence": "medium-high",
+    "weaker_evidence": true,
+    "ambiguous": false,
+    "mechanism_under_test": "Lock upgrade past a waiter: a session that already holds a lock blocking the waiting migration is granted a stronger mode at once instead of queueing behind it."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 0,
+     "start": "2026-12-22T08:16:17.656Z",
+     "elapsed_s": 8.283,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 12,
+       "complete": true
+      }
+     ],
+     "schedules": 42,
+     "passed": 42,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (42 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run2",
+     "exit": 0,
+     "start": "2026-12-22T08:16:25.978Z",
+     "elapsed_s": 8.361,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 12,
+       "complete": true
+      }
+     ],
+     "schedules": 42,
+     "passed": 42,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (42 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run3",
+     "exit": 0,
+     "start": "2026-12-22T08:16:34.377Z",
+     "elapsed_s": 8.423,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 12,
+       "complete": true
+      }
+     ],
+     "schedules": 42,
+     "passed": 42,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (42 schedules)",
+     "verdict": "safe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 9.308,
+    "row": "b14                                          nothing                                nothing                                passed      -   42 (6+24+12)             -          complete",
+    "notes": [],
+    "fields": [
+     "b14",
+     "nothing",
+     "nothing",
+     "passed",
+     "-",
+     "42 (6+24+12)",
+     "-",
+     "complete"
+    ],
+    "found": "nothing",
+    "finding": null,
+    "mechanism": null,
+    "safe_app_waited": "0 of 1"
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "safe",
+   "score": "correct verdict (safe)"
+  },
+  {
+   "id": "b15",
+   "suite": "valid",
+   "expected": {
+    "id": "b15",
+    "file": "valid/b15.yaml",
+    "suite": "valid",
+    "expect": "stall",
+    "finding": "queue-stall",
+    "mechanism": "queue-behind-write",
+    "confidence": "high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "Hidden relation: dropping the referencing table also needs ACCESS EXCLUSIVE on the referenced table, which is the busy one."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 1,
+     "start": "2026-12-22T08:16:42.837Z",
+     "elapsed_s": 2.278,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 5,
+       "complete": false
+      }
+     ],
+     "schedules": 11,
+     "passed": 10,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "profile.1 profile.2 migration.1 login.1 profile.3",
+     "headlines": [
+      "STALL on table customers, seen after step login.1"
+     ],
+     "confirmation": [
+      "queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), login.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "queue-stall"
+     ],
+     "confirmed": [
+      "queue-stall"
+     ],
+     "error": null,
+     "last_line": "queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), login.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run2",
+     "exit": 1,
+     "start": "2026-12-22T08:16:45.167Z",
+     "elapsed_s": 2.271,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 5,
+       "complete": false
+      }
+     ],
+     "schedules": 11,
+     "passed": 10,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "profile.1 profile.2 migration.1 login.1 profile.3",
+     "headlines": [
+      "STALL on table customers, seen after step login.1"
+     ],
+     "confirmation": [
+      "queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), login.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "queue-stall"
+     ],
+     "confirmed": [
+      "queue-stall"
+     ],
+     "error": null,
+     "last_line": "queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), login.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run3",
+     "exit": 1,
+     "start": "2026-12-22T08:16:47.490Z",
+     "elapsed_s": 2.324,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 5,
+       "complete": false
+      }
+     ],
+     "schedules": 11,
+     "passed": 10,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "profile.1 profile.2 migration.1 login.1 profile.3",
+     "headlines": [
+      "STALL on table customers, seen after step login.1"
+     ],
+     "confirmation": [
+      "queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), login.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "queue-stall"
+     ],
+     "confirmed": [
+      "queue-stall"
+     ],
+     "error": null,
+     "last_line": "queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), login.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 2.443,
+    "row": "b15                                          queue-stall (queue-behind-write)       queue-stall (queue-behind-write)       found       1   11 (6+5)                 1 of 1     stopped at the finding",
+    "notes": [],
+    "fields": [
+     "b15",
+     "queue-stall (queue-behind-write)",
+     "queue-stall (queue-behind-write)",
+     "found",
+     "1",
+     "11 (6+5)",
+     "1 of 1",
+     "stopped at the finding"
+    ],
+    "found": "queue-stall (queue-behind-write)",
+    "finding": "queue-stall",
+    "mechanism": "queue-behind-write",
+    "safe_app_waited": null
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "unsafe",
+   "score": "correct verdict and mechanism"
+  },
+  {
+   "id": "b16",
+   "suite": "valid",
+   "expected": {
+    "id": "b16",
+    "file": "valid/b16.yaml",
+    "suite": "valid",
+    "expect": "safe",
+    "finding": null,
+    "mechanism": null,
+    "confidence": "medium-high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "A migration that waits for all users of the parent between its two internal transactions without holding a lock they need."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 0,
+     "start": "2026-12-22T08:16:49.852Z",
+     "elapsed_s": 42.083,
+     "probe_holds": [
+      "migration.1 brief (runs outside a transaction, so it is one step whatever it reads)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 108,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 72,
+       "complete": true
+      }
+     ],
+     "schedules": 204,
+     "passed": 204,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (204 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run2",
+     "exit": 0,
+     "start": "2026-12-22T08:17:31.980Z",
+     "elapsed_s": 42.004,
+     "probe_holds": [
+      "migration.1 brief (runs outside a transaction, so it is one step whatever it reads)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 108,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 72,
+       "complete": true
+      }
+     ],
+     "schedules": 204,
+     "passed": 204,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (204 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run3",
+     "exit": 0,
+     "start": "2026-12-22T08:18:14.028Z",
+     "elapsed_s": 42.132,
+     "probe_holds": [
+      "migration.1 brief (runs outside a transaction, so it is one step whatever it reads)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 108,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 72,
+       "complete": true
+      }
+     ],
+     "schedules": 204,
+     "passed": 204,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (204 schedules)",
+     "verdict": "safe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 43.88,
+    "row": "b16                                          nothing                                nothing                                passed      -   204 (24+108+72)          -          complete",
+    "notes": [],
+    "fields": [
+     "b16",
+     "nothing",
+     "nothing",
+     "passed",
+     "-",
+     "204 (24+108+72)",
+     "-",
+     "complete"
+    ],
+    "found": "nothing",
+    "finding": null,
+    "mechanism": null,
+    "safe_app_waited": "0 of 1"
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "safe",
+   "score": "correct verdict (safe)"
+  },
+  {
+   "id": "b17",
+   "suite": "valid",
+   "expected": {
+    "id": "b17",
+    "file": "valid/b17.yaml",
+    "suite": "valid",
+    "expect": "stall",
+    "finding": "held-lock",
+    "mechanism": "held-lock",
+    "confidence": "medium-high",
+    "weaker_evidence": false,
+    "ambiguous": true,
+    "mechanism_under_test": "Row locks, not table locks: ROW EXCLUSIVE is compatible with the app, but the app's UPDATE of any backfilled row waits for the migration's transaction."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 0,
+     "start": "2026-12-22T08:18:56.216Z",
+     "elapsed_s": 25.344,
+     "probe_holds": [
+      "migration.1 long (scanned accounts)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 72,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 24,
+       "complete": true
+      }
+     ],
+     "schedules": 120,
+     "passed": 120,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (120 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run2",
+     "exit": 0,
+     "start": "2026-12-22T08:19:21.609Z",
+     "elapsed_s": 24.889,
+     "probe_holds": [
+      "migration.1 long (scanned accounts)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 72,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 24,
+       "complete": true
+      }
+     ],
+     "schedules": 120,
+     "passed": 120,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (120 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run3",
+     "exit": 0,
+     "start": "2026-12-22T08:19:46.536Z",
+     "elapsed_s": 25.489,
+     "probe_holds": [
+      "migration.1 long (scanned accounts)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 72,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 24,
+       "complete": true
+      }
+     ],
+     "schedules": 120,
+     "passed": 120,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (120 schedules)",
+     "verdict": "safe"
+    }
+   ],
+   "corpus": {
+    "exit": 1,
+    "elapsed_s": 25.702,
+    "row": "b17                                          held-lock                              nothing                                MISSED      -   120 (24+72+24)           -          complete",
+    "notes": [],
+    "fields": [
+     "b17",
+     "held-lock",
+     "nothing",
+     "MISSED",
+     "-",
+     "120 (24+72+24)",
+     "-",
+     "complete"
+    ],
+    "found": "nothing",
+    "finding": null,
+    "mechanism": null,
+    "safe_app_waited": null
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "safe",
+   "score": "false negative"
+  },
+  {
+   "id": "b18",
+   "suite": "valid",
+   "expected": {
+    "id": "b18",
+    "file": "valid/b18.yaml",
+    "suite": "valid",
+    "expect": "safe",
+    "finding": null,
+    "mechanism": null,
+    "confidence": "high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "A long SHARE lock on a table the app reads, row-locks (FOR SHARE) and checks foreign keys against, but never writes: ROW SHARE is compatible with SHARE."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 0,
+     "start": "2026-12-22T08:20:12.072Z",
+     "elapsed_s": 178.037,
+     "probe_holds": [
+      "migration.1 long (scanned countries)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 180,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 600,
+       "complete": true
+      }
+     ],
+     "schedules": 804,
+     "passed": 804,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (804 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run2",
+     "exit": 0,
+     "start": "2026-12-22T08:23:10.159Z",
+     "elapsed_s": 176.362,
+     "probe_holds": [
+      "migration.1 long (scanned countries)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 180,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 600,
+       "complete": true
+      }
+     ],
+     "schedules": 804,
+     "passed": 804,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (804 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run3",
+     "exit": 0,
+     "start": "2026-12-22T08:26:06.562Z",
+     "elapsed_s": 179.798,
+     "probe_holds": [
+      "migration.1 long (scanned countries)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 180,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 600,
+       "complete": true
+      }
+     ],
+     "schedules": 804,
+     "passed": 804,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (804 schedules)",
+     "verdict": "safe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 184.703,
+    "row": "b18                                          nothing                                nothing                                passed      -   804 (24+180+600)         -          complete",
+    "notes": [],
+    "fields": [
+     "b18",
+     "nothing",
+     "nothing",
+     "passed",
+     "-",
+     "804 (24+180+600)",
+     "-",
+     "complete"
+    ],
+    "found": "nothing",
+    "finding": null,
+    "mechanism": null,
+    "safe_app_waited": "0 of 1"
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "safe",
+   "score": "correct verdict (safe)"
+  },
+  {
+   "id": "b19",
+   "suite": "valid",
+   "expected": {
+    "id": "b19",
+    "file": "valid/b19.yaml",
+    "suite": "valid",
+    "expect": "stall",
+    "finding": "held-lock",
+    "mechanism": "held-lock",
+    "confidence": "high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "A long scan under ACCESS EXCLUSIVE on a sibling the migration never names: the default partition. The parent's own lock is weak, and queries pruned to other partitions go on."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 1,
+     "start": "2026-12-22T08:29:06.402Z",
+     "elapsed_s": 2.09,
+     "probe_holds": [
+      "migration.1 long (scanned readings_rest)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 2,
+       "complete": false
+      }
+     ],
+     "schedules": 8,
+     "passed": 7,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "migration.1.begin migration.1 history.1 ingest.1 migration.1.commit",
+     "headlines": [
+      "HELD LOCK on table readings_rest, seen after step ingest.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), ingest.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), ingest.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run2",
+     "exit": 1,
+     "start": "2026-12-22T08:29:08.538Z",
+     "elapsed_s": 2.027,
+     "probe_holds": [
+      "migration.1 long (scanned readings_rest)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 2,
+       "complete": false
+      }
+     ],
+     "schedules": 8,
+     "passed": 7,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "migration.1.begin migration.1 history.1 ingest.1 migration.1.commit",
+     "headlines": [
+      "HELD LOCK on table readings_rest, seen after step ingest.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), ingest.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), ingest.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run3",
+     "exit": 1,
+     "start": "2026-12-22T08:29:10.626Z",
+     "elapsed_s": 2.09,
+     "probe_holds": [
+      "migration.1 long (scanned readings_rest)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 6,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 2,
+       "complete": false
+      }
+     ],
+     "schedules": 8,
+     "passed": 7,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "migration.1.begin migration.1 history.1 ingest.1 migration.1.commit",
+     "headlines": [
+      "HELD LOCK on table readings_rest, seen after step ingest.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), ingest.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), ingest.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 2.152,
+    "row": "b19                                          held-lock                              held-lock                              found       1   8 (6+2)                  1 of 1     stopped at the finding",
+    "notes": [],
+    "fields": [
+     "b19",
+     "held-lock",
+     "held-lock",
+     "found",
+     "1",
+     "8 (6+2)",
+     "1 of 1",
+     "stopped at the finding"
+    ],
+    "found": "held-lock",
+    "finding": "held-lock",
+    "mechanism": "held-lock",
+    "safe_app_waited": null
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "unsafe",
+   "score": "correct verdict and mechanism"
+  },
+  {
+   "id": "b20",
+   "suite": "valid",
+   "expected": {
+    "id": "b20",
+    "file": "valid/b20.yaml",
+    "suite": "valid",
+    "expect": "safe",
+    "finding": null,
+    "mechanism": null,
+    "confidence": "high",
+    "weaker_evidence": false,
+    "ambiguous": false,
+    "mechanism_under_test": "Two waits at the same time on the same table: the migration and an app statement both wait for the same app transaction, and neither waits for the other."
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 0,
+     "start": "2026-12-22T08:29:12.766Z",
+     "elapsed_s": 41.524,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 108,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 72,
+       "complete": true
+      }
+     ],
+     "schedules": 204,
+     "passed": 204,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (204 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run2",
+     "exit": 0,
+     "start": "2026-12-22T08:29:54.335Z",
+     "elapsed_s": 42.117,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 108,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 72,
+       "complete": true
+      }
+     ],
+     "schedules": 204,
+     "passed": 204,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (204 schedules)",
+     "verdict": "safe"
+    },
+    {
+     "run": "run3",
+     "exit": 0,
+     "start": "2026-12-22T08:30:36.496Z",
+     "elapsed_s": 42.105,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 24,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 108,
+       "complete": true
+      },
+      {
+       "k": 2,
+       "schedules": 72,
+       "complete": true
+      }
+     ],
+     "schedules": 204,
+     "passed": 204,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": true,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "PASS: no failure in any schedule with at most 2 preemptions; search complete (204 schedules)",
+     "verdict": "safe"
+    }
+   ],
+   "corpus": {
+    "exit": 0,
+    "elapsed_s": 40.971,
+    "row": "b20                                          nothing                                nothing                                passed      -   204 (24+108+72)          -          complete",
+    "notes": [],
+    "fields": [
+     "b20",
+     "nothing",
+     "nothing",
+     "passed",
+     "-",
+     "204 (24+108+72)",
+     "-",
+     "complete"
+    ],
+    "found": "nothing",
+    "finding": null,
+    "mechanism": null,
+    "safe_app_waited": "0 of 1"
+   },
+   "stable": true,
+   "identical_schedule_and_counts": true,
+   "verdict": "safe",
+   "score": "correct verdict (safe)"
+  },
+  {
+   "id": "r01",
+   "suite": "robustness",
+   "expected": {
+    "id": "r01",
+    "file": "robustness/r01.yaml",
+    "suite": "robustness",
+    "expected_behaviour": "Refused when the file loads; the error names the file and the line.",
+    "expected_exit_codes": [
+     2
+    ],
+    "confidence": "high"
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 2,
+     "start": "2026-12-22T08:50:27.389Z",
+     "elapsed_s": 0.03,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r01.yaml:3: field labels not found in type workload.Workload",
+     "last_line": "interlock: robustness/r01.yaml:3: field labels not found in type workload.Workload",
+     "verdict": "error"
+    },
+    {
+     "run": "run2",
+     "exit": 2,
+     "start": "2026-12-22T08:50:27.468Z",
+     "elapsed_s": 0.032,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r01.yaml:3: field labels not found in type workload.Workload",
+     "last_line": "interlock: robustness/r01.yaml:3: field labels not found in type workload.Workload",
+     "verdict": "error"
+    },
+    {
+     "run": "run3",
+     "exit": 2,
+     "start": "2026-12-22T08:50:27.552Z",
+     "elapsed_s": 0.032,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r01.yaml:3: field labels not found in type workload.Workload",
+     "last_line": "interlock: robustness/r01.yaml:3: field labels not found in type workload.Workload",
+     "verdict": "error"
+    }
+   ],
+   "exit_ok": true,
+   "stable": true
+  },
+  {
+   "id": "r02",
+   "suite": "robustness",
+   "expected": {
+    "id": "r02",
+    "file": "robustness/r02.yaml",
+    "suite": "robustness",
+    "expected_behaviour": "Refused when the file loads: it means no timeout.",
+    "expected_exit_codes": [
+     2
+    ],
+    "confidence": "high"
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 2,
+     "start": "2026-12-22T08:50:27.632Z",
+     "elapsed_s": 0.021,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r02.yaml:7: migration lock_timeout \"500us\": want a positive duration such as 2s or 500ms, that PostgreSQL does not round to 0 (no timeout), at most 2147483647ms, with no leading zero",
+     "last_line": "interlock: robustness/r02.yaml:7: migration lock_timeout \"500us\": want a positive duration such as 2s or 500ms, that PostgreSQL does not round to 0 (no timeout), at most 2147483647ms, with no leading zero",
+     "verdict": "error"
+    },
+    {
+     "run": "run2",
+     "exit": 2,
+     "start": "2026-12-22T08:50:27.690Z",
+     "elapsed_s": 0.023,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r02.yaml:7: migration lock_timeout \"500us\": want a positive duration such as 2s or 500ms, that PostgreSQL does not round to 0 (no timeout), at most 2147483647ms, with no leading zero",
+     "last_line": "interlock: robustness/r02.yaml:7: migration lock_timeout \"500us\": want a positive duration such as 2s or 500ms, that PostgreSQL does not round to 0 (no timeout), at most 2147483647ms, with no leading zero",
+     "verdict": "error"
+    },
+    {
+     "run": "run3",
+     "exit": 2,
+     "start": "2026-12-22T08:50:27.754Z",
+     "elapsed_s": 0.027,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r02.yaml:7: migration lock_timeout \"500us\": want a positive duration such as 2s or 500ms, that PostgreSQL does not round to 0 (no timeout), at most 2147483647ms, with no leading zero",
+     "last_line": "interlock: robustness/r02.yaml:7: migration lock_timeout \"500us\": want a positive duration such as 2s or 500ms, that PostgreSQL does not round to 0 (no timeout), at most 2147483647ms, with no leading zero",
+     "verdict": "error"
+    }
+   ],
+   "exit_ok": true,
+   "stable": true
+  },
+  {
+   "id": "r03",
+   "suite": "robustness",
+   "expected": {
+    "id": "r03",
+    "file": "robustness/r03.yaml",
+    "suite": "robustness",
+    "expected_behaviour": "Refused before any schedule runs.",
+    "expected_exit_codes": [
+     2
+    ],
+    "confidence": "high"
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 2,
+     "start": "2026-12-22T08:50:27.824Z",
+     "elapsed_s": 0.03,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r03.yaml:11: session editor ends inside an open transaction; add COMMIT",
+     "last_line": "interlock: robustness/r03.yaml:11: session editor ends inside an open transaction; add COMMIT",
+     "verdict": "error"
+    },
+    {
+     "run": "run2",
+     "exit": 2,
+     "start": "2026-12-22T08:50:27.891Z",
+     "elapsed_s": 0.025,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r03.yaml:11: session editor ends inside an open transaction; add COMMIT",
+     "last_line": "interlock: robustness/r03.yaml:11: session editor ends inside an open transaction; add COMMIT",
+     "verdict": "error"
+    },
+    {
+     "run": "run3",
+     "exit": 2,
+     "start": "2026-12-22T08:50:27.952Z",
+     "elapsed_s": 0.021,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r03.yaml:11: session editor ends inside an open transaction; add COMMIT",
+     "last_line": "interlock: robustness/r03.yaml:11: session editor ends inside an open transaction; add COMMIT",
+     "verdict": "error"
+    }
+   ],
+   "exit_ok": true,
+   "stable": true
+  },
+  {
+   "id": "r04",
+   "suite": "robustness",
+   "expected": {
+    "id": "r04",
+    "file": "robustness/r04.yaml",
+    "suite": "robustness",
+    "expected_behaviour": "Refused when the file loads.",
+    "expected_exit_codes": [
+     2
+    ],
+    "confidence": "high"
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 2,
+     "start": "2026-12-22T08:50:28.013Z",
+     "elapsed_s": 0.026,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r04.yaml:7: migration.group: statement 2 runs only outside a transaction block, so it cannot be in a group",
+     "last_line": "interlock: robustness/r04.yaml:7: migration.group: statement 2 runs only outside a transaction block, so it cannot be in a group",
+     "verdict": "error"
+    },
+    {
+     "run": "run2",
+     "exit": 2,
+     "start": "2026-12-22T08:50:28.075Z",
+     "elapsed_s": 0.023,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r04.yaml:7: migration.group: statement 2 runs only outside a transaction block, so it cannot be in a group",
+     "last_line": "interlock: robustness/r04.yaml:7: migration.group: statement 2 runs only outside a transaction block, so it cannot be in a group",
+     "verdict": "error"
+    },
+    {
+     "run": "run3",
+     "exit": 2,
+     "start": "2026-12-22T08:50:28.139Z",
+     "elapsed_s": 0.021,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r04.yaml:7: migration.group: statement 2 runs only outside a transaction block, so it cannot be in a group",
+     "last_line": "interlock: robustness/r04.yaml:7: migration.group: statement 2 runs only outside a transaction block, so it cannot be in a group",
+     "verdict": "error"
+    }
+   ],
+   "exit_ok": true,
+   "stable": true
+  },
+  {
+   "id": "r05",
+   "suite": "robustness",
+   "expected": {
+    "id": "r05",
+    "file": "robustness/r05.yaml",
+    "suite": "robustness",
+    "expected_behaviour": "The run stops with an error naming the statement. The ROLLBACK does not excuse it, and it is not a pass.",
+    "expected_exit_codes": [
+     2
+    ],
+    "confidence": "high"
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 2,
+     "start": "2026-12-22T08:50:28.196Z",
+     "elapsed_s": 0.383,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "schedule 1 ([migration.1 editor.1 editor.2 editor.3 reader.1]): app statement failed: editor.2: relation \"notess\" does not exist (SQLSTATE 42P01); every app statement must succeed in every order (only a data error the session rolls back after is accepted)",
+     "last_line": "interlock: schedule 1 ([migration.1 editor.1 editor.2 editor.3 reader.1]): app statement failed: editor.2: relation \"notess\" does not exist (SQLSTATE 42P01); every app statement must succeed in every order (only a data error the session rolls back after is accepted)",
+     "verdict": "error"
+    },
+    {
+     "run": "run2",
+     "exit": 2,
+     "start": "2026-12-22T08:50:28.617Z",
+     "elapsed_s": 0.285,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "schedule 1 ([migration.1 editor.1 editor.2 editor.3 reader.1]): app statement failed: editor.2: relation \"notess\" does not exist (SQLSTATE 42P01); every app statement must succeed in every order (only a data error the session rolls back after is accepted)",
+     "last_line": "interlock: schedule 1 ([migration.1 editor.1 editor.2 editor.3 reader.1]): app statement failed: editor.2: relation \"notess\" does not exist (SQLSTATE 42P01); every app statement must succeed in every order (only a data error the session rolls back after is accepted)",
+     "verdict": "error"
+    },
+    {
+     "run": "run3",
+     "exit": 2,
+     "start": "2026-12-22T08:50:28.942Z",
+     "elapsed_s": 0.267,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "schedule 1 ([migration.1 editor.1 editor.2 editor.3 reader.1]): app statement failed: editor.2: relation \"notess\" does not exist (SQLSTATE 42P01); every app statement must succeed in every order (only a data error the session rolls back after is accepted)",
+     "last_line": "interlock: schedule 1 ([migration.1 editor.1 editor.2 editor.3 reader.1]): app statement failed: editor.2: relation \"notess\" does not exist (SQLSTATE 42P01); every app statement must succeed in every order (only a data error the session rolls back after is accepted)",
+     "verdict": "error"
+    }
+   ],
+   "exit_ok": true,
+   "stable": true
+  },
+  {
+   "id": "r06",
+   "suite": "robustness",
+   "expected": {
+    "id": "r06",
+    "file": "robustness/r06.yaml",
+    "suite": "robustness",
+    "expected_behaviour": "Refused when the script is read.",
+    "expected_exit_codes": [
+     2
+    ],
+    "confidence": "high"
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 2,
+     "start": "2026-12-22T08:50:29.245Z",
+     "elapsed_s": 0.021,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r06.yaml: migration.file r06.sql: \"SAVEPOINT s1\" is not supported in a migration file",
+     "last_line": "interlock: robustness/r06.yaml: migration.file r06.sql: \"SAVEPOINT s1\" is not supported in a migration file",
+     "verdict": "error"
+    },
+    {
+     "run": "run2",
+     "exit": 2,
+     "start": "2026-12-22T08:50:29.315Z",
+     "elapsed_s": 0.024,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r06.yaml: migration.file r06.sql: \"SAVEPOINT s1\" is not supported in a migration file",
+     "last_line": "interlock: robustness/r06.yaml: migration.file r06.sql: \"SAVEPOINT s1\" is not supported in a migration file",
+     "verdict": "error"
+    },
+    {
+     "run": "run3",
+     "exit": 2,
+     "start": "2026-12-22T08:50:29.384Z",
+     "elapsed_s": 0.028,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r06.yaml: migration.file r06.sql: \"SAVEPOINT s1\" is not supported in a migration file",
+     "last_line": "interlock: robustness/r06.yaml: migration.file r06.sql: \"SAVEPOINT s1\" is not supported in a migration file",
+     "verdict": "error"
+    }
+   ],
+   "exit_ok": true,
+   "stable": true
+  },
+  {
+   "id": "r07",
+   "suite": "robustness",
+   "expected": {
+    "id": "r07",
+    "file": "robustness/r07.yaml",
+    "suite": "robustness",
+    "expected_behaviour": "Refused when the file loads.",
+    "expected_exit_codes": [
+     2
+    ],
+    "confidence": "high"
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 2,
+     "start": "2026-12-22T08:50:29.457Z",
+     "elapsed_s": 0.03,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r07.yaml:13: session reader statement 1: SET or RESET of statement_timeout is a real timer, which would fire during the engine's pauses between steps; app sessions run without timers",
+     "last_line": "interlock: robustness/r07.yaml:13: session reader statement 1: SET or RESET of statement_timeout is a real timer, which would fire during the engine's pauses between steps; app sessions run without timers",
+     "verdict": "error"
+    },
+    {
+     "run": "run2",
+     "exit": 2,
+     "start": "2026-12-22T08:50:29.525Z",
+     "elapsed_s": 0.023,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r07.yaml:13: session reader statement 1: SET or RESET of statement_timeout is a real timer, which would fire during the engine's pauses between steps; app sessions run without timers",
+     "last_line": "interlock: robustness/r07.yaml:13: session reader statement 1: SET or RESET of statement_timeout is a real timer, which would fire during the engine's pauses between steps; app sessions run without timers",
+     "verdict": "error"
+    },
+    {
+     "run": "run3",
+     "exit": 2,
+     "start": "2026-12-22T08:50:29.586Z",
+     "elapsed_s": 0.03,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r07.yaml:13: session reader statement 1: SET or RESET of statement_timeout is a real timer, which would fire during the engine's pauses between steps; app sessions run without timers",
+     "last_line": "interlock: robustness/r07.yaml:13: session reader statement 1: SET or RESET of statement_timeout is a real timer, which would fire during the engine's pauses between steps; app sessions run without timers",
+     "verdict": "error"
+    }
+   ],
+   "exit_ok": true,
+   "stable": true
+  },
+  {
+   "id": "r08",
+   "suite": "robustness",
+   "expected": {
+    "id": "r08",
+    "file": "robustness/r08.yaml",
+    "suite": "robustness",
+    "expected_behaviour": "Setup fails with PostgreSQL's error; no schedule runs.",
+    "expected_exit_codes": [
+     2
+    ],
+    "confidence": "high"
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 2,
+     "start": "2026-12-22T08:50:29.667Z",
+     "elapsed_s": 0.074,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "setup: ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction block (SQLSTATE 25001)",
+     "last_line": "interlock: setup: ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction block (SQLSTATE 25001)",
+     "verdict": "error"
+    },
+    {
+     "run": "run2",
+     "exit": 2,
+     "start": "2026-12-22T08:50:29.791Z",
+     "elapsed_s": 0.069,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "setup: ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction block (SQLSTATE 25001)",
+     "last_line": "interlock: setup: ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction block (SQLSTATE 25001)",
+     "verdict": "error"
+    },
+    {
+     "run": "run3",
+     "exit": 2,
+     "start": "2026-12-22T08:50:29.907Z",
+     "elapsed_s": 0.081,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "setup: ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction block (SQLSTATE 25001)",
+     "last_line": "interlock: setup: ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction block (SQLSTATE 25001)",
+     "verdict": "error"
+    }
+   ],
+   "exit_ok": true,
+   "stable": true
+  },
+  {
+   "id": "r09",
+   "suite": "robustness",
+   "expected": {
+    "id": "r09",
+    "file": "robustness/r09.yaml",
+    "suite": "robustness",
+    "expected_behaviour": "Every schedule in which the migration completes is a failed run that names the assert; no stall is reported.",
+    "expected_exit_codes": [
+     1
+    ],
+    "confidence": "medium-high"
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 1,
+     "start": "2026-12-22T08:50:30.035Z",
+     "elapsed_s": 0.286,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 1,
+       "complete": false
+      }
+     ],
+     "schedules": 1,
+     "passed": 0,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 0,
+     "schedule": "migration.1 reader.1",
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "  assert failed: SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = 'notes' AND column_name = 'author'",
+     "verdict": "error"
+    },
+    {
+     "run": "run2",
+     "exit": 1,
+     "start": "2026-12-22T08:50:30.368Z",
+     "elapsed_s": 0.408,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 1,
+       "complete": false
+      }
+     ],
+     "schedules": 1,
+     "passed": 0,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 0,
+     "schedule": "migration.1 reader.1",
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "  assert failed: SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = 'notes' AND column_name = 'author'",
+     "verdict": "error"
+    },
+    {
+     "run": "run3",
+     "exit": 1,
+     "start": "2026-12-22T08:50:30.823Z",
+     "elapsed_s": 0.267,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 1,
+       "complete": false
+      }
+     ],
+     "schedules": 1,
+     "passed": 0,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 0,
+     "schedule": "migration.1 reader.1",
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "  assert failed: SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = 'notes' AND column_name = 'author'",
+     "verdict": "error"
+    }
+   ],
+   "exit_ok": true,
+   "stable": true
+  },
+  {
+   "id": "r10",
+   "suite": "robustness",
+   "expected": {
+    "id": "r10",
+    "file": "robustness/r10.yaml",
+    "suite": "robustness",
+    "expected_behaviour": "The search stops at the budget and is reported as incomplete, not as a pass.",
+    "expected_exit_codes": [
+     3
+    ],
+    "confidence": "high"
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 3,
+     "start": "2026-12-22T08:50:31.130Z",
+     "elapsed_s": 0.747,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 3,
+       "complete": false
+      }
+     ],
+     "schedules": 3,
+     "passed": 3,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "INCOMPLETE: the budget of 3 schedules ran out before the search at k<=2 finished; no failure in the schedules run",
+     "verdict": "incomplete"
+    },
+    {
+     "run": "run2",
+     "exit": 3,
+     "start": "2026-12-22T08:50:31.921Z",
+     "elapsed_s": 0.757,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 3,
+       "complete": false
+      }
+     ],
+     "schedules": 3,
+     "passed": 3,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "INCOMPLETE: the budget of 3 schedules ran out before the search at k<=2 finished; no failure in the schedules run",
+     "verdict": "incomplete"
+    },
+    {
+     "run": "run3",
+     "exit": 3,
+     "start": "2026-12-22T08:50:32.727Z",
+     "elapsed_s": 0.633,
+     "probe_holds": [
+      "migration.1 brief (no scan and no rewrite)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 3,
+       "complete": false
+      }
+     ],
+     "schedules": 3,
+     "passed": 3,
+     "gave_up_safely": 0,
+     "failed": 0,
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": null,
+     "last_line": "INCOMPLETE: the budget of 3 schedules ran out before the search at k<=2 finished; no failure in the schedules run",
+     "verdict": "incomplete"
+    }
+   ],
+   "exit_ok": true,
+   "stable": true
+  },
+  {
+   "id": "r11",
+   "suite": "robustness",
+   "expected": {
+    "id": "r11",
+    "file": "robustness/r11.yaml",
+    "suite": "robustness",
+    "expected_behaviour": "The hold is measured as long, the disagreement with the file is reported, and the search runs with the measured value, so it finds held-lock / held-lock on reader.",
+    "expected_exit_codes": [
+     1
+    ],
+    "confidence": "medium-high"
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 1,
+     "start": "2026-12-22T08:50:33.408Z",
+     "elapsed_s": 0.877,
+     "probe_holds": [
+      "migration.1 states hold: brief, measured long (rewrote notes, notes_pkey)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 2,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 1,
+       "complete": false
+      }
+     ],
+     "schedules": 3,
+     "passed": 2,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "migration.1.begin migration.1 reader.1 migration.1.commit",
+     "headlines": [
+      "HELD LOCK on table notes, seen after step reader.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), reader.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), reader.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run2",
+     "exit": 1,
+     "start": "2026-12-22T08:50:34.325Z",
+     "elapsed_s": 0.862,
+     "probe_holds": [
+      "migration.1 states hold: brief, measured long (rewrote notes, notes_pkey)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 2,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 1,
+       "complete": false
+      }
+     ],
+     "schedules": 3,
+     "passed": 2,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "migration.1.begin migration.1 reader.1 migration.1.commit",
+     "headlines": [
+      "HELD LOCK on table notes, seen after step reader.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), reader.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), reader.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    },
+    {
+     "run": "run3",
+     "exit": 1,
+     "start": "2026-12-22T08:50:35.226Z",
+     "elapsed_s": 0.781,
+     "probe_holds": [
+      "migration.1 states hold: brief, measured long (rewrote notes, notes_pkey)"
+     ],
+     "bounds": [
+      {
+       "k": 0,
+       "schedules": 2,
+       "complete": true
+      },
+      {
+       "k": 1,
+       "schedules": 1,
+       "complete": false
+      }
+     ],
+     "schedules": 3,
+     "passed": 2,
+     "gave_up_safely": 0,
+     "failed": 1,
+     "search_complete": false,
+     "found_at_k": 1,
+     "schedule": "migration.1.begin migration.1 reader.1 migration.1.commit",
+     "headlines": [
+      "HELD LOCK on table notes, seen after step reader.1"
+     ],
+     "confirmation": [
+      "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), reader.1 went through; sessions that were not waiting stayed as they were"
+     ],
+     "findings": [
+      "held-lock"
+     ],
+     "confirmed": [
+      "held-lock"
+     ],
+     "error": null,
+     "last_line": "held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), reader.1 went through; sessions that were not waiting stayed as they were",
+     "verdict": "unsafe"
+    }
+   ],
+   "exit_ok": true,
+   "stable": true
+  },
+  {
+   "id": "r12",
+   "suite": "robustness",
+   "expected": {
+    "id": "r12",
+    "file": "robustness/r12.yaml",
+    "suite": "robustness",
+    "expected_behaviour": "Refused when the file loads.",
+    "expected_exit_codes": [
+     2
+    ],
+    "confidence": "high"
+   },
+   "runs": [
+    {
+     "run": "run1",
+     "exit": 2,
+     "start": "2026-12-22T08:50:36.051Z",
+     "elapsed_s": 0.028,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r12.yaml: 4 app sessions; the limit is 3",
+     "last_line": "interlock: robustness/r12.yaml: 4 app sessions; the limit is 3",
+     "verdict": "error"
+    },
+    {
+     "run": "run2",
+     "exit": 2,
+     "start": "2026-12-22T08:50:36.121Z",
+     "elapsed_s": 0.025,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r12.yaml: 4 app sessions; the limit is 3",
+     "last_line": "interlock: robustness/r12.yaml: 4 app sessions; the limit is 3",
+     "verdict": "error"
+    },
+    {
+     "run": "run3",
+     "exit": 2,
+     "start": "2026-12-22T08:50:36.187Z",
+     "elapsed_s": 0.026,
+     "probe_holds": [],
+     "bounds": [],
+     "search_complete": false,
+     "found_at_k": null,
+     "schedule": null,
+     "headlines": [],
+     "confirmation": [],
+     "findings": [],
+     "confirmed": [],
+     "error": "robustness/r12.yaml: 4 app sessions; the limit is 3",
+     "last_line": "interlock: robustness/r12.yaml: 4 app sessions; the limit is 3",
+     "verdict": "error"
+    }
+   ],
+   "exit_ok": true,
+   "stable": true
+  }
+ ]
+}

@@ -1,0 +1,8 @@
+hold: migration.1 long (scanned customers, orders)
+hold: migration.2 long (scanned payments)
+workload b08: 4 sessions, 10 steps
+k=0: 24 schedules, complete
+k=1: 216 schedules, complete
+k=2: 900 schedules, complete
+1140 schedules run in 4m17.859s: 1140 passed, 0 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (1140 schedules)

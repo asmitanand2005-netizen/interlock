@@ -1,0 +1,11 @@
+replay b19: held-lock
+schedule: migration.1.begin migration.1 history.1 ingest.1
+
+HELD LOCK on table readings_rest, seen after step ingest.1
+  migration  holds  ACCESS EXCLUSIVE  migration.1  ALTER TABLE readings ATTACH PARTITION readings_2026 FOR VALUES FROM (...
+  ingest     waits  ROW EXCLUSIVE     ingest.1     INSERT INTO readings VALUES (9001, '2027-06-01', 1)                       <- blocked by the migration's lock
+  The migration keeps ACCESS EXCLUSIVE on readings_rest until its transaction commits (hold: long).
+  Fix: keep the migration's transaction short, or move its slow part out of the locked transaction.
+
+REPRODUCED: the recorded finding showed up again
+held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), ingest.1 went through; sessions that were not waiting stayed as they were

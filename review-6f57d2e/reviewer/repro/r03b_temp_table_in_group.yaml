@@ -1,0 +1,32 @@
+# F2, second trigger. The probe commits after every grouped statement, so an ON COMMIT DROP table is gone for statement 2,
+# statement 2 fails in the probe only, and statement 3 (a rewrite) is guessed brief. evidence/e5.log. PREDICTED: exit 0.
+version: 1
+name: r03b-temp-in-group
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric, note text);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+  CREATE FUNCTION new_ref() RETURNS text LANGUAGE plpgsql AS $$
+  BEGIN
+    RETURN 'ref-' || floor(random() * 1e9)::text;
+  END $$;
+  CREATE PROCEDURE backfill_notes() LANGUAGE plpgsql AS $$
+  BEGIN
+    FOR i IN 0..9 LOOP
+      UPDATE orders SET note = 'x' WHERE id BETWEEN i * 100 + 1 AND (i + 1) * 100;
+      COMMIT;
+    END LOOP;
+  END $$;
+  CREATE TABLE refs (id bigint);
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 2
+  group: [1, 2]
+  statements:
+    - sql: CREATE TEMP TABLE staging ON COMMIT DROP AS SELECT id FROM refs
+    - sql: INSERT INTO refs SELECT id FROM staging
+    - sql: ALTER TABLE orders ADD COLUMN ref text DEFAULT new_ref()
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+check: {k: 2, budget: 1000}

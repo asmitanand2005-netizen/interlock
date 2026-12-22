@@ -1,0 +1,7 @@
+hold: migration.1 long (scanned accounts)
+workload b17: 4 sessions, 6 steps
+k=0: 24 schedules, complete
+k=1: 72 schedules, complete
+k=2: 24 schedules, complete
+120 schedules run in 25.253s: 120 passed, 0 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (120 schedules)

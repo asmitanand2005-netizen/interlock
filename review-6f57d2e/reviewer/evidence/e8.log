@@ -1,0 +1,33 @@
+== a role that can only create databases
+NOTICE:  role "rv_creator" does not exist, skipping
+ERROR:  permission denied to set parameter "deadlock_timeout"
+== CREATE INDEX CONCURRENTLY IF NOT EXISTS retried by hand after a lock_timeout
+ERROR:  canceling statement due to lock timeout
+-- second attempt
+NOTICE:  relation "orders_total_idx" already exists, skipping
+exit 0
+indisvalid = false
+-- second attempt without IF NOT EXISTS
+ERROR:  relation "orders_total_idx" already exists
+== REPEATABLE READ app transaction against an instant migration UPDATE
+-- app
+ERROR:  could not serialize access due to concurrent update
+ROLLBACK
+== NOWAIT app statement while a CREATE INDEX transaction is open, then while an ALTER is only queued
+ERROR:  could not obtain lock on relation "orders"
+ERROR:  could not obtain lock on relation "orders"
+== lock_timeout of an hour queues like none
+migration | relation | orders | AccessExclusiveLock | f | report
+report | relation | i2 | AccessShareLock | t | 
+report | relation | orders | AccessShareLock | t | 
+writer | relation | orders | RowExclusiveLock | f | migration
+INSERT 0 1
+Time: 3409.718 ms (00:03.410)
+== grouped UPDATE: app waits on the migration's row lock
+app | transactionid | 124438 | ShareLock | f | migration
+app | relation | i2 | RowExclusiveLock | t | migration
+app | relation | orders | RowExclusiveLock | t | migration
+migration | relation | i2 | RowExclusiveLock | t | 
+migration | relation | orders | RowExclusiveLock | t | 
+UPDATE 1
+Time: 1214.222 ms (00:01.214)

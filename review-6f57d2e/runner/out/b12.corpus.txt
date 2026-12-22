@@ -1,0 +1,10 @@
+1 workloads, k <= 2, at most 6000 schedules each
+
+workload                                     expected                               found                                  verdict     k   schedules (per k)        confirmed  search
+b12                                          nothing                                nothing                                passed      -   312 (6+54+252)           -          complete
+
+1 workloads in 1m12s
+  safe/b12               1 of 1 as expected
+safe workloads where an app statement did wait for the migration: 0 of 1
+hold: measured, agreeing with the workloads in 2 of 3 statements
+  one/b12/b12.yaml: migration.1 states hold: long, measured brief (reads orders before it locks staged_totals, and the read holds no lock that blocks the app)

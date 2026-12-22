@@ -1,0 +1,24 @@
+# F9, second trigger. The probe locks the table it wants to pause at by bare name, so public.orders is locked instead of app.orders,
+# nothing pauses and the hold becomes brief. evidence/e6.log. PREDICTED: exit 0.
+version: 1
+name: r09b-same-name
+setup: |
+  CREATE SCHEMA app;
+  CREATE TABLE app.orders (id int PRIMARY KEY, total numeric);
+  INSERT INTO app.orders SELECT g, g FROM generate_series(1, 1000) g;
+  CREATE TABLE app.customers (id int PRIMARY KEY, name text);
+  INSERT INTO app.customers VALUES (1, 'a');
+  CREATE TABLE public.orders (id int PRIMARY KEY);
+migration:
+  statements:
+    - sql: |
+        DO $$
+        BEGIN
+          LOCK TABLE app.customers IN ACCESS EXCLUSIVE MODE;
+          PERFORM sum(total) FROM app.orders;
+        END $$
+sessions:
+  reader:
+    statements:
+      - SELECT name FROM app.customers WHERE id = 1
+check: {k: 2, budget: 1000}

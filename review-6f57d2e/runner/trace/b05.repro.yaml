@@ -1,0 +1,34 @@
+# Written by interlock explore -o. Run it with: interlock replay <this file>
+version: 1
+finding:
+  kind: held-lock
+  mechanism: held-while-waiting
+  signature: held-lock victim=checkout/checkout.1/orders/RowExclusiveLock/false blocker=migration/migration.1/orders/ShareRowExclusiveLock/true hold=brief holder=billing/billing.2/customers/RowExclusiveLock/true
+schedule:
+  - billing.1
+  - billing.2
+  - migration.1
+  - checkout.1
+workload:
+  version: 1
+  name: b05
+  setup: |
+    CREATE TABLE customers (id int PRIMARY KEY, credit int NOT NULL);
+    CREATE TABLE orders (id bigserial PRIMARY KEY, customer_id int NOT NULL, total int NOT NULL);
+    INSERT INTO customers SELECT g, 100 FROM generate_series(1, 500) g;
+    INSERT INTO orders (customer_id, total) SELECT g % 500 + 1, g FROM generate_series(1, 2000) g;
+  migration:
+    statements:
+      - sql: ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID
+        hold: brief
+  sessions:
+    billing:
+      statements:
+        - BEGIN
+        - UPDATE customers SET credit = credit - 10 WHERE id = 3
+        - COMMIT
+    checkout:
+      statements:
+        - INSERT INTO orders (customer_id, total) VALUES (7, 10)
+  assert:
+    - SELECT count(*) = 1 FROM pg_constraint WHERE conname = 'orders_customer_fk'

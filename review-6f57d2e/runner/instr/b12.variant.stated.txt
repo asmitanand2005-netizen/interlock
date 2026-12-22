@@ -1,0 +1,8 @@
+first held-lock, outcome fail, schedule: migration.1.begin migration.1 purge.1 migration.1.commit
+HELD LOCK on table orders, seen after step purge.1
+  migration  holds  ACCESS SHARE      migration.1  CREATE TEMPORARY TABLE staged_totals AS SELECT customer_id, sum(total...
+  purge      waits  ACCESS EXCLUSIVE  purge.1      TRUNCATE orders                                                           <- blocked by the migration's lock
+  The migration keeps ACCESS SHARE on orders until its transaction commits (hold: long).
+  Fix: keep the migration's transaction short, or move its slow part out of the locked transaction.
+
+SUMMARY b12_variant k<=2 stated=true: schedules 4 complete true outcomes map[fail:1 pass:3] | schedules where the migration waited: 0 | schedules where an app statement was blocked by the migration: map[purge.1:1] | events map[held-lock:1]

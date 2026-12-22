@@ -1,0 +1,21 @@
+# F5 control. The same session written twice. PREDICTED: queue-stall, exit 1.
+version: 1
+name: r02-control
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT
+  report_two:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT
+check: {k: 2, budget: 1000}

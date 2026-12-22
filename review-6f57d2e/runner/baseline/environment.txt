@@ -1,0 +1,75 @@
+6f57d2e64d9b162e97c37561ef6f9595f9c39c91
+--- git status
+HEAD detached at 6f57d2e
+nothing to commit, working tree clean
+--- go
+go version go1.27.5 linux/amd64
+Linux vm 6.18.44-fc-v4990 #1 SMP PREEMPT_DYNAMIC @0 x86_64 x86_64 x86_64 GNU/Linux
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME="Ubuntu"
+VERSION_ID="24.04"
+VERSION="24.04.5 LTS (Noble Numbat)"
+2
+               total        used        free      shared  buff/cache   available
+Mem:            8023         676        7149         183         646        7346
+Swap:              0           0           0
+--- pg 55402
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+off
+DateStyle|ISO, MDY
+TimeZone|UTC
+application_name|psql
+autovacuum|off
+default_text_search_config|pg_catalog.english
+dynamic_shared_memory_type|posix
+fsync|off
+lc_messages|C.UTF-8
+lc_monetary|C.UTF-8
+lc_numeric|C.UTF-8
+lc_time|C.UTF-8
+listen_addresses|*
+log_timezone|UTC
+max_connections|100
+max_wal_size|1024
+min_wal_size|80
+shared_buffers|16384
+ssl_ciphers|!kDHE:HIGH:MEDIUM:+3DES:!aNULL
+synchronous_commit|off
+unix_socket_directories|/tmp
+--- pg 55401
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+on
+ec28d0f0b9c30e1e738ca8e6feaa4232034fa179f1de2a4997e93806311a31fb  /home/claude/bin/interlock
+usage: interlock explore [flags] workload.yaml
+       interlock check [flags] workload.yaml|dir
+       interlock replay [flags] reproduction.yaml
+       interlock reduce -o small.yaml reproduction.yaml
+       interlock corpus [flags] dir
+       interlock eval [flags] eval.yaml
+
+explore runs the workload's schedules with bounded depth-first search, with
+preemption bound k = 0, 1, ... up to -k, and applies the pass policy. Each
+finding is then tested: its schedule runs again and the migration is taken
+/home/claude/bin/interlock: go1.27.5
+	path	github.com/asmitanand2005-netizen/interlock/cmd/interlock
+	mod	github.com/asmitanand2005-netizen/interlock	v0.2.1-0.20261221202358-6f57d2e64d9b	
+	dep	github.com/jackc/pgpassfile	v1.0.0	h1:/6Hmqy13Ss2zCq62VdNG8tM1wchn8zjSGOBJ6icpsIM=
+	dep	github.com/jackc/pgservicefile	v0.0.0-20240606120523-5a60cdf6a761	h1:iCEnooe7UlwOQYpKFhBabPMi4aNAfoODPEFNiAnClxo=
+	dep	github.com/jackc/pgx/v5	v5.13.0	h1:Hl08k64maU0nrRyVUEbwCnK6/gT0EhMrtAqBHz9/gA4=
+	dep	golang.org/x/text	v0.41.0	h1:vz/seA0lnX87Othu2f/0L24RcgrXD9/YFTSuGjj3rH8=
+	dep	gopkg.in/yaml.v3	v3.0.1	h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=
+	build	-buildmode=exe
+	build	-compiler=gc
+	build	CGO_ENABLED=1
+	build	CGO_CFLAGS=
+	build	CGO_CPPFLAGS=
+	build	CGO_CXXFLAGS=
+	build	CGO_LDFLAGS=
+	build	GOARCH=amd64
+	build	GOOS=linux
+	build	GOAMD64=v1
+	build	vcs=git
+	build	vcs.revision=6f57d2e64d9b162e97c37561ef6f9595f9c39c91
+CONTAINER ID   IMAGE                       COMMAND                  CREATED          STATUS          PORTS                       NAMES
+a7643ab12f47   interlock-review-pg:16.16   "/entry.sh -c fsync=…"   43 minutes ago   Up 43 minutes   127.0.0.1:55402->5432/tcp   pg-runner
+59a1c0006567   interlock-review-pg:16.16   "/entry.sh"              44 minutes ago   Up 44 minutes   127.0.0.1:55401->5432/tcp   pg-designer

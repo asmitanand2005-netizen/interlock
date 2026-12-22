@@ -1,0 +1,35 @@
+# Written by interlock explore -o. Run it with: interlock replay <this file>
+version: 1
+finding:
+  kind: held-lock
+  mechanism: held-lock
+  signature: held-lock victim=ingest/ingest.1/readings_rest/RowExclusiveLock/false blocker=migration/migration.1/readings_rest/AccessExclusiveLock/true hold=long
+schedule:
+  - migration.1.begin
+  - migration.1
+  - history.1
+  - ingest.1
+workload:
+  version: 1
+  name: b19
+  setup: |
+    CREATE TABLE readings (id bigint NOT NULL, at date NOT NULL, v int NOT NULL) PARTITION BY RANGE (at);
+    CREATE TABLE readings_2025 PARTITION OF readings FOR VALUES FROM ('2025-01-01') TO ('2026-01-01');
+    CREATE TABLE readings_rest PARTITION OF readings DEFAULT;
+    CREATE TABLE readings_2026 (id bigint NOT NULL, at date NOT NULL, v int NOT NULL, CHECK (at >= '2026-01-01' AND at < '2027-01-01'));
+    INSERT INTO readings SELECT g, date '2025-01-01' + g % 365, g FROM generate_series(1, 1000) g;
+    INSERT INTO readings SELECT g, date '2027-01-01' + g % 365, g FROM generate_series(1, 5000) g;
+    INSERT INTO readings_2026 SELECT g, date '2026-01-01' + g % 365, g FROM generate_series(1, 1000) g;
+  migration:
+    statements:
+      - sql: ALTER TABLE readings ATTACH PARTITION readings_2026 FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')
+        hold: long
+  sessions:
+    history:
+      statements:
+        - SELECT sum(v) FROM readings WHERE at >= '2025-01-01' AND at < '2026-01-01'
+    ingest:
+      statements:
+        - INSERT INTO readings VALUES (9001, '2027-06-01', 1)
+  assert:
+    - SELECT count(*) = 3 FROM pg_inherits WHERE inhparent = 'readings'::regclass

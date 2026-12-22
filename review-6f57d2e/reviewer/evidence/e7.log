@@ -1,0 +1,61 @@
+== app deadlock with the migration queued in between
+locks once w has joined the queue
+h | transactionid | 124418 | ShareLock | f | w
+h | relation | a | RowExclusiveLock | t | w
+h | relation | t | RowExclusiveLock | t | w
+migration | relation | t | AccessExclusiveLock | f | h
+w | relation | a | RowExclusiveLock | t | migration
+w | relation | t | RowExclusiveLock | f | migration
+-- h
+BEGIN
+UPDATE 1
+Time: 1.071 ms
+Time: 602.512 ms
+UPDATE 1
+Time: 652.904 ms
+Time: 101.865 ms
+COMMIT
+Time: 1.570 ms
+-- w
+BEGIN
+UPDATE 1
+Time: 1.017 ms
+Time: 702.815 ms
+ERROR:  deadlock detected
+DETAIL:  Process 95686 waits for ShareLock on transaction 124417; blocked by process 95685.
+Process 95685 waits for ShareLock on transaction 124418; blocked by process 95686.
+HINT:  See server log for query details.
+CONTEXT:  while updating tuple (0,1) in relation "t"
+Time: 401.966 ms
+ROLLBACK
+-- migration
+ALTER TABLE
+Time: 1048.427 ms (00:01.048)
+== the same two app sessions without the migration
+locks once w has joined the queue
+h | transactionid | 124424 | ShareLock | f | w
+h | relation | a | RowExclusiveLock | t | w
+h | relation | t | RowExclusiveLock | t | w
+w | transactionid | 124423 | ShareLock | f | h
+w | relation | a | RowExclusiveLock | t | h
+w | relation | t | RowExclusiveLock | t | h
+-- h
+BEGIN
+UPDATE 1
+Time: 601.124 ms
+UPDATE 1
+Time: 454.734 ms
+Time: 101.865 ms
+COMMIT
+-- w
+BEGIN
+UPDATE 1
+Time: 1.093 ms
+Time: 701.681 ms
+ERROR:  deadlock detected
+DETAIL:  Process 95692 waits for ShareLock on transaction 124423; blocked by process 95691.
+Process 95691 waits for ShareLock on transaction 124424; blocked by process 95692.
+HINT:  See server log for query details.
+CONTEXT:  while updating tuple (0,1) in relation "t"
+Time: 202.490 ms
+ROLLBACK

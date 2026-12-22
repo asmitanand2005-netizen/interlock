@@ -1,0 +1,28 @@
+# Written by interlock explore -o. Run it with: interlock replay <this file>
+version: 1
+finding:
+  kind: held-lock
+  mechanism: held-lock
+  signature: held-lock victim=detail/detail.1/items_price/AccessShareLock/false blocker=migration/migration.1/items_price/AccessExclusiveLock/true hold=long
+schedule:
+  - migration.1.begin
+  - migration.1
+  - detail.1
+workload:
+  version: 1
+  name: b03
+  setup: |
+    CREATE TABLE items (id int PRIMARY KEY, sku text NOT NULL, price int NOT NULL);
+    INSERT INTO items SELECT g, 'sku-' || g, g % 500 FROM generate_series(1, 5000) g;
+    CREATE INDEX items_price ON items (price);
+  migration:
+    statements:
+      - sql: REINDEX INDEX items_price
+        hold: long
+  sessions:
+    detail:
+      statements:
+        - SELECT sku FROM items WHERE id = 42
+    listing:
+      statements:
+        - SELECT count(*) FROM items

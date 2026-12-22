@@ -1,0 +1,17 @@
+SUMMARY b14 k<=2 stated=false: schedules 42 complete true outcomes map[pass:42] | schedules where the migration waited: 21 | schedules where an app statement was blocked by the migration: map[] | events map[]
+first bounded-stall, outcome pass, schedule: report.1 report.2 migration.1 intake.1 report.3 migration.2.begin migration.2 migration.2.commit
+BOUNDED STALL on table parcels, seen after step intake.1 (recorded, not a finding)
+  report     holds  ACCESS SHARE      report.2     SELECT count(*) FROM parcels
+  migration  waits  ACCESS EXCLUSIVE  migration.1  ALTER TABLE parcels ADD CONSTRAINT parcels_weight_ck CHECK (weight > ...
+  intake     waits  ROW EXCLUSIVE     intake.1     INSERT INTO parcels (weight) VALUES (12)                                  <- queued behind the migration
+  The migration has lock_timeout 750ms, so it gives up after at most that long and intake goes ahead.
+
+SUMMARY b10 k<=2 stated=false: schedules 146 complete true outcomes map[gave-up-safely:10 pass:136] | schedules where the migration waited: 53 | schedules where an app statement was blocked by the migration: map[intake.1:12] | events map[bounded-stall:12]
+SUMMARY b16 k<=2 stated=false: schedules 204 complete true outcomes map[pass:204] | schedules where the migration waited: 80 | schedules where an app statement was blocked by the migration: map[] | events map[]
+SUMMARY b20 k<=2 stated=false: schedules 204 complete true outcomes map[pass:204] | schedules where the migration waited: 40 | schedules where an app statement was blocked by the migration: map[] | events map[]
+SUMMARY b01 k<=1 stated=false: schedules 168 complete true outcomes map[pass:168] | schedules where the migration waited: 40 | schedules where an app statement was blocked by the migration: map[] | events map[]
+SUMMARY b04 k<=1 stated=false: schedules 204 complete true outcomes map[pass:204] | schedules where the migration waited: 60 | schedules where an app statement was blocked by the migration: map[] | events map[]
+SUMMARY b06 k<=1 stated=false: schedules 204 complete true outcomes map[pass:204] | schedules where the migration waited: 0 | schedules where an app statement was blocked by the migration: map[] | events map[]
+SUMMARY b08 k<=1 stated=false: schedules 240 complete true outcomes map[pass:240] | schedules where the migration waited: 0 | schedules where an app statement was blocked by the migration: map[] | events map[]
+SUMMARY b12 k<=1 stated=false: schedules 60 complete true outcomes map[pass:60] | schedules where the migration waited: 0 | schedules where an app statement was blocked by the migration: map[] | events map[]
+SUMMARY b18 k<=1 stated=false: schedules 204 complete true outcomes map[pass:204] | schedules where the migration waited: 0 | schedules where an app statement was blocked by the migration: map[] | events map[]

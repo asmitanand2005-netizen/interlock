@@ -1,0 +1,14 @@
+== two statements sent as ONE simple-query string (what psql -c, golang-migrate, morph, lib/pq do): one implicit transaction
+migration | relation | customers | AccessExclusiveLock | f | report
+migration | relation | orders | AccessExclusiveLock | t | report
+report | relation | customers | AccessShareLock | t | 
+writer | relation | orders | RowExclusiveLock | f | migration
+-- writer
+INSERT 0 1
+Time: 2192.896 ms (00:02.193)
+== the same file with psql -f: each statement commits on its own
+migration | relation | customers | AccessExclusiveLock | f | report
+report | relation | customers | AccessShareLock | t | 
+-- writer
+INSERT 0 1
+Time: 1.171 ms

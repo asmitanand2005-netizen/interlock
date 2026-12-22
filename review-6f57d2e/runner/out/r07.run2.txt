@@ -1,0 +1,1 @@
+interlock: robustness/r07.yaml:13: session reader statement 1: SET or RESET of statement_timeout is a real timer, which would fire during the engine's pauses between steps; app sessions run without timers

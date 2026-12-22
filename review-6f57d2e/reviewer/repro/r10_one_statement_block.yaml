@@ -1,0 +1,15 @@
+# F7. One instant statement inside BEGIN and COMMIT, equal to the statement alone (evidence/e2.log: about 1 ms either way).
+# PREDICTED: held-lock (held-across-group) CONFIRMED, exit 1. Without BEGIN and COMMIT the same check passes (regressions/01).
+version: 1
+name: r10-one-statement-block
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  file: r10_one_statement_block.sql
+  retry: 3
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+check: {k: 2, budget: 1000}

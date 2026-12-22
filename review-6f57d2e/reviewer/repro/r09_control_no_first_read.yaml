@@ -1,0 +1,21 @@
+# F9 control. The same block without the harmless first read. PREDICTED: held-lock, exit 1.
+version: 1
+name: r09-control
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+  CREATE TABLE customers (id int PRIMARY KEY, name text);
+  INSERT INTO customers SELECT g, 'c' || g FROM generate_series(1, 10) g;
+migration:
+  statements:
+    - sql: |
+        DO $$
+        BEGIN
+          ALTER TABLE customers ADD COLUMN note text;
+          PERFORM sum(total) FROM orders;
+        END $$
+sessions:
+  reader:
+    statements:
+      - SELECT name FROM customers WHERE id = 1
+check: {k: 2, budget: 1000}

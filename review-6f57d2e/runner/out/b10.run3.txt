@@ -1,0 +1,8 @@
+hold: migration.1 brief (no scan and no rewrite)
+hold: migration.2 long (scanned parcels)
+workload b10: 3 sessions, 8 steps
+k=0: 6 schedules, complete
+k=1: 51 schedules, complete
+k=2: 89 schedules, complete
+146 schedules run in 29.094s: 136 passed, 10 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (146 schedules)

@@ -1,0 +1,10 @@
+# Label check, not a disagreement: what does migration.1 of b12 hold while it reads orders (8 million rows)?
+migration> CREATE TEMPORARY TABLE staged_totals AS SELECT customer_id, sum(total) AS total FROM orders GROUP BY customer_id
+show during the read, no app
+wait migration
+migration> DROP TABLE staged_totals
+migration> CREATE TEMPORARY TABLE staged_totals AS SELECT customer_id, sum(total) AS total FROM orders GROUP BY customer_id
+checkout> INSERT INTO orders (customer_id, total) VALUES (3, 10)
+truncator> TRUNCATE orders
+show during the read, with b12's writer (free) and an app TRUNCATE (not in b12)
+wait truncator

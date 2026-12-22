@@ -1,0 +1,10 @@
+hold: migration.1 brief (no scan and no rewrite)
+workload r09: 2 sessions, 2 steps
+k=0: 1 schedules, not complete
+1 schedules run in 184ms: 0 passed, 0 gave up safely, 1 failed
+FAIL: found at k=0 after 184ms
+schedule: migration.1 reader.1
+
+Counted, not findings: 0 bounded stall(s), 0 brief held lock(s), 0 timeout(s)
+RESULT: FAIL
+  assert failed: SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = 'notes' AND column_name = 'author'

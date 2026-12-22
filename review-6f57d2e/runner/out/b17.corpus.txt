@@ -1,0 +1,9 @@
+1 workloads, k <= 2, at most 6000 schedules each
+
+workload                                     expected                               found                                  verdict     k   schedules (per k)        confirmed  search
+b17                                          held-lock                              nothing                                MISSED      -   120 (24+72+24)           -          complete
+
+1 workloads in 26s
+  stall/b17              0 of 1 as expected
+  held-lock              0 of 1 found
+hold: measured, agreeing with the workloads in 1 of 1 statements

@@ -1,0 +1,18 @@
+# F8. The migration's UPDATE makes a REPEATABLE READ app transaction fail with 40001 (evidence/e8.log).
+# PREDICTED: exit 0 with no mention of the failure.
+version: 1
+name: r08b-serialization
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  statements:
+    - sql: UPDATE orders SET user_id = 0 WHERE id BETWEEN 1 AND 100
+sessions:
+  billing:
+    statements:
+      - BEGIN ISOLATION LEVEL REPEATABLE READ
+      - SELECT count(*) FROM orders
+      - UPDATE orders SET total = total + 1 WHERE id = 7
+      - COMMIT
+check: {k: 2, budget: 1000}

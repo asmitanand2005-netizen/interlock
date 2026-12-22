@@ -1,0 +1,40 @@
+# Written by interlock explore -o. Run it with: interlock replay <this file>
+version: 1
+finding:
+  kind: queue-stall
+  mechanism: queue-behind-read
+  signature: queue-stall victim=checkout/checkout.1/order_audit/RowExclusiveLock/false blocker=migration/migration.1/order_audit/AccessExclusiveLock/false hold=brief holder=auditor/auditor.2/order_audit/AccessShareLock/true
+schedule:
+  - auditor.1
+  - auditor.2
+  - migration.1
+  - checkout.1
+workload:
+  version: 1
+  name: b02
+  setup: |
+    CREATE TABLE orders (id bigserial PRIMARY KEY, customer_id int NOT NULL, total numeric NOT NULL);
+    CREATE TABLE order_audit (id bigserial PRIMARY KEY, order_id bigint NOT NULL, total numeric NOT NULL);
+    CREATE FUNCTION audit_order() RETURNS trigger LANGUAGE plpgsql AS $fn$
+    BEGIN
+      INSERT INTO order_audit (order_id, total) VALUES (NEW.id, NEW.total);
+      RETURN NEW;
+    END
+    $fn$;
+    CREATE TRIGGER orders_audit AFTER INSERT ON orders FOR EACH ROW EXECUTE FUNCTION audit_order();
+    INSERT INTO orders (customer_id, total) SELECT g % 100, g FROM generate_series(1, 2000) g;
+  migration:
+    statements:
+      - sql: ALTER TABLE order_audit ADD COLUMN source text
+        hold: brief
+  sessions:
+    auditor:
+      statements:
+        - BEGIN
+        - SELECT count(*) FROM order_audit
+        - COMMIT
+    checkout:
+      statements:
+        - INSERT INTO orders (customer_id, total) VALUES (1, 10)
+  assert:
+    - SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = 'order_audit' AND column_name = 'source'

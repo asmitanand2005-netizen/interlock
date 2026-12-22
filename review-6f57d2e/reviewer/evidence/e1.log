@@ -1,0 +1,32 @@
+== autocommit SELECT that takes ~4s (4 ms per row, 1000 rows); no BEGIN anywhere
+migration | relation | orders | AccessExclusiveLock | f | report
+report | relation | orders | AccessShareLock | t | 
+writer | relation | orders | RowExclusiveLock | f | migration
+-- report
+ count 
+-------
+  1000
+(1 row)
+
+Time: 4203.725 ms (00:04.204)
+-- migration
+ALTER TABLE
+Time: 3685.554 ms (00:03.686)
+-- writer
+INSERT 0 1
+Time: 3192.194 ms (00:03.192)
+== same report run by two connections, no writer: the second report queues behind the ALTER
+migration | relation | orders | AccessExclusiveLock | f | report
+report | relation | orders | AccessShareLock | t | 
+report2 | relation | orders | AccessShareLock | f | migration
+-- report2
+BEGIN
+Time: 0.272 ms
+ count 
+-------
+  1000
+(1 row)
+
+Time: 2005.342 ms (00:02.005)
+COMMIT
+Time: 0.429 ms

@@ -1,0 +1,21 @@
+2026-12-22T07:28:13Z
+?   	github.com/asmitanand2005-netizen/interlock/cmd/interlock	[no test files]
+ok  	github.com/asmitanand2005-netizen/interlock/internal/cli	84.448s
+ok  	github.com/asmitanand2005-netizen/interlock/internal/confirm	13.473s
+ok  	github.com/asmitanand2005-netizen/interlock/internal/corpus	22.616s
+ok  	github.com/asmitanand2005-netizen/interlock/internal/eval	28.915s
+ok  	github.com/asmitanand2005-netizen/interlock/internal/exec	46.046s
+ok  	github.com/asmitanand2005-netizen/interlock/internal/explain	9.578s
+ok  	github.com/asmitanand2005-netizen/interlock/internal/explore	28.288s
+ok  	github.com/asmitanand2005-netizen/interlock/internal/oracle	0.149s
+ok  	github.com/asmitanand2005-netizen/interlock/internal/pg	3.722s
+?   	github.com/asmitanand2005-netizen/interlock/internal/pg/pgtest	[no test files]
+ok  	github.com/asmitanand2005-netizen/interlock/internal/probe	8.058s
+ok  	github.com/asmitanand2005-netizen/interlock/internal/reduce	33.535s
+ok  	github.com/asmitanand2005-netizen/interlock/internal/repro	0.075s
+ok  	github.com/asmitanand2005-netizen/interlock/internal/workload	0.049s
+?   	github.com/asmitanand2005-netizen/interlock/scripts/difftest	[no test files]
+?   	github.com/asmitanand2005-netizen/interlock/scripts/gennoise	[no test files]
+?   	github.com/asmitanand2005-netizen/interlock/scripts/plantbugs	[no test files]
+exit 0
+2026-12-22T07:33:03Z

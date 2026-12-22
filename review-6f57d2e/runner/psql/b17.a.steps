@@ -1,0 +1,10 @@
+# A. Enlarged table (800,000 rows). Migration in autocommit, as deployed: nothing holds its transaction open but the UPDATE itself.
+migration> UPDATE accounts SET email_lower = lower(email) WHERE email_lower IS NULL
+sleep 1.5
+profile> UPDATE accounts SET email = 'Changed@Example.com' WHERE id = 77
+login> SELECT id FROM accounts WHERE id = 77
+signup> INSERT INTO accounts VALUES (900001, 'New@Example.com', 'new@example.com')
+sleep 0.1
+show while the backfill runs
+wait profile
+show after the backfill

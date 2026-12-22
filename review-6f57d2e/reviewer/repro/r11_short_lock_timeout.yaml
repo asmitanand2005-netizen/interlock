@@ -1,0 +1,21 @@
+# F12. With lock_timeout 400ms and PostgreSQL's default deadlock_timeout (1s) this deadlock cannot form: the timeout always fires first
+# (evidence/e3.log). Interlock sets deadlock_timeout to 200ms. PREDICTED: deadlock CONFIRMED, exit 1.
+version: 1
+name: r11-short-lock-timeout
+setup: |
+  CREATE TABLE tickets (id int PRIMARY KEY, status text);
+  INSERT INTO tickets SELECT g, 'open' FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 400ms}
+  statements:
+    - sql: CREATE INDEX CONCURRENTLY tickets_status_idx ON tickets (status)
+sessions:
+  support:
+    statements:
+      - BEGIN
+      - UPDATE tickets SET status = 'closed' WHERE id = 5
+      - COMMIT
+  stats:
+    statements:
+      - ANALYZE tickets
+check: {k: 2, budget: 1000}

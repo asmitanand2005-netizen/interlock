@@ -1,0 +1,21 @@
+# F6. Any lock_timeout, here one hour, turns the queue stall into a bounded one. evidence/e8.log: the writer waits for as long as
+# the report is open. PREDICTED: exit 0.
+version: 1
+name: r05-lock-timeout-1h
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 1h}
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+check: {k: 2, budget: 1000}

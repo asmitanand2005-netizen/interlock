@@ -1,0 +1,17 @@
+# F5. One session kind, run by many connections in production. A second report queues behind the ALTER.
+# PostgreSQL: evidence/e1.log, second report waited 2005 ms. PREDICTED: exit 0.
+version: 1
+name: r02-one-kind
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM orders
+      - COMMIT
+check: {k: 2, budget: 1000}

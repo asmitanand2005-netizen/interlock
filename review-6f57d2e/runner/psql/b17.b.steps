@@ -1,0 +1,8 @@
+# B. Same, with the intervention: the migration is cancelled while profile waits. If profile then returns at once, the migration was the cause.
+migration> UPDATE accounts SET email_lower = lower(email) WHERE email_lower IS NULL
+sleep 1.5
+profile> UPDATE accounts SET email = 'Changed@Example.com' WHERE id = 77
+sleep 0.5
+show before the cancel
+cancel migration
+show after the cancel

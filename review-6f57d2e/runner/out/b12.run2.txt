@@ -1,0 +1,9 @@
+hold: migration.1 states hold: long, measured brief (reads orders before it locks staged_totals, and the read holds no lock that blocks the app)
+hold: migration.2 long (scanned staged_totals)
+hold: migration.3 long (scanned staged_totals)
+workload b12: 3 sessions, 12 steps
+k=0: 6 schedules, complete
+k=1: 54 schedules, complete
+k=2: 252 schedules, complete
+312 schedules run in 1m8.326s: 312 passed, 0 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (312 schedules)

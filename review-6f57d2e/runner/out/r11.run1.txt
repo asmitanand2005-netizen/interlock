@@ -1,0 +1,18 @@
+hold: migration.1 states hold: brief, measured long (rewrote notes, notes_pkey)
+workload r11: 2 sessions, 4 steps
+k=0: 2 schedules, complete
+k=1: 1 schedules, not complete
+3 schedules run in 661ms: 2 passed, 0 gave up safely, 1 failed
+FAIL: found at k=1 after 506ms
+schedule: migration.1.begin migration.1 reader.1 migration.1.commit
+
+HELD LOCK on table notes, seen after step reader.1
+  migration  holds  ACCESS EXCLUSIVE  migration.1  ALTER TABLE notes ALTER COLUMN body TYPE integer USING body::integer
+  reader     waits  ACCESS SHARE      reader.1     SELECT count(*) FROM notes                                            <- blocked by the migration's lock
+  The migration keeps ACCESS EXCLUSIVE on notes until its transaction commits (hold: long).
+  Fix: add a new column, backfill it in batches, then swap the names; each DDL with lock_timeout. (A binary-coercible change, such as varchar(n) to text, skips the rewrite and needs none of this.)
+
+Counted, not findings: 0 bounded stall(s), 0 brief held lock(s), 0 timeout(s)
+RESULT: FAIL
+  held-lock after step reader.1
+held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), reader.1 went through; sessions that were not waiting stayed as they were

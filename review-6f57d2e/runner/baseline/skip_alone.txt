@@ -1,0 +1,6 @@
+=== RUN   TestDropLeftoversWaitsForOpenServers
+--- PASS: TestDropLeftoversWaitsForOpenServers (0.07s)
+=== RUN   TestDropLeftoversDropsDeadRuns
+--- PASS: TestDropLeftoversDropsDeadRuns (0.13s)
+PASS
+ok  	github.com/asmitanand2005-netizen/interlock/internal/pg	0.221s

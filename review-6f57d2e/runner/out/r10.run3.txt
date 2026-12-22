@@ -1,0 +1,5 @@
+hold: migration.1 brief (no scan and no rewrite)
+workload r10: 3 sessions, 5 steps
+k=0: 3 schedules, not complete
+3 schedules run in 531ms: 3 passed, 0 gave up safely, 0 failed
+INCOMPLETE: the budget of 3 schedules ran out before the search at k<=2 finished; no failure in the schedules run

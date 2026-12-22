@@ -1,0 +1,14 @@
+# F4. Run: interlock check r06_nested. PREDICTED: '1 checks', exit 0; 2026/20_unsafe.yaml is never mentioned.
+version: 1
+name: r06-ok
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  statements:
+    - sql: CREATE INDEX CONCURRENTLY orders_user_idx ON orders (user_id)
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+check: {k: 2, budget: 1000}

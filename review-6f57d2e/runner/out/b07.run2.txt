@@ -1,0 +1,20 @@
+hold: migration.1 brief (no scan and no rewrite)
+workload b07: 2 sessions, 5 steps
+k=0: 2 schedules, complete
+k=1: 2 schedules, not complete
+4 schedules run in 1.441s: 3 passed, 0 gave up safely, 1 failed
+FAIL: found at k=1 after 928ms
+schedule: rollup.1 rollup.2 migration.1 rollup.3 rollup.4
+
+DEADLOCK between migration and rollup, seen after step rollup.3
+  migration  waits  ACCESS EXCLUSIVE on events_2026_01  migration.1  ALTER TABLE events ADD COLUMN actor text
+  rollup     waits  ACCESS SHARE on events              rollup.3     SELECT count(*) FROM events
+  PostgreSQL breaks a deadlock with 40P01; which statements it aborts depends on timing, so only the cycle is compared.
+  Aborted this run: migration.1.
+  Fix: take locks in the same order in the migration and the app, or have the migration lock every table it needs in its first statement.
+
+Counted, not findings: 0 bounded stall(s), 0 brief held lock(s), 0 timeout(s)
+RESULT: FAIL
+  deadlock after step rollup.3
+  migration did not complete: migration.1 failed
+deadlock: CONFIRMED: with the migration there, rollup.3 closes the cycle; with the migration taken out just before it, the app sessions of the cycle ran to their end without a deadlock

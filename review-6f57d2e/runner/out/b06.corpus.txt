@@ -1,0 +1,9 @@
+1 workloads, k <= 2, at most 6000 schedules each
+
+workload                                     expected                               found                                  verdict     k   schedules (per k)        confirmed  search
+b06                                          nothing                                nothing                                passed      -   804 (24+180+600)         -          complete
+
+1 workloads in 2m53s
+  safe/b06               1 of 1 as expected
+safe workloads where an app statement did wait for the migration: 0 of 1
+hold: measured, agreeing with the workloads in 1 of 1 statements

@@ -1,0 +1,1 @@
+interlock: robustness/r02.yaml:7: migration lock_timeout "500us": want a positive duration such as 2s or 500ms, that PostgreSQL does not round to 0 (no timeout), at most 2147483647ms, with no leading zero

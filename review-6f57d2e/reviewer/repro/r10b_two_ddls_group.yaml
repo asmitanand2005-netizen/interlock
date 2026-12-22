@@ -1,0 +1,18 @@
+# F7. Two instant DDLs in a group. PREDICTED: held-lock, exit 1. Compare r10b_two_ddls_do.yaml.
+version: 1
+name: r10b-group
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 3
+  group: [1, 2]
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+    - sql: ALTER TABLE orders ADD COLUMN note text
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+check: {k: 2, budget: 1000}

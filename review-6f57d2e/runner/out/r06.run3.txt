@@ -1,0 +1,1 @@
+interlock: robustness/r06.yaml: migration.file r06.sql: "SAVEPOINT s1" is not supported in a migration file

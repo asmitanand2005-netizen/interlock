@@ -1,0 +1,53 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+autovacuum=on deadlock_timeout=1000 fsync=on lock_timeout=0 
+# Label check, not a disagreement: what does migration.1 of b12 hold while it reads orders (8 million rows)?
+[  0.34s] migration> CREATE TEMPORARY TABLE staged_totals AS SELECT customer_id, sum(total) AS total FROM orders GROUP BY customer_id
+[  0.49s] ---- during the read, no app ----
+  session  |   locktype    |   object    |      mode       | granted 
+-----------+---------------+-------------+-----------------+---------
+ migration | relation      | orders      | AccessShareLock | t
+ migration | relation      | orders      | AccessShareLock | t
+ migration | relation      | orders      | AccessShareLock | t
+ migration | relation      | orders_pkey | AccessShareLock | t
+ migration | transactionid | xid 124467  | ExclusiveLock   | t
+(5 rows)
+
+
+  session  | state  | wtype | wait_event | pg_blocking_pids | stmt_age_s |                            query                             
+-----------+--------+-------+------------+------------------+------------+--------------------------------------------------------------
+ migration | active |       |            | {}               |       0.31 | CREATE TEMPORARY TABLE staged_totals AS SELECT customer_id, 
+(1 row)
+
+
+[  2.05s] migration returned
+[  2.05s]      migration: Time: 1527.413 ms (00:01.527)
+[  2.05s] migration> DROP TABLE staged_totals
+[  2.20s]      migration: Time: 3.047 ms
+[  2.20s] migration> CREATE TEMPORARY TABLE staged_totals AS SELECT customer_id, sum(total) AS total FROM orders GROUP BY customer_id
+[  2.56s] checkout> INSERT INTO orders (customer_id, total) VALUES (3, 10)
+[  2.71s]      checkout: Time: 9.760 ms
+[  2.91s] truncator> TRUNCATE orders
+[  3.06s] ---- during the read, with b12's writer (free) and an app TRUNCATE (not in b12) ----
+  session  |   locktype    |   object    |        mode         | granted 
+-----------+---------------+-------------+---------------------+---------
+ migration | relation      | orders      | AccessShareLock     | t
+ migration | relation      | orders      | AccessShareLock     | t
+ migration | relation      | orders      | AccessShareLock     | t
+ migration | relation      | orders_pkey | AccessShareLock     | t
+ migration | transactionid | xid 124469  | ExclusiveLock       | t
+ truncator | transactionid | xid 124471  | ExclusiveLock       | t
+ truncator | relation      | orders      | AccessExclusiveLock | f
+(7 rows)
+
+
+  session  | state  | wtype  | wait_event |        pg_blocking_pids         | stmt_age_s |                            query                             
+-----------+--------+--------+------------+---------------------------------+------------+--------------------------------------------------------------
+ checkout  | idle   | Client | ClientRead | {}                              |       0.63 | INSERT INTO orders (customer_id, total) VALUES (3, 10);
+ migration | active |        |            | {}                              |       0.98 | CREATE TEMPORARY TABLE staged_totals AS SELECT customer_id, 
+ truncator | active | Lock   | relation   | {migration,migration,migration} |       0.27 | TRUNCATE orders;
+(3 rows)
+
+
+[  3.74s] truncator returned
+[  3.74s]      migration: Time: 1159.621 ms (00:01.160)
+[  3.74s]      truncator: Time: 651.205 ms

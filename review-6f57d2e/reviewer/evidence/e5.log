@@ -1,0 +1,19 @@
+== the probe's way: CALL inside a transaction
+ERROR:  invalid transaction termination
+CONTEXT:  PL/pgSQL function backfill_notes() line 1 at COMMIT
+== the run's way: CALL on its own
+ok
+== ADD COLUMN DEFAULT <volatile function of ours> rewrites under ACCESS EXCLUSIVE
+59586
+59597
+== group with a temp table ON COMMIT DROP, probed statement by statement with a COMMIT after each
+ERROR:  relation "staging" does not exist
+LINE 1: INSERT INTO orders(total) SELECT id FROM staging
+                                                 ^
+== in one transaction, as deployed
+ok
+== other statements GuessHold calls brief: scan counter or filenode changes
+ALTER TABLE orders ADD COLUMN pid int REFERENCES p(id): seq_scan/filenode 5/59597 -> 5/59597
+ALTER TABLE orders ADD COLUMN q int CHECK (q>0): seq_scan/filenode 5/59597 -> 6/59597
+ANALYSE orders: seq_scan/filenode 6/59597 -> 6/59597
+ANALYZE orders: seq_scan/filenode 6/59597 -> 6/59597

@@ -1,0 +1,43 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+autovacuum=on deadlock_timeout=1000 fsync=on lock_timeout=0 
+# B. Same, with the intervention: the migration is cancelled while profile waits. If profile then returns at once, the migration was the cause.
+[  0.31s] migration> UPDATE accounts SET email_lower = lower(email) WHERE email_lower IS NULL
+[  2.16s] profile> UPDATE accounts SET email = 'Changed@Example.com' WHERE id = 77
+[  2.82s] ---- before the cancel ----
+  session  |   locktype    |    object     |       mode       | granted 
+-----------+---------------+---------------+------------------+---------
+ migration | relation      | accounts      | RowExclusiveLock | t
+ migration | relation      | accounts_pkey | RowExclusiveLock | t
+ migration | transactionid | xid 124453    | ExclusiveLock    | t
+ profile   | tuple         | accounts      | ExclusiveLock    | t
+ profile   | relation      | accounts      | RowExclusiveLock | t
+ profile   | relation      | accounts_pkey | RowExclusiveLock | t
+ profile   | transactionid | xid 124454    | ExclusiveLock    | t
+ profile   | transactionid | xid 124453    | ShareLock        | f
+(8 rows)
+
+
+  session  | state  | wtype |  wait_event   | pg_blocking_pids | stmt_age_s |                            query                             
+-----------+--------+-------+---------------+------------------+------------+--------------------------------------------------------------
+ migration | active |       |               | {}               |       2.60 | UPDATE accounts SET email_lower = lower(email) WHERE email_l
+ profile   | active | Lock  | transactionid | {migration}      |       0.75 | UPDATE accounts SET email = 'Changed@Example.com' WHERE id =
+(2 rows)
+
+
+[  2.92s] observer: pg_cancel_backend(migration)
+[  3.28s]      migration: ERROR:  canceling statement due to user request
+[  3.28s]      migration: Time: 2669.408 ms (00:02.669)
+[  3.28s]      profile: Time: 818.633 ms
+[  3.28s] ---- after the cancel ----
+ session | locktype | object | mode | granted 
+---------+----------+--------+------+---------
+(0 rows)
+
+
+  session  | state | wtype  | wait_event | pg_blocking_pids | stmt_age_s |                            query                             
+-----------+-------+--------+------------+------------------+------------+--------------------------------------------------------------
+ migration | idle  | Client | ClientRead | {}               |       3.06 | UPDATE accounts SET email_lower = lower(email) WHERE email_l
+ profile   | idle  | Client | ClientRead | {}               |       1.21 | UPDATE accounts SET email = 'Changed@Example.com' WHERE id =
+(2 rows)
+
+

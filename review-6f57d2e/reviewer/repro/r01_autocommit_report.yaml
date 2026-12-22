@@ -1,0 +1,18 @@
+# F1. A slow report with no BEGIN is one instant step, so the migration can never queue behind it.
+# PostgreSQL: evidence/e1.log, writer waited 3192 ms behind the ALTER. PREDICTED: check exits 0.
+version: 1
+name: r01-autocommit-report
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+sessions:
+  report:
+    statements:
+      - SELECT count(*) FROM orders
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+check: {k: 2, budget: 1000}

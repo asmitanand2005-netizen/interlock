@@ -1,0 +1,21 @@
+# F15. Interlock drops the invalid index before the retry; the deployed file does not, and its retry is skipped, leaving the index
+# invalid (evidence/e8.log). PREDICTED: exit 0 with the validity assert passing.
+version: 1
+name: r15-cic-if-not-exists
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 1
+  statements:
+    - sql: CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_user_idx ON orders (user_id)
+sessions:
+  billing:
+    statements:
+      - BEGIN
+      - UPDATE orders SET total = 0 WHERE id = 1
+      - COMMIT
+assert:
+  - SELECT indisvalid FROM pg_index WHERE indexrelid = 'orders_user_idx'::regclass
+check: {k: 2, budget: 1000}

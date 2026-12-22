@@ -1,0 +1,11 @@
+replay b03: held-lock
+schedule: migration.1.begin migration.1 detail.1
+
+HELD LOCK on table items_price, seen after step detail.1
+  migration  holds  ACCESS EXCLUSIVE  migration.1  REINDEX INDEX items_price
+  detail     waits  ACCESS SHARE      detail.1     SELECT sku FROM items WHERE id = 42  <- blocked by the migration's lock
+  The migration keeps ACCESS EXCLUSIVE on items_price until its transaction commits (hold: long).
+  Fix: use REINDEX CONCURRENTLY.
+
+REPRODUCED: the recorded finding showed up again
+held-lock: CONFIRMED: with the migration taken out at this point (its transaction was rolled back), detail.1 went through; sessions that were not waiting stayed as they were

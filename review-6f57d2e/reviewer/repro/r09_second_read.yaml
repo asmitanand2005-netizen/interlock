@@ -1,0 +1,23 @@
+# F9. The probe pauses only at the first read of orders, before customers is locked, and reports brief. The second read runs with
+# ACCESS EXCLUSIVE held (evidence/e6.log: the app waited 3550 ms). PREDICTED: exit 0.
+version: 1
+name: r09-second-read
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+  CREATE TABLE customers (id int PRIMARY KEY, name text);
+  INSERT INTO customers SELECT g, 'c' || g FROM generate_series(1, 10) g;
+migration:
+  statements:
+    - sql: |
+        DO $$
+        BEGIN
+          PERFORM count(*) FROM orders;
+          ALTER TABLE customers ADD COLUMN note text;
+          PERFORM sum(total) FROM orders;
+        END $$
+sessions:
+  reader:
+    statements:
+      - SELECT name FROM customers WHERE id = 1
+check: {k: 2, budget: 1000}

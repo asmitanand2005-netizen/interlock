@@ -1,0 +1,179 @@
+=== RUN   TestConnect
+--- PASS: TestConnect (0.01s)
+=== RUN   TestServerSettings
+--- PASS: TestServerSettings (0.01s)
+=== RUN   TestParseDeadlock
+--- PASS: TestParseDeadlock (0.00s)
+=== RUN   TestImagePinnedTheSame
+--- PASS: TestImagePinnedTheSame (0.00s)
+=== RUN   TestResetIsFast
+    reset_bench_test.go:48: WAL_LOG reset: 128.235713ms
+    reset_bench_test.go:48: FILE_COPY reset: 87.683804ms
+--- PASS: TestResetIsFast (0.36s)
+=== RUN   TestRunsStartFromTheTemplate
+--- PASS: TestRunsStartFromTheTemplate (0.60s)
+=== RUN   TestFingerprintSeesChanges
+--- PASS: TestFingerprintSeesChanges (4.41s)
+=== RUN   TestFingerprintShowsInvalidIndexOutsidePublic
+--- PASS: TestFingerprintShowsInvalidIndexOutsidePublic (0.40s)
+=== RUN   TestAdminReconnects
+--- PASS: TestAdminReconnects (0.33s)
+=== RUN   TestLocksOnUncommittedTable
+--- PASS: TestLocksOnUncommittedTable (0.41s)
+=== RUN   TestTemplateDropReportsLeakedRuns
+--- PASS: TestTemplateDropReportsLeakedRuns (0.29s)
+=== RUN   TestDropLeftoversWaitsForOpenServers
+--- PASS: TestDropLeftoversWaitsForOpenServers (0.17s)
+=== RUN   TestDropLeftoversDropsDeadRuns
+    server_test.go:300: another test process holds a server open
+--- SKIP: TestDropLeftoversDropsDeadRuns (0.42s)
+=== RUN   TestLockViews
+--- PASS: TestLockViews (0.28s)
+=== RUN   TestInterruptedSetupDropsTheTemplate
+--- PASS: TestInterruptedSetupDropsTheTemplate (1.08s)
+=== RUN   TestFailedDropIsTagged
+--- PASS: TestFailedDropIsTagged (0.20s)
+PASS
+ok  	github.com/asmitanand2005-netizen/interlock/internal/pg	9.016s
+=== RUN   TestFindCycles
+=== RUN   TestFindCycles/empty
+=== RUN   TestFindCycles/chain,_no_cycle
+=== RUN   TestFindCycles/two-way
+=== RUN   TestFindCycles/three-way
+=== RUN   TestFindCycles/cycle_plus_a_tail
+=== RUN   TestFindCycles/diamond,_no_cycle
+=== RUN   TestFindCycles/two_cycles_through_one_session
+=== RUN   TestFindCycles/two_cycles,_one_repeated_from_each_start
+=== RUN   TestFindCycles/self
+--- PASS: TestFindCycles (0.00s)
+    --- PASS: TestFindCycles/empty (0.00s)
+    --- PASS: TestFindCycles/chain,_no_cycle (0.00s)
+    --- PASS: TestFindCycles/two-way (0.00s)
+    --- PASS: TestFindCycles/three-way (0.00s)
+    --- PASS: TestFindCycles/cycle_plus_a_tail (0.00s)
+    --- PASS: TestFindCycles/diamond,_no_cycle (0.00s)
+    --- PASS: TestFindCycles/two_cycles_through_one_session (0.00s)
+    --- PASS: TestFindCycles/two_cycles,_one_repeated_from_each_start (0.00s)
+    --- PASS: TestFindCycles/self (0.00s)
+=== RUN   TestErrorCycles
+--- PASS: TestErrorCycles (0.00s)
+=== RUN   TestQueueStallReproduces20Of20
+    executor_test.go:68: trace (identical in all 20 runs):
+        step report.1: done
+          returned report.1: done
+          migration idle
+          report in-transaction
+          writer idle
+        step report.2: done
+          returned report.2: done
+          migration idle
+          report in-transaction
+          writer idle
+          lock report granted AccessShareLock relation orders
+          lock report granted AccessShareLock relation orders_pkey
+        step migration.1: blocked
+          migration waits migration.1, blocked by [report]
+          report in-transaction
+          writer idle
+          lock migration waiting AccessExclusiveLock relation orders
+          lock report granted AccessShareLock relation orders
+          lock report granted AccessShareLock relation orders_pkey
+        step writer.1: blocked
+          migration waits migration.1, blocked by [report]
+          report in-transaction
+          writer waits writer.1, blocked by [migration]
+          lock migration waiting AccessExclusiveLock relation orders
+          lock report granted AccessShareLock relation orders
+          lock report granted AccessShareLock relation orders_pkey
+          lock writer waiting RowExclusiveLock relation orders
+        step report.3: done
+          returned migration.1: done
+          returned report.3: done
+          returned writer.1: done
+          migration idle
+          report idle
+          writer idle
+--- PASS: TestQueueStallReproduces20Of20 (6.86s)
+=== RUN   TestHeldIndexLockBlocksInsert
+--- PASS: TestHeldIndexLockBlocksInsert (5.78s)
+=== RUN   TestTimeoutStepMatchesRealLockTimeout
+--- PASS: TestTimeoutStepMatchesRealLockTimeout (0.79s)
+=== RUN   TestTimeoutStepIsOfferedOnlyWhenItApplies
+--- PASS: TestTimeoutStepIsOfferedOnlyWhenItApplies (0.81s)
+=== RUN   TestTimeoutInLongHoldRollsBack
+--- PASS: TestTimeoutInLongHoldRollsBack (0.41s)
+=== RUN   TestGroupHoldsLockAcrossStatements
+--- PASS: TestGroupHoldsLockAcrossStatements (0.38s)
+=== RUN   TestDeadlockIsResolvedWithinTheStep
+--- PASS: TestDeadlockIsResolvedWithinTheStep (2.31s)
+=== RUN   TestStepRejectsOutOfOrderSteps
+--- PASS: TestStepRejectsOutOfOrderSteps (0.37s)
+=== RUN   TestRunRejectsUnfinishedSchedule
+--- PASS: TestRunRejectsUnfinishedSchedule (0.36s)
+=== RUN   TestTimeoutStepUnderLoad
+--- PASS: TestTimeoutStepUnderLoad (55.63s)
+=== RUN   TestCloseWithStatementInFlight
+--- PASS: TestCloseWithStatementInFlight (0.37s)
+=== RUN   TestTimersAreSwitchedOff
+--- PASS: TestTimersAreSwitchedOff (0.34s)
+=== RUN   TestCloseTwiceAndWaitAfterError
+--- PASS: TestCloseTwiceAndWaitAfterError (0.36s)
+=== RUN   TestNamedLocksDropsUnwaitedUncommitted
+--- PASS: TestNamedLocksDropsUnwaitedUncommitted (0.00s)
+=== RUN   TestMissedCycleComesFromTheError
+--- PASS: TestMissedCycleComesFromTheError (0.69s)
+=== RUN   TestPollSeesTheCycle
+    executor_test.go:575: the poll saw the cycle in 5 of 5 runs
+--- PASS: TestPollSeesTheCycle (2.24s)
+=== RUN   TestTimeoutWithRetryCompletes
+--- PASS: TestTimeoutWithRetryCompletes (0.42s)
+=== RUN   TestRetriesExhaustedLeaveMigrationIncomplete
+--- PASS: TestRetriesExhaustedLeaveMigrationIncomplete (0.32s)
+=== RUN   TestRetryReplaysWholeTransaction
+--- PASS: TestRetryReplaysWholeTransaction (0.33s)
+=== RUN   TestConcurrentIndexRetryDropsInvalidIndex
+--- PASS: TestConcurrentIndexRetryDropsInvalidIndex (0.30s)
+=== RUN   TestAssertFailuresAreResults
+--- PASS: TestAssertFailuresAreResults (0.25s)
+=== RUN   TestConcurrentIndexRetryInSchema
+--- PASS: TestConcurrentIndexRetryInSchema (0.49s)
+=== RUN   TestFingerprintShowsLeftoverIndexInSchema
+--- PASS: TestFingerprintShowsLeftoverIndexInSchema (0.30s)
+=== RUN   TestConcurrentIndexRetryBesideSameNameInPublic
+=== RUN   TestConcurrentIndexRetryBesideSameNameInPublic/app,_public
+=== RUN   TestConcurrentIndexRetryBesideSameNameInPublic/public,_app
+--- PASS: TestConcurrentIndexRetryBesideSameNameInPublic (0.89s)
+    --- PASS: TestConcurrentIndexRetryBesideSameNameInPublic/app,_public (0.39s)
+    --- PASS: TestConcurrentIndexRetryBesideSameNameInPublic/public,_app (0.50s)
+=== RUN   TestRefreshConcurrentlyHoldsUntilCommit
+--- PASS: TestRefreshConcurrentlyHoldsUntilCommit (0.44s)
+=== RUN   TestConcurrentIndexRetryKeepsExistingIndex
+--- PASS: TestConcurrentIndexRetryKeepsExistingIndex (0.41s)
+=== RUN   TestCycleSeenBesideSlowStatement
+--- PASS: TestCycleSeenBesideSlowStatement (0.83s)
+=== RUN   TestConcurrentIndexRetryFollowsSearchPath
+--- PASS: TestConcurrentIndexRetryFollowsSearchPath (0.22s)
+=== RUN   TestNowaitIsNotATimeout
+--- PASS: TestNowaitIsNotATimeout (0.30s)
+=== RUN   TestRemoveMigration
+=== RUN   TestRemoveMigration/while_it_waits
+=== RUN   TestRemoveMigration/idle_in_its_transaction
+=== RUN   TestRemoveMigration/before_it_starts
+--- PASS: TestRemoveMigration (0.93s)
+    --- PASS: TestRemoveMigration/while_it_waits (0.44s)
+    --- PASS: TestRemoveMigration/idle_in_its_transaction (0.26s)
+    --- PASS: TestRemoveMigration/before_it_starts (0.23s)
+=== RUN   TestRunWritesJSONTrace
+--- PASS: TestRunWritesJSONTrace (0.38s)
+=== RUN   TestTraceWrittenOnError
+--- PASS: TestTraceWrittenOnError (0.31s)
+=== RUN   TestCleanupAfterEngineError
+--- PASS: TestCleanupAfterEngineError (0.63s)
+=== RUN   TestReadTraceIsStrict
+--- PASS: TestReadTraceIsStrict (0.00s)
+=== RUN   TestStepAfterTheEnd
+--- PASS: TestStepAfterTheEnd (0.48s)
+=== RUN   TestReplayOfAnUnfinishedSchedule
+--- PASS: TestReplayOfAnUnfinishedSchedule (0.24s)
+PASS
+ok  	github.com/asmitanand2005-netizen/interlock/internal/exec	86.273s

@@ -1,0 +1,11 @@
+1 workloads, k <= 2, at most 6000 schedules each
+
+workload                                     expected                               found                                  verdict     k   schedules (per k)        confirmed  search
+b19                                          held-lock                              held-lock                              found       1   8 (6+2)                  1 of 1     stopped at the finding
+
+1 workloads in 2s
+  stall/b19              1 of 1 as expected
+  held-lock              1 of 1 found
+findings confirmed by taking the migration out: 1 of 1
+  stall/b19              1 of 1
+hold: measured, agreeing with the workloads in 1 of 1 statements

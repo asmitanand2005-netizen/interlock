@@ -1,0 +1,27 @@
+== deadlock_timeout=1s, migration lock_timeout=400ms
+-- migration
+ERROR:  canceling statement due to lock timeout
+Time: 584.335 ms
+-- stats
+ANALYZE
+Time: 503.622 ms
+== deadlock_timeout=200ms, migration lock_timeout=400ms
+-- migration
+CREATE INDEX
+Time: 318.207 ms
+-- stats
+ERROR:  deadlock detected
+DETAIL:  Process 95676 waits for ShareUpdateExclusiveLock on relation 59660 of database 59659; blocked by process 95675.
+Process 95675 waits for ShareLock on virtual transaction 5/87154; blocked by process 95676.
+HINT:  See server log for query details.
+Time: 202.424 ms
+== deadlock_timeout=1s, migration lock_timeout=2s
+-- migration
+CREATE INDEX
+Time: 1107.692 ms (00:01.108)
+-- stats
+ERROR:  deadlock detected
+DETAIL:  Process 95681 waits for ShareUpdateExclusiveLock on relation 59669 of database 59668; blocked by process 95680.
+Process 95680 waits for ShareLock on virtual transaction 5/87157; blocked by process 95681.
+HINT:  See server log for query details.
+Time: 1000.813 ms (00:01.001)

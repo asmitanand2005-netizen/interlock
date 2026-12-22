@@ -1,0 +1,30 @@
+# F13. The two app sessions deadlock with or without the migration, and PostgreSQL's error names only them (evidence/e7.log).
+# The poll also saw a soft cycle through the queued migration, which PostgreSQL ended by reordering the queue.
+# PREDICTED: deadlock between holder, migration and worker, NOT CONFIRMED, exit 1 (or exit 2 if a replay picks another victim).
+version: 1
+name: r12-app-deadlock
+setup: |
+  CREATE TABLE t (id int PRIMARY KEY, v int);
+  INSERT INTO t VALUES (1, 1);
+  CREATE TABLE a (id int PRIMARY KEY, v int);
+  INSERT INTO a VALUES (1, 1);
+  CREATE TABLE unrelated (id int);
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 1
+  statements:
+    - sql: ALTER TABLE t ADD COLUMN x int
+sessions:
+  holder:
+    statements:
+      - BEGIN
+      - UPDATE t SET v = v + 1 WHERE id = 1
+      - UPDATE a SET v = v + 1 WHERE id = 1
+      - COMMIT
+  worker:
+    statements:
+      - BEGIN
+      - UPDATE a SET v = v + 1 WHERE id = 1
+      - UPDATE t SET v = v + 1 WHERE id = 1
+      - COMMIT
+check: {k: 2, budget: 1000}

@@ -1,0 +1,21 @@
+# F7. The same two DDLs in one DO block: the same locks for the same time. PREDICTED: exit 0.
+version: 1
+name: r10b-do
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 3
+  statements:
+    - sql: |
+        DO $$
+        BEGIN
+          ALTER TABLE orders ADD COLUMN status text;
+          ALTER TABLE orders ADD COLUMN note text;
+        END $$
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+check: {k: 2, budget: 1000}

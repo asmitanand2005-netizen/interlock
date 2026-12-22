@@ -1,0 +1,1 @@
+interlock: robustness/r04.yaml:7: migration.group: statement 2 runs only outside a transaction block, so it cannot be in a group

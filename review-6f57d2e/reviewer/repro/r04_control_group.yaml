@@ -1,0 +1,25 @@
+# F3 control. The transaction those tools really run. PREDICTED: held-lock, exit 1.
+version: 1
+name: r04-control
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+  CREATE TABLE customers (id int PRIMARY KEY, name text);
+  INSERT INTO customers SELECT g, 'c' || g FROM generate_series(1, 10) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 3
+  group: [1, 2]
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN region text
+    - sql: ALTER TABLE customers ADD COLUMN region text
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM customers
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+check: {k: 2, budget: 1000}

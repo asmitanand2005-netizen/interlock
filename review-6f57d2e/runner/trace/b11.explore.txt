@@ -1,0 +1,20 @@
+hold: migration.1 brief (runs outside a transaction, so it is one step whatever it reads)
+workload b11: 2 sessions, 6 steps
+k=0: 2 schedules, complete
+k=1: 3 schedules, not complete
+5 schedules run in 1.737s: 4 passed, 0 gave up safely, 1 failed
+FAIL: found at k=1 after 1.187s
+schedule: reconcile.1 reconcile.2 migration.1 reconcile.3 reconcile.4 reconcile.5
+
+DEADLOCK between migration and reconcile, seen after step reconcile.3
+  reconcile  waits  SHARE on stock  reconcile.3  LOCK TABLE stock IN SHARE MODE
+  PostgreSQL breaks a deadlock with 40P01; which statements it aborts depends on timing, so only the cycle is compared.
+  Aborted this run: migration.1.
+  Fix: take locks in the same order in the migration and the app, or have the migration lock every table it needs in its first statement.
+
+Counted, not findings: 0 bounded stall(s), 0 brief held lock(s), 0 timeout(s)
+RESULT: FAIL
+  deadlock after step reconcile.3
+  migration did not complete: migration.1 failed
+deadlock: CONFIRMED: with the migration there, reconcile.3 closes the cycle; with the migration taken out just before it, the app sessions of the cycle ran to their end without a deadlock
+wrote /srv/runner/trace/b11.repro.yaml

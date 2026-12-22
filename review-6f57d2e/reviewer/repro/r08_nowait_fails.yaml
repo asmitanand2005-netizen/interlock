@@ -1,0 +1,18 @@
+# F8. The app's NOWAIT lock fails for as long as CREATE INDEX runs. evidence/e8.log: 'could not obtain lock on relation'.
+# PREDICTED: exit 0 with no mention of the failure.
+version: 1
+name: r08-nowait
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  statements:
+    - sql: CREATE INDEX orders_user_idx ON orders (user_id)
+sessions:
+  ingest:
+    statements:
+      - BEGIN
+      - LOCK TABLE orders IN ROW EXCLUSIVE MODE NOWAIT
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+      - COMMIT
+check: {k: 2, budget: 1000}

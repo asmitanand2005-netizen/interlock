@@ -1,0 +1,37 @@
+# Written by interlock explore -o. Run it with: interlock replay <this file>
+version: 1
+finding:
+  kind: held-lock
+  mechanism: held-across-group
+  signature: held-lock victim=checkout/checkout.1/orders/RowExclusiveLock/false blocker=migration/migration.1/orders/AccessExclusiveLock/true hold=group
+schedule:
+  - migration.group.begin
+  - migration.1
+  - migration.2
+  - checkout.1
+workload:
+  version: 1
+  name: b13
+  setup: |
+    CREATE TABLE orders (id bigserial PRIMARY KEY, total int NOT NULL);
+    CREATE TABLE orders_archive (id bigint NOT NULL, total int NOT NULL);
+    INSERT INTO orders (total) SELECT g FROM generate_series(1, 500) g;
+    INSERT INTO orders_archive SELECT g, g FROM generate_series(1, 5000) g;
+  migration:
+    statements:
+      - sql: ALTER TABLE orders ADD COLUMN archived boolean
+        hold: brief
+      - sql: CREATE INDEX orders_archive_id ON orders_archive (id)
+        hold: long
+    group:
+      - 1
+      - 2
+  sessions:
+    checkout:
+      statements:
+        - INSERT INTO orders (total) VALUES (10)
+    lookup:
+      statements:
+        - SELECT total FROM orders WHERE id = 5
+  assert:
+    - SELECT count(*) = 1 FROM pg_indexes WHERE indexname = 'orders_archive_id'

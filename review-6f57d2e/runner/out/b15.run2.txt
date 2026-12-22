@@ -1,0 +1,20 @@
+hold: migration.1 brief (no scan and no rewrite)
+workload b15: 3 sessions, 5 steps
+k=0: 6 schedules, complete
+k=1: 5 schedules, not complete
+11 schedules run in 2.153s: 10 passed, 0 gave up safely, 1 failed
+FAIL: found at k=1 after 1.983s
+schedule: profile.1 profile.2 migration.1 login.1 profile.3
+
+STALL on table customers, seen after step login.1
+  profile    holds  ROW EXCLUSIVE     profile.2    UPDATE customers SET email = 'new@example.com' WHERE id = 3
+  migration  waits  ACCESS EXCLUSIVE  migration.1  DROP TABLE old_invoices
+  login      waits  ACCESS SHARE      login.1      SELECT email FROM customers WHERE id = 9                     <- queued behind the migration
+  login needs only ACCESS SHARE, but PostgreSQL grants locks in queue order and the migration's ACCESS EXCLUSIVE request is ahead of it.
+  The migration has no lock_timeout, so the queue lasts until profile ends its transaction.
+  Fix: set lock_timeout on the migration and allow retries (lock_timeout and retry in the workload), or end profile's transaction before migrating.
+
+Counted, not findings: 0 bounded stall(s), 0 brief held lock(s), 0 timeout(s)
+RESULT: FAIL
+  queue-stall after step login.1
+queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), login.1 went through; sessions that were not waiting stayed as they were

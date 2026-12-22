@@ -1,0 +1,22 @@
+# F9 control. Without the unrelated public.orders. PREDICTED: held-lock, exit 1.
+version: 1
+name: r09b-control
+setup: |
+  CREATE SCHEMA app;
+  CREATE TABLE app.orders (id int PRIMARY KEY, total numeric);
+  INSERT INTO app.orders SELECT g, g FROM generate_series(1, 1000) g;
+  CREATE TABLE app.customers (id int PRIMARY KEY, name text);
+  INSERT INTO app.customers VALUES (1, 'a');
+migration:
+  statements:
+    - sql: |
+        DO $$
+        BEGIN
+          LOCK TABLE app.customers IN ACCESS EXCLUSIVE MODE;
+          PERFORM sum(total) FROM app.orders;
+        END $$
+sessions:
+  reader:
+    statements:
+      - SELECT name FROM app.customers WHERE id = 1
+check: {k: 2, budget: 1000}

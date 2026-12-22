@@ -1,0 +1,12 @@
+replay b05: held-lock
+schedule: billing.1 billing.2 migration.1 checkout.1
+
+HELD LOCK on table orders, seen after step checkout.1
+  billing    holds  ROW EXCLUSIVE on customers  billing.2    UPDATE customers SET credit = credit - 10 WHERE id = 3
+  migration  holds  SHARE ROW EXCLUSIVE         migration.1  ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (cus...
+  checkout   waits  ROW EXCLUSIVE               checkout.1   INSERT INTO orders (customer_id, total) VALUES (7, 10)                    <- blocked by the migration's lock
+  The migration took SHARE ROW EXCLUSIVE on orders and now waits for another lock with no lock_timeout, so it keeps orders locked until then.
+  Fix: set lock_timeout on the migration and allow retries, so a statement that waits gives up and releases what it holds.
+
+REPRODUCED: the recorded finding showed up again
+held-lock: CONFIRMED: with the migration taken out at this point (its wait was cancelled), checkout.1 went through; sessions that were not waiting stayed as they were

@@ -1,0 +1,8 @@
+hold: migration.1 brief (no scan and no rewrite)
+hold: migration.2 brief (no scan and no rewrite)
+workload b01: 4 sessions, 8 steps
+k=0: 24 schedules, complete
+k=1: 144 schedules, complete
+k=2: 324 schedules, complete
+492 schedules run in 1m40.172s: 492 passed, 0 gave up safely, 0 failed
+PASS: no failure in any schedule with at most 2 preemptions; search complete (492 schedules)

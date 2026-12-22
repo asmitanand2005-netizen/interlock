@@ -1,0 +1,23 @@
+# F11. An EXISTS guard reads one row, but moves seq_scan by one (evidence/e6.log), so an instant ADD COLUMN is measured long.
+# PREDICTED: held-lock CONFIRMED, exit 1.
+version: 1
+name: r14-exists-guard
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  settings: {lock_timeout: 2s}
+  retry: 3
+  statements:
+    - sql: |
+        DO $$
+        BEGIN
+          IF EXISTS (SELECT 1 FROM orders) THEN
+            ALTER TABLE orders ADD COLUMN flag bool;
+          END IF;
+        END $$
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+check: {k: 2, budget: 1000}

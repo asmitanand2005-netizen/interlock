@@ -1,0 +1,20 @@
+hold: migration.1 brief (no scan and no rewrite)
+workload b02: 3 sessions, 5 steps
+k=0: 6 schedules, complete
+k=1: 4 schedules, not complete
+10 schedules run in 2.152s: 9 passed, 0 gave up safely, 1 failed
+FAIL: found at k=1 after 1.98s
+schedule: auditor.1 auditor.2 migration.1 checkout.1 auditor.3
+
+STALL on table order_audit, seen after step checkout.1
+  auditor    holds  ACCESS SHARE      auditor.2    SELECT count(*) FROM order_audit
+  migration  waits  ACCESS EXCLUSIVE  migration.1  ALTER TABLE order_audit ADD COLUMN source text
+  checkout   waits  ROW EXCLUSIVE     checkout.1   INSERT INTO orders (customer_id, total) VALUES (1, 10)  <- queued behind the migration
+  checkout needs only ROW EXCLUSIVE, but PostgreSQL grants locks in queue order and the migration's ACCESS EXCLUSIVE request is ahead of it.
+  The migration has no lock_timeout, so the queue lasts until auditor ends its transaction.
+  Fix: set lock_timeout on the migration and allow retries (lock_timeout and retry in the workload), or end auditor's transaction before migrating.
+
+Counted, not findings: 0 bounded stall(s), 0 brief held lock(s), 0 timeout(s)
+RESULT: FAIL
+  queue-stall after step checkout.1
+queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), checkout.1 went through; sessions that were not waiting stayed as they were

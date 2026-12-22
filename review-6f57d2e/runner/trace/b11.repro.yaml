@@ -1,0 +1,31 @@
+# Written by interlock explore -o. Run it with: interlock replay <this file>
+version: 1
+finding:
+  kind: deadlock
+  mechanism: deadlock
+  signature: deadlock cycle=migration,reconcile
+schedule:
+  - reconcile.1
+  - reconcile.2
+  - migration.1
+  - reconcile.3
+workload:
+  version: 1
+  name: b11
+  setup: |
+    CREATE TABLE stock (id int PRIMARY KEY, sku text NOT NULL, qty int NOT NULL);
+    INSERT INTO stock SELECT g, 'sku-' || g, g % 40 FROM generate_series(1, 5000) g;
+  migration:
+    statements:
+      - sql: CREATE INDEX CONCURRENTLY stock_sku ON stock (sku)
+        hold: brief
+  sessions:
+    reconcile:
+      statements:
+        - BEGIN ISOLATION LEVEL REPEATABLE READ
+        - SELECT sum(qty) FROM stock
+        - LOCK TABLE stock IN SHARE MODE
+        - SELECT count(*) FROM stock WHERE qty = 0
+        - COMMIT
+  assert:
+    - SELECT indisvalid FROM pg_index WHERE indexrelid = 'stock_sku'::regclass

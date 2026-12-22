@@ -1,0 +1,13 @@
+replay b15: queue-stall
+schedule: profile.1 profile.2 migration.1 login.1
+
+STALL on table customers, seen after step login.1
+  profile    holds  ROW EXCLUSIVE     profile.2    UPDATE customers SET email = 'new@example.com' WHERE id = 3
+  migration  waits  ACCESS EXCLUSIVE  migration.1  DROP TABLE old_invoices
+  login      waits  ACCESS SHARE      login.1      SELECT email FROM customers WHERE id = 9                     <- queued behind the migration
+  login needs only ACCESS SHARE, but PostgreSQL grants locks in queue order and the migration's ACCESS EXCLUSIVE request is ahead of it.
+  The migration has no lock_timeout, so the queue lasts until profile ends its transaction.
+  Fix: set lock_timeout on the migration and allow retries (lock_timeout and retry in the workload), or end profile's transaction before migrating.
+
+REPRODUCED: the recorded finding showed up again
+queue-stall: CONFIRMED: with the migration taken out at this point (its wait was cancelled), login.1 went through; sessions that were not waiting stayed as they were

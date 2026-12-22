@@ -1,0 +1,54 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+autovacuum=on deadlock_timeout=1000 fsync=on lock_timeout=0 
+# A. Enlarged table (800,000 rows). Migration in autocommit, as deployed: nothing holds its transaction open but the UPDATE itself.
+[  0.30s] migration> UPDATE accounts SET email_lower = lower(email) WHERE email_lower IS NULL
+[  2.15s] profile> UPDATE accounts SET email = 'Changed@Example.com' WHERE id = 77
+[  2.50s] login> SELECT id FROM accounts WHERE id = 77
+[  2.65s]      login:  id 
+[  2.65s]      login: ----
+[  2.65s]      login:  77
+[  2.65s]      login: (1 row)
+[  2.65s]      login: Time: 1.170 ms
+[  2.85s] signup> INSERT INTO accounts VALUES (900001, 'New@Example.com', 'new@example.com')
+[  3.00s]      signup: Time: 8.849 ms
+[  4.01s] ---- while the backfill runs ----
+  session  |   locktype    |    object     |       mode       | granted 
+-----------+---------------+---------------+------------------+---------
+ migration | relation      | accounts      | RowExclusiveLock | t
+ migration | relation      | accounts_pkey | RowExclusiveLock | t
+ migration | transactionid | xid 124445    | ExclusiveLock    | t
+ profile   | tuple         | accounts      | ExclusiveLock    | t
+ profile   | relation      | accounts      | RowExclusiveLock | t
+ profile   | relation      | accounts_pkey | RowExclusiveLock | t
+ profile   | transactionid | xid 124446    | ExclusiveLock    | t
+ profile   | transactionid | xid 124445    | ShareLock        | f
+(8 rows)
+
+
+  session  | state | wtype  | wait_event | pg_blocking_pids | stmt_age_s |                            query                             
+-----------+-------+--------+------------+------------------+------------+--------------------------------------------------------------
+ login     | idle  | Client | ClientRead | {}               |       1.59 | SELECT id FROM accounts WHERE id = 77;
+ migration | idle  | Client | ClientRead | {}               |       3.80 | UPDATE accounts SET email_lower = lower(email) WHERE email_l
+ profile   | idle  | Client | ClientRead | {}               |       1.94 | UPDATE accounts SET email = 'Changed@Example.com' WHERE id =
+ signup    | idle  | Client | ClientRead | {}               |       1.24 | INSERT INTO accounts VALUES (900001, 'New@Example.com', 'new
+(4 rows)
+
+
+[  4.24s] profile returned
+[  4.24s]      migration: Time: 3783.889 ms (00:03.784)
+[  4.24s]      profile: Time: 1931.399 ms (00:01.931)
+[  4.24s] ---- after the backfill ----
+ session | locktype | object | mode | granted 
+---------+----------+--------+------+---------
+(0 rows)
+
+
+  session  | state | wtype  | wait_event | pg_blocking_pids | stmt_age_s |                            query                             
+-----------+-------+--------+------------+------------------+------------+--------------------------------------------------------------
+ login     | idle  | Client | ClientRead | {}               |       1.83 | SELECT id FROM accounts WHERE id = 77;
+ migration | idle  | Client | ClientRead | {}               |       4.03 | UPDATE accounts SET email_lower = lower(email) WHERE email_l
+ profile   | idle  | Client | ClientRead | {}               |       2.18 | UPDATE accounts SET email = 'Changed@Example.com' WHERE id =
+ signup    | idle  | Client | ClientRead | {}               |       1.48 | INSERT INTO accounts VALUES (900001, 'New@Example.com', 'new
+(4 rows)
+
+

@@ -1,0 +1,17 @@
+# F8. The app waits for the migration's row locks across a group (evidence/e8.log: 1214 ms). A documented non-finding, but README says
+# such waits are reported. PREDICTED: exit 0 and the output never mentions the wait.
+version: 1
+name: r08c-row-wait
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+migration:
+  group: [1, 2]
+  statements:
+    - sql: UPDATE orders SET user_id = 0 WHERE id BETWEEN 1 AND 100
+    - sql: UPDATE orders SET user_id = 0 WHERE id BETWEEN 101 AND 200
+sessions:
+  billing:
+    statements:
+      - UPDATE orders SET total = total + 1 WHERE id = 7
+check: {k: 2, budget: 1000}

@@ -1,0 +1,23 @@
+# F3. A migration file with two statements and no BEGIN is modelled as two transactions. Sent as one string, as many tools do,
+# it is one implicit transaction: orders stays locked while the second ALTER waits (evidence/e4.log: 2193 ms against 1 ms).
+# PREDICTED: exit 0. (Same shape as regressions/09.)
+version: 1
+name: r04-file-without-begin
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, user_id int, total numeric);
+  INSERT INTO orders (user_id, total) SELECT g % 100, g FROM generate_series(1, 1000) g;
+  CREATE TABLE customers (id int PRIMARY KEY, name text);
+  INSERT INTO customers SELECT g, 'c' || g FROM generate_series(1, 10) g;
+migration:
+  file: r04_two_statements.sql
+  retry: 3
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM customers
+      - COMMIT
+  writer:
+    statements:
+      - INSERT INTO orders (user_id, total) VALUES (1, 10)
+check: {k: 2, budget: 1000}

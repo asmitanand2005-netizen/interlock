@@ -1,0 +1,21 @@
+== BEGIN; ALTER; COMMIT sent as a file: time from lock taken to released
+BEGIN
+Time: 0.267 ms
+ALTER TABLE
+Time: 0.665 ms
+COMMIT
+Time: 0.929 ms
+-- same DDL alone
+ALTER TABLE
+Time: 0.387 ms
+-- DDL plus the bookkeeping row every migration tool writes
+BEGIN
+Time: 0.107 ms
+ALTER TABLE
+Time: 0.185 ms
+INSERT 0 1
+Time: 0.383 ms
+COMMIT
+Time: 0.305 ms
+== locks before COMMIT are the same with and without the explicit block (autocommit shown through a DO block)
+AccessExclusiveLock

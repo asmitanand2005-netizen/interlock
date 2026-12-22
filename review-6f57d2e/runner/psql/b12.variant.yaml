@@ -1,0 +1,14 @@
+version: 1
+name: b12_variant
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, customer_id int NOT NULL, total int NOT NULL);
+  INSERT INTO orders (customer_id, total) SELECT g % 200 + 1, g FROM generate_series(1, 5000) g;
+migration:
+  statements:
+    - sql: CREATE TEMPORARY TABLE staged_totals AS SELECT customer_id, sum(total) AS total FROM orders GROUP BY customer_id
+      hold: long
+sessions:
+  purge:
+    statements:
+      - TRUNCATE orders
+check: {k: 2, budget: 1000}

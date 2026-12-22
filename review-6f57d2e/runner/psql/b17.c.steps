@@ -1,0 +1,8 @@
+# C. Frozen table size, Interlock's own schedule shape (hold: long = BEGIN, statement, COMMIT as separate steps).
+migration> BEGIN
+migration> UPDATE accounts SET email_lower = lower(email) WHERE email_lower IS NULL
+profile> UPDATE accounts SET email = 'Changed@Example.com' WHERE id = 77
+sleep 2
+show between the UPDATE and the COMMIT
+migration> COMMIT
+sleep 0.3

@@ -1,0 +1,1 @@
+interlock: robustness/r03.yaml:11: session editor ends inside an open transaction; add COMMIT

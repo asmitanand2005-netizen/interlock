@@ -1,0 +1,6 @@
+first unclassified, outcome pass, schedule: migration.1.begin migration.1 login.1 profile.1 migration.1.commit signup.1
+UNCLASSIFIED WAIT, seen after step profile.1 (recorded, not a finding)
+  profile  waits  profile.1  UPDATE accounts SET email = 'Changed@Example.com' WHERE id = 77
+  profile waits on a transactionid lock, not a relation lock; v1 classifies relation locks only.
+
+SUMMARY b17 k<=2 stated=false: schedules 120 complete true outcomes map[pass:120] | schedules where the migration waited: 0 | schedules where an app statement was blocked by the migration: map[profile.1:30] | events map[unclassified:30]
