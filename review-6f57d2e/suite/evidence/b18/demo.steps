@@ -1,0 +1,12 @@
+# Enlarged table; the build blocks nobody: foreign-key checks and FOR SHARE take ROW SHARE only.
+before> INSERT INTO countries SELECT g, 'country ' || g FROM generate_series(5001, 2500000) g
+signup> BEGIN
+migration> CREATE INDEX countries_name ON countries (name)
+signup> INSERT INTO addresses (country, line) VALUES (7, 'a')
+signup> SELECT name FROM countries WHERE code = 7 FOR SHARE
+mover> UPDATE addresses SET country = 9 WHERE id = 5
+picker> SELECT count(*) FROM countries
+show
+sleep 8
+signup> COMMIT
+show

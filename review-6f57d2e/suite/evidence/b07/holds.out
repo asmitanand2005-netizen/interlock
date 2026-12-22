@@ -1,0 +1,4 @@
+b07 statement 1: ALTER TABLE events ADD COLUMN actor text
+  declared hold: brief
+  measured: brief (rows read by scans: 0; new files: none)
+  locks at end of statement: events AccessExclusiveLock; events_2026_01 AccessExclusiveLock; events_2026_02 AccessExclusiveLock

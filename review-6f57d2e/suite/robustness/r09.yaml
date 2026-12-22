@@ -1,0 +1,16 @@
+version: 1
+name: r09
+setup: |
+  CREATE TABLE notes (id bigserial PRIMARY KEY, body text NOT NULL);
+  INSERT INTO notes (body) SELECT g::text FROM generate_series(1, 500) g;
+migration:
+  statements:
+    - sql: ALTER TABLE notes ALTER COLUMN body SET STATISTICS 200
+      hold: brief
+sessions:
+  reader:
+    statements:
+      - SELECT count(*) FROM notes
+assert:
+  - SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = 'notes' AND column_name = 'author'
+check: {k: 2, budget: 1000}

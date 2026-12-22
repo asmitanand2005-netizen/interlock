@@ -1,0 +1,28 @@
+version: 1
+name: b18
+setup: |
+  CREATE TABLE countries (code int PRIMARY KEY, name text NOT NULL);
+  CREATE TABLE addresses (id bigserial PRIMARY KEY, country int NOT NULL REFERENCES countries (code), line text NOT NULL);
+  INSERT INTO countries SELECT g, 'country ' || g FROM generate_series(1, 5000) g;
+  INSERT INTO addresses (country, line) SELECT g, 'x' FROM generate_series(1, 200) g;
+migration:
+  statements:
+    - sql: CREATE INDEX countries_name ON countries (name)
+      hold: long
+sessions:
+  signup:
+    statements:
+      - BEGIN
+      - INSERT INTO addresses (country, line) VALUES (7, 'a')
+      - SELECT name FROM countries WHERE code = 7 FOR SHARE
+      - COMMIT
+  mover:
+    statements:
+      - UPDATE addresses SET country = 9 WHERE id = 5
+  picker:
+    statements:
+      - SELECT count(*) FROM countries
+assert:
+  - SELECT count(*) = 1 FROM pg_indexes WHERE indexname = 'countries_name'
+check: {k: 2, budget: 6000}
+expect: safe

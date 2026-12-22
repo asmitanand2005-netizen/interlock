@@ -1,0 +1,86 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b08, database demo_b08
+# Enlarged tables; the group as deployed. `show` runs while the group is still working.
+[  0.03s] (preparation) INSERT INTO orders (customer_id, total) SELECT g % 400 + 1, g FROM generate_series(1, 6000000) g; INSERT INTO payments (amount) SELECT g FROM generate_series(1, 14000000) g
+[  0.16s] checkout> BEGIN
+          checkout: Time: 0.982 ms
+[  0.56s] migration> BEGIN; ALTER TABLE orders VALIDATE CONSTRAINT orders_customer_fk; ALTER TABLE payments VALIDATE CONSTRAINT payments_amount_ck; COMMIT
+          migration: Time: 0.923 ms
+[  0.81s] checkout> INSERT INTO orders (customer_id, total) VALUES (3, 10)
+          checkout: Time: 6.179 ms
+[  1.06s] ---- locks ----
+  session  | locktype |     object      |           mode           | granted 
+-----------+----------+-----------------+--------------------------+---------
+ checkout  | relation | customers       | RowShareLock             | t
+ checkout  | relation | customers_pkey  | RowShareLock             | t
+ checkout  | relation | orders          | RowExclusiveLock         | t
+ checkout  | relation | orders_id_seq   | RowExclusiveLock         | t
+ migration | relation | customers       | AccessShareLock          | t
+ migration | relation | customers       | RowShareLock             | t
+ migration | relation | customers_pkey  | AccessShareLock          | t
+ migration | relation | orders          | AccessShareLock          | t
+ migration | relation | orders          | ShareUpdateExclusiveLock | t
+ migration | relation | orders_customer | AccessShareLock          | t
+ migration | relation | orders_pkey     | AccessShareLock          | t
+(11 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                           query                            
+-----------+-------+---------------------+-----------------+------------+------------------+------------------------------------------------------------
+ checkout  | 58662 | idle in transaction | Client          | ClientRead | {}               | INSERT INTO orders (customer_id, total) VALUES (3, 10);
+ migration | 58681 | active              |                 |            | {}               | ALTER TABLE orders VALIDATE CONSTRAINT orders_customer_fk;
+(2 rows)
+
+
+[  1.33s] cleanup> DELETE FROM customers WHERE id = 450
+          cleanup: Time: 11.188 ms
+[  1.73s] cashier> INSERT INTO payments (amount) VALUES (10)
+          cashier: Time: 3.951 ms
+[  1.98s] checkout> UPDATE customers SET credit = credit - 10 WHERE id = 3
+          checkout: Time: 2.106 ms
+          migration: Time: 1648.196 ms (00:01.648)
+[  2.23s] ---- locks ----
+  session  | locktype |     object      |           mode           | granted 
+-----------+----------+-----------------+--------------------------+---------
+ checkout  | relation | customers       | RowExclusiveLock         | t
+ checkout  | relation | customers       | RowShareLock             | t
+ checkout  | relation | customers_pkey  | RowExclusiveLock         | t
+ checkout  | relation | customers_pkey  | RowShareLock             | t
+ checkout  | relation | orders          | RowExclusiveLock         | t
+ checkout  | relation | orders_id_seq   | RowExclusiveLock         | t
+ migration | relation | customers       | AccessShareLock          | t
+ migration | relation | customers       | RowShareLock             | t
+ migration | relation | customers_pkey  | AccessShareLock          | t
+ migration | relation | orders          | AccessShareLock          | t
+ migration | relation | orders          | ShareUpdateExclusiveLock | t
+ migration | relation | orders_customer | AccessShareLock          | t
+ migration | relation | orders_pkey     | AccessShareLock          | t
+ migration | relation | payments        | ShareUpdateExclusiveLock | t
+(14 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                            query                             
+-----------+-------+---------------------+-----------------+------------+------------------+--------------------------------------------------------------
+ cashier   | 58720 | idle                | Client          | ClientRead | {}               | INSERT INTO payments (amount) VALUES (10);
+ checkout  | 58662 | idle in transaction | Client          | ClientRead | {}               | UPDATE customers SET credit = credit - 10 WHERE id = 3;
+ cleanup   | 58710 | idle                | Client          | ClientRead | {}               | DELETE FROM customers WHERE id = 450;
+ migration | 58681 | active              |                 |            | {}               | ALTER TABLE payments VALIDATE CONSTRAINT payments_amount_ck;
+(4 rows)
+
+
+          migration: Time: 2270.810 ms (00:02.271)
+          migration: Time: 0.964 ms
+[  8.29s] checkout> COMMIT
+          checkout: Time: 2.458 ms
+[  8.54s] ---- locks ----
+ session | locktype | object | mode | granted 
+---------+----------+--------+------+---------
+(0 rows)
+
+  session  |  pid  | state | wait_event_type | wait_event | pg_blocking_pids |                   query                    
+-----------+-------+-------+-----------------+------------+------------------+--------------------------------------------
+ cashier   | 58720 | idle  | Client          | ClientRead | {}               | INSERT INTO payments (amount) VALUES (10);
+ checkout  | 58662 | idle  | Client          | ClientRead | {}               | COMMIT;
+ cleanup   | 58710 | idle  | Client          | ClientRead | {}               | DELETE FROM customers WHERE id = 450;
+ migration | 58681 | idle  | Client          | ClientRead | {}               | COMMIT;
+(4 rows)
+
+

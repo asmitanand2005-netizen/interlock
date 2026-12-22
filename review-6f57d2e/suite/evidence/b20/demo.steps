@@ -1,0 +1,12 @@
+# Two waits at once: the migration on loader (table lock), teller on loader (row). Neither on the other.
+loader> BEGIN
+loader> UPDATE accounts SET balance = balance + 1 WHERE id = 1
+loader> ANALYZE accounts
+migration> ALTER TABLE accounts ALTER COLUMN region SET STATISTICS 500
+teller> UPDATE accounts SET balance = balance - 5 WHERE id = 1
+viewer> SELECT balance FROM accounts WHERE id = 1
+show
+# Take the migration out: teller still waits, for loader.
+cancel migration
+show
+loader> COMMIT

@@ -1,0 +1,4 @@
+b05 statement 1: ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id) NOT V
+  declared hold: brief
+  measured: brief (rows read by scans: 0; new files: none)
+  locks at end of statement: customers AccessShareLock; customers ShareRowExclusiveLock; customers_pkey AccessShareLock; orders AccessShareLock; orders ShareRowExclusiveLock

@@ -1,0 +1,8 @@
+b10 statement 1: ALTER TABLE parcels ADD CONSTRAINT parcels_weight_ck CHECK (weight > 0) NOT VALID
+  declared hold: None
+  measured: brief (rows read by scans: 0; new files: none)
+  locks at end of statement: parcels AccessExclusiveLock
+b10 statement 2: ALTER TABLE parcels VALIDATE CONSTRAINT parcels_weight_ck
+  declared hold: None
+  measured: long (rows read by scans: 5000; new files: none)
+  locks at end of statement: parcels ShareUpdateExclusiveLock

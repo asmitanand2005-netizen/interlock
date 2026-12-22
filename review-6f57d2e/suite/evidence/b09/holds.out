@@ -1,0 +1,4 @@
+b09 statement 1: ALTER TABLE ledger ALTER COLUMN amount TYPE bigint
+  declared hold: long
+  measured: long (rows read by scans: 10000; new files: ['ledger', 'ledger_pkey'])
+  locks at end of statement: ledger AccessExclusiveLock; ledger ShareLock; ledger_pkey AccessExclusiveLock

@@ -1,0 +1,9 @@
+case b07: 5 schedules, all orders, COMPLETE; by preemptions {0: 2, 1: 3}; 1s; template database 8.1 MB
+ends: {'migration completed': 4, 'deadlock': 1}
+app statements waiting for the migration (finding, mechanism, detail) x schedules, first order seen:
+  deadlock / deadlock | rollup wants AccessShareLock on events; migration waits, holds AccessExclusiveLock  x1
+      e.g. rollup rollup migration rollup
+other waits and events:
+  migration waits for rollup  x2
+statement errors:
+  none

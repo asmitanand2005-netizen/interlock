@@ -1,0 +1,11 @@
+billing> BEGIN
+billing> UPDATE customers SET credit = credit - 10 WHERE id = 3
+migration> ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID
+checkout> INSERT INTO orders (customer_id, total) VALUES (7, 10)
+show
+sleep 3
+show
+# Take the migration out: checkout goes through although billing is still open.
+cancel migration
+show
+billing> COMMIT

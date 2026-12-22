@@ -1,0 +1,3 @@
+b04 statement 1: CREATE INDEX CONCURRENTLY shipments_carrier ON shipments (carrier)
+  declared hold: None
+  runs outside a transaction block only; not measurable here (see demo.out)

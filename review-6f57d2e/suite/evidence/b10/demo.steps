@@ -1,0 +1,20 @@
+# First statement times out behind report; intake is released. The second scans under a weak lock.
+migration> SET lock_timeout = '750ms'
+report> BEGIN
+report> SELECT count(*) FROM parcels
+migration> ALTER TABLE parcels ADD CONSTRAINT parcels_weight_ck CHECK (weight > 0) NOT VALID
+intake> INSERT INTO parcels (weight) VALUES (12)
+show
+sleep 1
+show
+report> COMMIT
+migration> ALTER TABLE parcels ADD CONSTRAINT parcels_weight_ck CHECK (weight > 0) NOT VALID
+report> BEGIN
+report> SELECT count(*) FROM parcels
+# BEGIN here only keeps the lock visible after the scan, as a long scan would.
+migration> BEGIN
+migration> ALTER TABLE parcels VALIDATE CONSTRAINT parcels_weight_ck
+intake> INSERT INTO parcels (weight) VALUES (12)
+show
+migration> COMMIT
+report> COMMIT

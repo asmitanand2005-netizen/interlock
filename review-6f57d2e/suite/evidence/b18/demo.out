@@ -1,0 +1,64 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b18, database demo_b18
+# Enlarged table; the build blocks nobody: foreign-key checks and FOR SHARE take ROW SHARE only.
+[  0.06s] (preparation) INSERT INTO countries SELECT g, 'country ' || g FROM generate_series(5001, 2500000) g
+[  0.15s] signup> BEGIN
+          signup: Time: 1.188 ms
+[  0.56s] migration> CREATE INDEX countries_name ON countries (name)
+[  0.81s] signup> INSERT INTO addresses (country, line) VALUES (7, 'a')
+          signup: Time: 1.980 ms
+[  1.06s] signup> SELECT name FROM countries WHERE code = 7 FOR SHARE
+          signup:    name    
+          signup: -----------
+          signup:  country 7
+          signup: (1 row)
+          signup: Time: 0.901 ms
+[  1.46s] mover> UPDATE addresses SET country = 9 WHERE id = 5
+          mover: Time: 2.622 ms
+[  1.87s] picker> SELECT count(*) FROM countries
+[  2.12s] ---- locks ----
+  session  | locktype |      object      |       mode       | granted 
+-----------+----------+------------------+------------------+---------
+ migration | relation | countries        | ShareLock        | t
+ migration | relation | countries        | ShareLock        | t
+ picker    | relation | countries        | AccessShareLock  | t
+ picker    | relation | countries        | AccessShareLock  | t
+ picker    | relation | countries        | AccessShareLock  | t
+ picker    | relation | countries_pkey   | AccessShareLock  | t
+ signup    | relation | addresses        | RowExclusiveLock | t
+ signup    | relation | addresses_id_seq | RowExclusiveLock | t
+ signup    | relation | countries        | RowShareLock     | t
+ signup    | relation | countries_pkey   | RowShareLock     | t
+(10 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                        query                         
+-----------+-------+---------------------+-----------------+------------+------------------+------------------------------------------------------
+ migration | 53209 | active              |                 |            | {}               | CREATE INDEX countries_name ON countries (name);
+ mover     | 53242 | idle                | Client          | ClientRead | {}               | UPDATE addresses SET country = 9 WHERE id = 5;
+ picker    | 53262 | active              |                 |            | {}               | SELECT count(*) FROM countries;
+ signup    | 53190 | idle in transaction | Client          | ClientRead | {}               | SELECT name FROM countries WHERE code = 7 FOR SHARE;
+(4 rows)
+
+
+          migration: Time: 3573.378 ms (00:03.573)
+          picker:   count  
+          picker: ---------
+          picker:  2500000
+          picker: (1 row)
+          picker: Time: 372.005 ms
+[ 10.21s] signup> COMMIT
+          signup: Time: 0.688 ms
+[ 10.46s] ---- locks ----
+ session | locktype | object | mode | granted 
+---------+----------+--------+------+---------
+(0 rows)
+
+  session  |  pid  | state | wait_event_type | wait_event | pg_blocking_pids |                      query                       
+-----------+-------+-------+-----------------+------------+------------------+--------------------------------------------------
+ migration | 53209 | idle  | Client          | ClientRead | {}               | CREATE INDEX countries_name ON countries (name);
+ mover     | 53242 | idle  | Client          | ClientRead | {}               | UPDATE addresses SET country = 9 WHERE id = 5;
+ picker    | 53262 | idle  | Client          | ClientRead | {}               | SELECT count(*) FROM countries;
+ signup    | 53190 | idle  | Client          | ClientRead | {}               | COMMIT;
+(4 rows)
+
+

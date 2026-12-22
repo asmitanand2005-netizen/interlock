@@ -1,0 +1,70 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b20, database demo_b20
+# Two waits at once: the migration on loader (table lock), teller on loader (row). Neither on the other.
+[  0.22s] loader> BEGIN
+          loader: Time: 0.426 ms
+[  0.47s] loader> UPDATE accounts SET balance = balance + 1 WHERE id = 1
+          loader: Time: 1.272 ms
+[  0.72s] loader> ANALYZE accounts
+          loader: Time: 2.157 ms
+[  1.12s] migration> ALTER TABLE accounts ALTER COLUMN region SET STATISTICS 500
+[  1.53s] teller> UPDATE accounts SET balance = balance - 5 WHERE id = 1
+[  1.93s] viewer> SELECT balance FROM accounts WHERE id = 1
+          viewer:  balance 
+          viewer: ---------
+          viewer:      100
+          viewer: (1 row)
+          viewer: Time: 2.248 ms
+[  2.18s] ---- locks ----
+  session  |   locktype    |    object     |           mode           | granted 
+-----------+---------------+---------------+--------------------------+---------
+ loader    | relation      | accounts      | RowExclusiveLock         | t
+ loader    | relation      | accounts      | ShareUpdateExclusiveLock | t
+ loader    | relation      | accounts_pkey | AccessShareLock          | t
+ loader    | relation      | accounts_pkey | RowExclusiveLock         | t
+ teller    | tuple         | accounts      | ExclusiveLock            | t
+ teller    | relation      | accounts      | RowExclusiveLock         | t
+ teller    | relation      | accounts_pkey | RowExclusiveLock         | t
+ migration | relation      | accounts      | ShareUpdateExclusiveLock | f
+ teller    | transactionid | xid 69371     | ShareLock                | f
+(9 rows)
+
+  session  |  pid  |        state        | wait_event_type |  wait_event   | pg_blocking_pids |                            query                             
+-----------+-------+---------------------+-----------------+---------------+------------------+--------------------------------------------------------------
+ loader    | 54429 | idle in transaction | Client          | ClientRead    | {}               | ANALYZE accounts;
+ migration | 54466 | active              | Lock            | relation      | {loader}         | ALTER TABLE accounts ALTER COLUMN region SET STATISTICS 500;
+ teller    | 54485 | active              | Lock            | transactionid | {loader}         | UPDATE accounts SET balance = balance - 5 WHERE id = 1;
+ viewer    | 54509 | idle                | Client          | ClientRead    | {}               | SELECT balance FROM accounts WHERE id = 1;
+(4 rows)
+
+
+# Take the migration out: teller still waits, for loader.
+[  2.25s] observer: pg_cancel_backend(migration)
+          migration: ERROR:  57014: canceling statement due to user request
+          migration: LOCATION:  ProcessInterrupts, postgres.c:3438
+          migration: Time: 1166.486 ms (00:01.166)
+[  2.59s] ---- locks ----
+ session |   locktype    |    object     |           mode           | granted 
+---------+---------------+---------------+--------------------------+---------
+ loader  | relation      | accounts      | RowExclusiveLock         | t
+ loader  | relation      | accounts      | ShareUpdateExclusiveLock | t
+ loader  | relation      | accounts_pkey | AccessShareLock          | t
+ loader  | relation      | accounts_pkey | RowExclusiveLock         | t
+ teller  | tuple         | accounts      | ExclusiveLock            | t
+ teller  | relation      | accounts      | RowExclusiveLock         | t
+ teller  | relation      | accounts_pkey | RowExclusiveLock         | t
+ teller  | transactionid | xid 69371     | ShareLock                | f
+(8 rows)
+
+  session  |  pid  |        state        | wait_event_type |  wait_event   | pg_blocking_pids |                            query                             
+-----------+-------+---------------------+-----------------+---------------+------------------+--------------------------------------------------------------
+ loader    | 54429 | idle in transaction | Client          | ClientRead    | {}               | ANALYZE accounts;
+ migration | 54466 | idle                | Client          | ClientRead    | {}               | ALTER TABLE accounts ALTER COLUMN region SET STATISTICS 500;
+ teller    | 54485 | active              | Lock            | transactionid | {loader}         | UPDATE accounts SET balance = balance - 5 WHERE id = 1;
+ viewer    | 54509 | idle                | Client          | ClientRead    | {}               | SELECT balance FROM accounts WHERE id = 1;
+(4 rows)
+
+
+[  2.65s] loader> COMMIT
+          loader: Time: 1.606 ms
+          teller: Time: 1125.692 ms (00:01.126)

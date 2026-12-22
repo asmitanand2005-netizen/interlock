@@ -1,0 +1,14 @@
+version: 1
+name: r11
+setup: |
+  CREATE TABLE notes (id bigserial PRIMARY KEY, body text NOT NULL);
+  INSERT INTO notes (body) SELECT g::text FROM generate_series(1, 500) g;
+migration:
+  statements:
+    - sql: ALTER TABLE notes ALTER COLUMN body TYPE integer USING body::integer
+      hold: brief
+sessions:
+  reader:
+    statements:
+      - SELECT count(*) FROM notes
+check: {k: 2, budget: 1000}

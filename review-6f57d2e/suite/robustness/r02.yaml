@@ -1,0 +1,16 @@
+version: 1
+name: r02
+setup: |
+  CREATE TABLE notes (id bigserial PRIMARY KEY, body text NOT NULL);
+  INSERT INTO notes (body) SELECT g::text FROM generate_series(1, 500) g;
+migration:
+  settings: {lock_timeout: 500us}
+  retry: 1
+  statements:
+    - sql: ALTER TABLE notes ADD COLUMN author text
+      hold: brief
+sessions:
+  reader:
+    statements:
+      - SELECT count(*) FROM notes
+check: {k: 2, budget: 1000}

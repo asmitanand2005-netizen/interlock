@@ -1,0 +1,12 @@
+# DETACH CONCURRENTLY waits for report; report, ingest and chart go on.
+report> BEGIN
+report> SELECT count(*) FROM metrics
+migration> ALTER TABLE metrics DETACH PARTITION metrics_2025 CONCURRENTLY
+show
+ingest> INSERT INTO metrics VALUES (9001, '2026-06-01', 1)
+chart> SELECT sum(v) FROM metrics
+report> SELECT max(v) FROM metrics
+show
+report> COMMIT
+sleep 0.5
+show

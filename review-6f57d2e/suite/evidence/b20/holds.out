@@ -1,0 +1,4 @@
+b20 statement 1: ALTER TABLE accounts ALTER COLUMN region SET STATISTICS 500
+  declared hold: brief
+  measured: brief (rows read by scans: 0; new files: none)
+  locks at end of statement: accounts ShareUpdateExclusiveLock

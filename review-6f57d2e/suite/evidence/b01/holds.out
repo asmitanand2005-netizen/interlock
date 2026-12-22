@@ -1,0 +1,8 @@
+b01 statement 1: CREATE OR REPLACE FUNCTION log_order() RETURNS trigger LANGUAGE plpgsql AS $fn$ BEGIN INSERT INTO order_events
+  declared hold: brief
+  measured: brief (rows read by scans: 0; new files: none)
+  locks at end of statement: none on user relations
+b01 statement 2: CREATE OR REPLACE TRIGGER orders_log AFTER INSERT OR UPDATE ON orders FOR EACH ROW EXECUTE FUNCTION log_order(
+  declared hold: brief
+  measured: brief (rows read by scans: 0; new files: none)
+  locks at end of statement: orders ShareRowExclusiveLock

@@ -1,0 +1,13 @@
+# Enlarged tables; the group as deployed. `show` runs while the group is still working.
+before> INSERT INTO orders (customer_id, total) SELECT g % 400 + 1, g FROM generate_series(1, 6000000) g; INSERT INTO payments (amount) SELECT g FROM generate_series(1, 14000000) g
+checkout> BEGIN
+migration> BEGIN; ALTER TABLE orders VALIDATE CONSTRAINT orders_customer_fk; ALTER TABLE payments VALIDATE CONSTRAINT payments_amount_ck; COMMIT
+checkout> INSERT INTO orders (customer_id, total) VALUES (3, 10)
+show
+cleanup> DELETE FROM customers WHERE id = 450
+cashier> INSERT INTO payments (amount) VALUES (10)
+checkout> UPDATE customers SET credit = credit - 10 WHERE id = 3
+show
+sleep 6
+checkout> COMMIT
+show

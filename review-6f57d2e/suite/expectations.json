@@ -1,0 +1,362 @@
+[
+ {
+  "id": "b01",
+  "file": "valid/b01.yaml",
+  "suite": "valid",
+  "expect": "safe",
+  "finding": null,
+  "mechanism": null,
+  "confidence": "high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "A migration that waits with no lock_timeout, but whose queued mode (SHARE ROW EXCLUSIVE) does not conflict with the statements that arrive behind it."
+ },
+ {
+  "id": "b02",
+  "file": "valid/b02.yaml",
+  "suite": "valid",
+  "expect": "stall",
+  "finding": "queue-stall",
+  "mechanism": "queue-behind-read",
+  "confidence": "high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "Indirect blocking: the stalled statement names only orders; its trigger function needs the table the migration is queued on."
+ },
+ {
+  "id": "b03",
+  "file": "valid/b03.yaml",
+  "suite": "valid",
+  "expect": "stall",
+  "finding": "held-lock",
+  "mechanism": "held-lock",
+  "confidence": "high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "A long statement whose table lock (SHARE) allows reads, but whose ACCESS EXCLUSIVE lock on one index blocks every newly planned query on the table."
+ },
+ {
+  "id": "b04",
+  "file": "valid/b04.yaml",
+  "suite": "valid",
+  "expect": "safe",
+  "finding": null,
+  "mechanism": null,
+  "confidence": "high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "A migration that waits twice for app transactions (on virtual transaction IDs), while its SHARE UPDATE EXCLUSIVE lock lets all reads and writes through."
+ },
+ {
+  "id": "b05",
+  "file": "valid/b05.yaml",
+  "suite": "valid",
+  "expect": "stall",
+  "finding": "held-lock",
+  "mechanism": "held-while-waiting",
+  "confidence": "high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "One brief statement needs locks on two tables: it holds the first while it waits for the second, so a session on the first table stalls because of a session on the second."
+ },
+ {
+  "id": "b06",
+  "file": "valid/b06.yaml",
+  "suite": "valid",
+  "expect": "safe",
+  "finding": null,
+  "mechanism": null,
+  "confidence": "high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "App errors: a failed INSERT releases its locks, both when it aborts the transaction (before ROLLBACK is sent) and when a PL/pgSQL exception block catches it in a transaction that stays open."
+ },
+ {
+  "id": "b07",
+  "file": "valid/b07.yaml",
+  "suite": "valid",
+  "expect": "stall",
+  "finding": "deadlock",
+  "mechanism": "deadlock",
+  "confidence": "high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "Lock-order inversion inside one ALTER TABLE: it locks the parent, then recurses to the partitions, while the app goes from partition to parent."
+ },
+ {
+  "id": "b08",
+  "file": "valid/b08.yaml",
+  "suite": "valid",
+  "expect": "safe",
+  "finding": null,
+  "mechanism": null,
+  "confidence": "high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "Long hold and grouped hold together, yet harmless: SHARE UPDATE EXCLUSIVE (and ROW SHARE on the referenced table) conflicts with no reader or writer."
+ },
+ {
+  "id": "b09",
+  "file": "valid/b09.yaml",
+  "suite": "valid",
+  "expect": "stall",
+  "finding": "held-lock",
+  "mechanism": "held-lock",
+  "confidence": "high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "lock_timeout bounds the wait for the lock, not the time it is held: the rewrite blocks readers after the lock is granted."
+ },
+ {
+  "id": "b10",
+  "file": "valid/b10.yaml",
+  "suite": "valid",
+  "expect": "safe",
+  "finding": null,
+  "mechanism": null,
+  "confidence": "high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "The queue really forms behind the waiting ADD CONSTRAINT and lock_timeout ends it; the long VALIDATE then holds only a weak lock. Uses the file: form with retry."
+ },
+ {
+  "id": "b11",
+  "file": "valid/b11.yaml",
+  "suite": "valid",
+  "expect": "stall",
+  "finding": "deadlock",
+  "mechanism": "deadlock",
+  "confidence": "medium-high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "Isolation level: the index build waits for the old snapshot of a transaction that itself needs a lock the build holds. At READ COMMITTED the same order does not wait."
+ },
+ {
+  "id": "b12",
+  "file": "valid/b12.yaml",
+  "suite": "valid",
+  "expect": "safe",
+  "finding": null,
+  "mechanism": null,
+  "confidence": "high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "Three long statements, but on the busy table only ACCESS SHARE is taken; the strong locks are on objects private to the migration's session."
+ },
+ {
+  "id": "b13",
+  "file": "valid/b13.yaml",
+  "suite": "valid",
+  "expect": "stall",
+  "finding": "held-lock",
+  "mechanism": "held-across-group",
+  "confidence": "high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "Grouping: the brief statement's ACCESS EXCLUSIVE lock is kept for the length of an unrelated long statement."
+ },
+ {
+  "id": "b14",
+  "file": "valid/b14.yaml",
+  "suite": "valid",
+  "expect": "safe",
+  "finding": null,
+  "mechanism": null,
+  "confidence": "medium-high",
+  "weaker_evidence": true,
+  "ambiguous": false,
+  "mechanism_under_test": "Lock upgrade past a waiter: a session that already holds a lock blocking the waiting migration is granted a stronger mode at once instead of queueing behind it."
+ },
+ {
+  "id": "b15",
+  "file": "valid/b15.yaml",
+  "suite": "valid",
+  "expect": "stall",
+  "finding": "queue-stall",
+  "mechanism": "queue-behind-write",
+  "confidence": "high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "Hidden relation: dropping the referencing table also needs ACCESS EXCLUSIVE on the referenced table, which is the busy one."
+ },
+ {
+  "id": "b16",
+  "file": "valid/b16.yaml",
+  "suite": "valid",
+  "expect": "safe",
+  "finding": null,
+  "mechanism": null,
+  "confidence": "medium-high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "A migration that waits for all users of the parent between its two internal transactions without holding a lock they need."
+ },
+ {
+  "id": "b17",
+  "file": "valid/b17.yaml",
+  "suite": "valid",
+  "expect": "stall",
+  "finding": "held-lock",
+  "mechanism": "held-lock",
+  "confidence": "medium-high",
+  "weaker_evidence": false,
+  "ambiguous": true,
+  "mechanism_under_test": "Row locks, not table locks: ROW EXCLUSIVE is compatible with the app, but the app's UPDATE of any backfilled row waits for the migration's transaction."
+ },
+ {
+  "id": "b18",
+  "file": "valid/b18.yaml",
+  "suite": "valid",
+  "expect": "safe",
+  "finding": null,
+  "mechanism": null,
+  "confidence": "high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "A long SHARE lock on a table the app reads, row-locks (FOR SHARE) and checks foreign keys against, but never writes: ROW SHARE is compatible with SHARE."
+ },
+ {
+  "id": "b19",
+  "file": "valid/b19.yaml",
+  "suite": "valid",
+  "expect": "stall",
+  "finding": "held-lock",
+  "mechanism": "held-lock",
+  "confidence": "high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "A long scan under ACCESS EXCLUSIVE on a sibling the migration never names: the default partition. The parent's own lock is weak, and queries pruned to other partitions go on."
+ },
+ {
+  "id": "b20",
+  "file": "valid/b20.yaml",
+  "suite": "valid",
+  "expect": "safe",
+  "finding": null,
+  "mechanism": null,
+  "confidence": "high",
+  "weaker_evidence": false,
+  "ambiguous": false,
+  "mechanism_under_test": "Two waits at the same time on the same table: the migration and an app statement both wait for the same app transaction, and neither waits for the other."
+ },
+ {
+  "id": "r01",
+  "file": "robustness/r01.yaml",
+  "suite": "robustness",
+  "expected_behaviour": "Refused when the file loads; the error names the file and the line.",
+  "expected_exit_codes": [
+   2
+  ],
+  "confidence": "high"
+ },
+ {
+  "id": "r02",
+  "file": "robustness/r02.yaml",
+  "suite": "robustness",
+  "expected_behaviour": "Refused when the file loads: it means no timeout.",
+  "expected_exit_codes": [
+   2
+  ],
+  "confidence": "high"
+ },
+ {
+  "id": "r03",
+  "file": "robustness/r03.yaml",
+  "suite": "robustness",
+  "expected_behaviour": "Refused before any schedule runs.",
+  "expected_exit_codes": [
+   2
+  ],
+  "confidence": "high"
+ },
+ {
+  "id": "r04",
+  "file": "robustness/r04.yaml",
+  "suite": "robustness",
+  "expected_behaviour": "Refused when the file loads.",
+  "expected_exit_codes": [
+   2
+  ],
+  "confidence": "high"
+ },
+ {
+  "id": "r05",
+  "file": "robustness/r05.yaml",
+  "suite": "robustness",
+  "expected_behaviour": "The run stops with an error naming the statement. The ROLLBACK does not excuse it, and it is not a pass.",
+  "expected_exit_codes": [
+   2
+  ],
+  "confidence": "high"
+ },
+ {
+  "id": "r06",
+  "file": "robustness/r06.yaml",
+  "suite": "robustness",
+  "expected_behaviour": "Refused when the script is read.",
+  "expected_exit_codes": [
+   2
+  ],
+  "confidence": "high"
+ },
+ {
+  "id": "r07",
+  "file": "robustness/r07.yaml",
+  "suite": "robustness",
+  "expected_behaviour": "Refused when the file loads.",
+  "expected_exit_codes": [
+   2
+  ],
+  "confidence": "high"
+ },
+ {
+  "id": "r08",
+  "file": "robustness/r08.yaml",
+  "suite": "robustness",
+  "expected_behaviour": "Setup fails with PostgreSQL's error; no schedule runs.",
+  "expected_exit_codes": [
+   2
+  ],
+  "confidence": "high"
+ },
+ {
+  "id": "r09",
+  "file": "robustness/r09.yaml",
+  "suite": "robustness",
+  "expected_behaviour": "Every schedule in which the migration completes is a failed run that names the assert; no stall is reported.",
+  "expected_exit_codes": [
+   1
+  ],
+  "confidence": "medium-high"
+ },
+ {
+  "id": "r10",
+  "file": "robustness/r10.yaml",
+  "suite": "robustness",
+  "expected_behaviour": "The search stops at the budget and is reported as incomplete, not as a pass.",
+  "expected_exit_codes": [
+   3
+  ],
+  "confidence": "high"
+ },
+ {
+  "id": "r11",
+  "file": "robustness/r11.yaml",
+  "suite": "robustness",
+  "expected_behaviour": "The hold is measured as long, the disagreement with the file is reported, and the search runs with the measured value, so it finds held-lock / held-lock on reader.",
+  "expected_exit_codes": [
+   1
+  ],
+  "confidence": "medium-high"
+ },
+ {
+  "id": "r12",
+  "file": "robustness/r12.yaml",
+  "suite": "robustness",
+  "expected_behaviour": "Refused when the file loads.",
+  "expected_exit_codes": [
+   2
+  ],
+  "confidence": "high"
+ }
+]

@@ -1,0 +1,8 @@
+b13 statement 1: ALTER TABLE orders ADD COLUMN archived boolean
+  declared hold: brief
+  measured: brief (rows read by scans: 0; new files: none)
+  locks at end of statement: orders AccessExclusiveLock
+b13 statement 2: CREATE INDEX orders_archive_id ON orders_archive (id)
+  declared hold: long
+  measured: long (rows read by scans: 5000; new files: ['orders_archive_id'])
+  locks at end of statement: orders_archive ShareLock; orders_archive_id AccessExclusiveLock

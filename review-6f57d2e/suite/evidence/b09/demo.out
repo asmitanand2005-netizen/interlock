@@ -1,0 +1,45 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b09, database demo_b09
+# Enlarged table; as deployed, with lock_timeout set. No wait ever reaches it.
+[  0.05s] (preparation) INSERT INTO ledger SELECT g, g FROM generate_series(5001, 4000000) g
+[  0.16s] migration> SET lock_timeout = '1500ms'
+          migration: Time: 0.307 ms
+[  0.41s] migration> ALTER TABLE ledger ALTER COLUMN amount TYPE bigint
+[  0.81s] report> SELECT sum(amount) FROM ledger
+[  1.21s] poster> UPDATE ledger SET amount = 5 WHERE id = 1
+[  1.46s] ---- locks ----
+  session  | locktype | object |        mode         | granted 
+-----------+----------+--------+---------------------+---------
+ migration | relation | ledger | AccessExclusiveLock | t
+ poster    | relation | ledger | RowExclusiveLock    | f
+ report    | relation | ledger | AccessShareLock     | f
+(3 rows)
+
+  session  |  pid  | state  | wait_event_type | wait_event | pg_blocking_pids |                        query                        
+-----------+-------+--------+-----------------+------------+------------------+-----------------------------------------------------
+ migration | 50532 | active |                 |            | {}               | ALTER TABLE ledger ALTER COLUMN amount TYPE bigint;
+ poster    | 50573 | active | Lock            | relation   | {migration}      | UPDATE ledger SET amount = 5 WHERE id = 1;
+ report    | 50560 | active | Lock            | relation   | {migration}      | SELECT sum(amount) FROM ledger;
+(3 rows)
+
+
+          migration: Time: 3988.393 ms (00:03.988)
+          report:       sum      
+          report: ---------------
+          report:  8000002000000
+          report: (1 row)
+          report: Time: 3830.652 ms (00:03.831)
+          poster: Time: 3058.010 ms (00:03.058)
+[ 13.53s] ---- locks ----
+ session | locktype | object | mode | granted 
+---------+----------+--------+------+---------
+(0 rows)
+
+  session  |  pid  | state | wait_event_type | wait_event | pg_blocking_pids |                        query                        
+-----------+-------+-------+-----------------+------------+------------------+-----------------------------------------------------
+ migration | 50532 | idle  | Client          | ClientRead | {}               | ALTER TABLE ledger ALTER COLUMN amount TYPE bigint;
+ poster    | 50573 | idle  | Client          | ClientRead | {}               | UPDATE ledger SET amount = 5 WHERE id = 1;
+ report    | 50560 | idle  | Client          | ClientRead | {}               | SELECT sum(amount) FROM ledger;
+(3 rows)
+
+

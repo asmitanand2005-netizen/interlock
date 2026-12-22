@@ -1,0 +1,77 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b16, database demo_b16
+# DETACH CONCURRENTLY waits for report; report, ingest and chart go on.
+[  0.19s] report> BEGIN
+          report: Time: 0.527 ms
+[  0.44s] report> SELECT count(*) FROM metrics
+          report:  count 
+          report: -------
+          report:   3000
+          report: (1 row)
+          report: Time: 2.631 ms
+[  0.85s] migration> ALTER TABLE metrics DETACH PARTITION metrics_2025 CONCURRENTLY
+[  1.10s] ---- locks ----
+  session  |  locktype  |    object     |      mode       | granted 
+-----------+------------+---------------+-----------------+---------
+ report    | relation   | metrics       | AccessShareLock | t
+ report    | relation   | metrics_2025  | AccessShareLock | t
+ report    | relation   | metrics_2026  | AccessShareLock | t
+ migration | virtualxid | vxid 10/14730 | ShareLock       | f
+(4 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                              query                              
+-----------+-------+---------------------+-----------------+------------+------------------+-----------------------------------------------------------------
+ migration | 52846 | active              | Lock            | virtualxid | {report}         | ALTER TABLE metrics DETACH PARTITION metrics_2025 CONCURRENTLY;
+ report    | 52815 | idle in transaction | Client          | ClientRead | {}               | SELECT count(*) FROM metrics;
+(2 rows)
+
+
+[  1.33s] ingest> INSERT INTO metrics VALUES (9001, '2026-06-01', 1)
+          ingest: Time: 1.602 ms
+[  1.73s] chart> SELECT sum(v) FROM metrics
+          chart:    sum   
+          chart: ---------
+          chart:  2119881
+          chart: (1 row)
+          chart: Time: 2.181 ms
+[  1.98s] report> SELECT max(v) FROM metrics
+          report:  max  
+          report: ------
+          report:  2799
+          report: (1 row)
+          report: Time: 1.413 ms
+[  2.23s] ---- locks ----
+  session  |  locktype  |    object     |      mode       | granted 
+-----------+------------+---------------+-----------------+---------
+ report    | relation   | metrics       | AccessShareLock | t
+ report    | relation   | metrics_2025  | AccessShareLock | t
+ report    | relation   | metrics_2026  | AccessShareLock | t
+ migration | virtualxid | vxid 10/14730 | ShareLock       | f
+(4 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                              query                              
+-----------+-------+---------------------+-----------------+------------+------------------+-----------------------------------------------------------------
+ chart     | 52885 | idle                | Client          | ClientRead | {}               | SELECT sum(v) FROM metrics;
+ ingest    | 52868 | idle                | Client          | ClientRead | {}               | INSERT INTO metrics VALUES (9001, '2026-06-01', 1);
+ migration | 52846 | active              | Lock            | virtualxid | {report}         | ALTER TABLE metrics DETACH PARTITION metrics_2025 CONCURRENTLY;
+ report    | 52815 | idle in transaction | Client          | ClientRead | {}               | SELECT max(v) FROM metrics;
+(4 rows)
+
+
+[  2.30s] report> COMMIT
+          report: Time: 0.286 ms
+          migration: Time: 1458.916 ms (00:01.459)
+[  3.05s] ---- locks ----
+ session | locktype | object | mode | granted 
+---------+----------+--------+------+---------
+(0 rows)
+
+  session  |  pid  | state | wait_event_type | wait_event | pg_blocking_pids |                              query                              
+-----------+-------+-------+-----------------+------------+------------------+-----------------------------------------------------------------
+ chart     | 52885 | idle  | Client          | ClientRead | {}               | SELECT sum(v) FROM metrics;
+ ingest    | 52868 | idle  | Client          | ClientRead | {}               | INSERT INTO metrics VALUES (9001, '2026-06-01', 1);
+ migration | 52846 | idle  | Client          | ClientRead | {}               | ALTER TABLE metrics DETACH PARTITION metrics_2025 CONCURRENTLY;
+ report    | 52815 | idle  | Client          | ClientRead | {}               | COMMIT;
+(4 rows)
+
+

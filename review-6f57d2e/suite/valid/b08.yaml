@@ -1,0 +1,36 @@
+version: 1
+name: b08
+setup: |
+  CREATE TABLE customers (id int PRIMARY KEY, credit int NOT NULL);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, customer_id int NOT NULL, total int NOT NULL);
+  CREATE TABLE payments (id bigserial PRIMARY KEY, amount int NOT NULL);
+  INSERT INTO customers SELECT g, 100 FROM generate_series(1, 500) g;
+  INSERT INTO orders (customer_id, total) SELECT g % 400 + 1, g FROM generate_series(1, 5000) g;
+  INSERT INTO payments (amount) SELECT g FROM generate_series(1, 5000) g;
+  CREATE INDEX orders_customer ON orders (customer_id);
+  ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID;
+  ALTER TABLE payments ADD CONSTRAINT payments_amount_ck CHECK (amount > 0) NOT VALID;
+migration:
+  group: [1, 2]
+  statements:
+    - sql: ALTER TABLE orders VALIDATE CONSTRAINT orders_customer_fk
+      hold: long
+    - sql: ALTER TABLE payments VALIDATE CONSTRAINT payments_amount_ck
+      hold: long
+sessions:
+  checkout:
+    statements:
+      - BEGIN
+      - INSERT INTO orders (customer_id, total) VALUES (3, 10)
+      - UPDATE customers SET credit = credit - 10 WHERE id = 3
+      - COMMIT
+  cleanup:
+    statements:
+      - DELETE FROM customers WHERE id = 450
+  cashier:
+    statements:
+      - INSERT INTO payments (amount) VALUES (10)
+assert:
+  - SELECT bool_and(convalidated) FROM pg_constraint WHERE conname IN ('orders_customer_fk', 'payments_amount_ck')
+check: {k: 2, budget: 6000}
+expect: safe

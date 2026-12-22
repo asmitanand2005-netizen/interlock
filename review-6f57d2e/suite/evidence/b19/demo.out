@@ -1,0 +1,45 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b19, database demo_b19
+# Enlarged default partition; as deployed. The new partition is not scanned (it has a CHECK).
+[  0.05s] (preparation) INSERT INTO readings SELECT g, date '2027-01-01' + (g % 365)::int, g FROM generate_series(5001, 12000000) g
+[  0.15s] migration> ALTER TABLE readings ATTACH PARTITION readings_2026 FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')
+[  0.56s] ingest> INSERT INTO readings VALUES (9001, '2027-06-01', 1)
+[  0.96s] history> SELECT sum(v) FROM readings WHERE at >= '2025-01-01' AND at < '2026-01-01'
+          history:   sum   
+          history: --------
+          history:  500500
+          history: (1 row)
+          history: Time: 1.864 ms
+[  1.21s] ---- locks ----
+  session  | locktype |    object     |           mode           | granted 
+-----------+----------+---------------+--------------------------+---------
+ ingest    | relation | readings      | RowExclusiveLock         | t
+ migration | relation | readings      | ShareUpdateExclusiveLock | t
+ migration | relation | readings_2026 | AccessExclusiveLock      | t
+ migration | relation | readings_rest | AccessExclusiveLock      | t
+ ingest    | relation | readings_rest | RowExclusiveLock         | f
+(5 rows)
+
+  session  |  pid  | state  | wait_event_type | wait_event | pg_blocking_pids |                                 query                                  
+-----------+-------+--------+-----------------+------------+------------------+------------------------------------------------------------------------
+ history   | 60892 | idle   | Client          | ClientRead | {}               | SELECT sum(v) FROM readings WHERE at >= '2025-01-01' AND at < '2026-01
+ ingest    | 60877 | active | Lock            | relation   | {migration}      | INSERT INTO readings VALUES (9001, '2027-06-01', 1);
+ migration | 60859 | active |                 |            | {}               | ALTER TABLE readings ATTACH PARTITION readings_2026 FOR VALUES FROM ('
+(3 rows)
+
+
+          migration: Time: 1543.540 ms (00:01.544)
+          ingest: Time: 1138.913 ms (00:01.139)
+[  6.26s] ---- locks ----
+ session | locktype | object | mode | granted 
+---------+----------+--------+------+---------
+(0 rows)
+
+  session  |  pid  | state | wait_event_type | wait_event | pg_blocking_pids |                                 query                                  
+-----------+-------+-------+-----------------+------------+------------------+------------------------------------------------------------------------
+ history   | 60892 | idle  | Client          | ClientRead | {}               | SELECT sum(v) FROM readings WHERE at >= '2025-01-01' AND at < '2026-01
+ ingest    | 60877 | idle  | Client          | ClientRead | {}               | INSERT INTO readings VALUES (9001, '2027-06-01', 1);
+ migration | 60859 | idle  | Client          | ClientRead | {}               | ALTER TABLE readings ATTACH PARTITION readings_2026 FOR VALUES FROM ('
+(3 rows)
+
+

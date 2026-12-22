@@ -1,0 +1,42 @@
+version: 1
+name: b01
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, customer_id int NOT NULL, total numeric NOT NULL);
+  CREATE TABLE order_events (id bigserial PRIMARY KEY, order_id bigint NOT NULL, kind text NOT NULL);
+  CREATE FUNCTION log_order() RETURNS trigger LANGUAGE plpgsql AS $fn$
+  BEGIN
+    INSERT INTO order_events (order_id, kind) VALUES (NEW.id, 'created');
+    RETURN NEW;
+  END
+  $fn$;
+  CREATE TRIGGER orders_log AFTER INSERT ON orders FOR EACH ROW EXECUTE FUNCTION log_order();
+  INSERT INTO orders (customer_id, total) SELECT g % 100, g FROM generate_series(1, 2000) g;
+migration:
+  statements:
+    - sql: |
+        CREATE OR REPLACE FUNCTION log_order() RETURNS trigger LANGUAGE plpgsql AS $fn$
+        BEGIN
+          INSERT INTO order_events (order_id, kind) VALUES (NEW.id, lower(TG_OP));
+          RETURN NEW;
+        END
+        $fn$
+      hold: brief
+    - sql: CREATE OR REPLACE TRIGGER orders_log AFTER INSERT OR UPDATE ON orders FOR EACH ROW EXECUTE FUNCTION log_order()
+      hold: brief
+sessions:
+  checkout:
+    statements:
+      - BEGIN
+      - INSERT INTO orders (customer_id, total) VALUES (1, 10)
+      - INSERT INTO orders (customer_id, total) VALUES (1, 20)
+      - COMMIT
+  picker:
+    statements:
+      - SELECT id FROM orders WHERE id = 7 FOR UPDATE
+  report:
+    statements:
+      - SELECT count(*) FROM orders
+assert:
+  - SELECT (tgtype & 16) = 16 FROM pg_trigger WHERE tgname = 'orders_log'
+check: {k: 2, budget: 6000}
+expect: safe

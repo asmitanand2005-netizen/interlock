@@ -1,0 +1,12 @@
+b12 statement 1: CREATE TEMPORARY TABLE staged_totals AS SELECT customer_id, sum(total) AS total FROM orders GROUP BY customer_
+  declared hold: long
+  measured: long (rows read by scans: 5000; new files: ['staged_totals'])
+  locks at end of statement: orders AccessShareLock; orders_pkey AccessShareLock; staged_totals AccessExclusiveLock
+b12 statement 2: CREATE UNIQUE INDEX staged_totals_key ON staged_totals (customer_id)
+  declared hold: long
+  measured: long (rows read by scans: 200; new files: ['staged_totals_key'])
+  locks at end of statement: staged_totals ShareLock; staged_totals_key AccessExclusiveLock
+b12 statement 3: INSERT INTO customer_totals (customer_id, total) SELECT customer_id, total FROM staged_totals
+  declared hold: long
+  measured: long (rows read by scans: 200; new files: none)
+  locks at end of statement: customer_totals RowExclusiveLock; staged_totals AccessShareLock; staged_totals_key AccessShareLock

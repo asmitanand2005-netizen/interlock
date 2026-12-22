@@ -1,0 +1,66 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b06, database demo_b06
+# importer: the failed INSERT aborts the transaction and releases its locks before ROLLBACK is sent.
+# sync: the exception block releases its locks; the transaction stays open.
+[  0.21s] importer> BEGIN
+          importer: Time: 0.499 ms
+[  0.46s] importer> INSERT INTO coupons (code, discount) VALUES ('code-1', 5)
+          importer: ERROR:  23505: duplicate key value violates unique constraint "coupons_pkey"
+          importer: DETAIL:  Key (code)=(code-1) already exists.
+          importer: SCHEMA NAME:  public
+          importer: TABLE NAME:  coupons
+          importer: CONSTRAINT NAME:  coupons_pkey
+          importer: LOCATION:  _bt_check_unique, nbtinsert.c:666
+          importer: Time: 1.282 ms
+[  0.86s] sync> BEGIN
+          sync: Time: 0.478 ms
+[  1.11s] sync> DO $do$ BEGIN INSERT INTO coupons (code, discount) VALUES ('code-2', 5); EXCEPTION WHEN unique_violation THEN NULL; END $do$
+          sync: Time: 2.907 ms
+[  1.36s] sync> SELECT value FROM settings WHERE name = 'currency'
+          sync:  value 
+          sync: -------
+          sync:  INR
+          sync: (1 row)
+          sync: Time: 0.820 ms
+[  1.61s] ---- locks ----
+ session | locktype |    object     |      mode       | granted 
+---------+----------+---------------+-----------------+---------
+ sync    | relation | settings      | AccessShareLock | t
+ sync    | relation | settings_pkey | AccessShareLock | t
+(2 rows)
+
+ session  |  pid  |             state             | wait_event_type | wait_event | pg_blocking_pids |                           query                            
+----------+-------+-------------------------------+-----------------+------------+------------------+------------------------------------------------------------
+ importer | 48069 | idle in transaction (aborted) | Client          | ClientRead | {}               | INSERT INTO coupons (code, discount) VALUES ('code-1', 5);
+ sync     | 48101 | idle in transaction           | Client          | ClientRead | {}               | SELECT value FROM settings WHERE name = 'currency';
+(2 rows)
+
+
+[  1.83s] migration> ALTER TABLE coupons ADD COLUMN note text
+          migration: Time: 2.646 ms
+[  2.23s] shop> SELECT discount FROM coupons WHERE code = 'code-9'
+          shop:  discount 
+          shop: ----------
+          shop:         9
+          shop: (1 row)
+          shop: Time: 1.885 ms
+[  2.49s] ---- locks ----
+ session | locktype |    object     |      mode       | granted 
+---------+----------+---------------+-----------------+---------
+ sync    | relation | settings      | AccessShareLock | t
+ sync    | relation | settings_pkey | AccessShareLock | t
+(2 rows)
+
+  session  |  pid  |             state             | wait_event_type | wait_event | pg_blocking_pids |                           query                            
+-----------+-------+-------------------------------+-----------------+------------+------------------+------------------------------------------------------------
+ importer  | 48069 | idle in transaction (aborted) | Client          | ClientRead | {}               | INSERT INTO coupons (code, discount) VALUES ('code-1', 5);
+ migration | 48144 | idle                          | Client          | ClientRead | {}               | ALTER TABLE coupons ADD COLUMN note text;
+ shop      | 48168 | idle                          | Client          | ClientRead | {}               | SELECT discount FROM coupons WHERE code = 'code-9';
+ sync      | 48101 | idle in transaction           | Client          | ClientRead | {}               | SELECT value FROM settings WHERE name = 'currency';
+(4 rows)
+
+
+[  2.55s] importer> ROLLBACK
+          importer: Time: 2.706 ms
+[  2.80s] sync> COMMIT
+          sync: Time: 0.998 ms

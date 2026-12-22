@@ -1,0 +1,13 @@
+# importer: the failed INSERT aborts the transaction and releases its locks before ROLLBACK is sent.
+# sync: the exception block releases its locks; the transaction stays open.
+importer> BEGIN
+importer> INSERT INTO coupons (code, discount) VALUES ('code-1', 5)
+sync> BEGIN
+sync> DO $do$ BEGIN INSERT INTO coupons (code, discount) VALUES ('code-2', 5); EXCEPTION WHEN unique_violation THEN NULL; END $do$
+sync> SELECT value FROM settings WHERE name = 'currency'
+show
+migration> ALTER TABLE coupons ADD COLUMN note text
+shop> SELECT discount FROM coupons WHERE code = 'code-9'
+show
+importer> ROLLBACK
+sync> COMMIT

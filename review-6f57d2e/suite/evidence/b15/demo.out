@@ -1,0 +1,74 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b15, database demo_b15
+# login never touches old_invoices: DROP TABLE also locks the table it references.
+[  0.22s] profile> BEGIN
+          profile: Time: 0.444 ms
+[  0.47s] profile> UPDATE customers SET email = 'new@example.com' WHERE id = 3
+          profile: Time: 1.961 ms
+[  0.88s] migration> DROP TABLE old_invoices
+[  1.28s] login> SELECT email FROM customers WHERE id = 9
+[  1.53s] ---- locks ----
+  session  | locktype |      object       |        mode         | granted 
+-----------+----------+-------------------+---------------------+---------
+ migration | relation | old_invoices      | AccessExclusiveLock | t
+ migration | relation | old_invoices_pkey | AccessExclusiveLock | t
+ profile   | relation | customers         | RowExclusiveLock    | t
+ profile   | relation | customers_pkey    | RowExclusiveLock    | t
+ login     | relation | customers         | AccessShareLock     | f
+ migration | relation | customers         | AccessExclusiveLock | f
+(6 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                            query                             
+-----------+-------+---------------------+-----------------+------------+------------------+--------------------------------------------------------------
+ login     | 45303 | active              | Lock            | relation   | {migration}      | SELECT email FROM customers WHERE id = 9;
+ migration | 45285 | active              | Lock            | relation   | {profile}        | DROP TABLE old_invoices;
+ profile   | 45248 | idle in transaction | Client          | ClientRead | {}               | UPDATE customers SET email = 'new@example.com' WHERE id = 3;
+(3 rows)
+
+
+[  4.58s] ---- locks ----
+  session  | locktype |      object       |        mode         | granted 
+-----------+----------+-------------------+---------------------+---------
+ migration | relation | old_invoices      | AccessExclusiveLock | t
+ migration | relation | old_invoices_pkey | AccessExclusiveLock | t
+ profile   | relation | customers         | RowExclusiveLock    | t
+ profile   | relation | customers_pkey    | RowExclusiveLock    | t
+ login     | relation | customers         | AccessShareLock     | f
+ migration | relation | customers         | AccessExclusiveLock | f
+(6 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                            query                             
+-----------+-------+---------------------+-----------------+------------+------------------+--------------------------------------------------------------
+ login     | 45303 | active              | Lock            | relation   | {migration}      | SELECT email FROM customers WHERE id = 9;
+ migration | 45285 | active              | Lock            | relation   | {profile}        | DROP TABLE old_invoices;
+ profile   | 45248 | idle in transaction | Client          | ClientRead | {}               | UPDATE customers SET email = 'new@example.com' WHERE id = 3;
+(3 rows)
+
+
+# Take the migration out: login goes through although profile is still open.
+[  4.63s] observer: pg_cancel_backend(migration)
+          migration: ERROR:  57014: canceling statement due to user request
+          migration: LOCATION:  ProcessInterrupts, postgres.c:3438
+          migration: Time: 3802.146 ms (00:03.802)
+          login:      email      
+          login: ----------------
+          login:  u9@example.com
+          login: (1 row)
+          login: Time: 3395.502 ms (00:03.396)
+[  4.98s] ---- locks ----
+ session | locktype |     object     |       mode       | granted 
+---------+----------+----------------+------------------+---------
+ profile | relation | customers      | RowExclusiveLock | t
+ profile | relation | customers_pkey | RowExclusiveLock | t
+(2 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                            query                             
+-----------+-------+---------------------+-----------------+------------+------------------+--------------------------------------------------------------
+ login     | 45303 | idle                | Client          | ClientRead | {}               | SELECT email FROM customers WHERE id = 9;
+ migration | 45285 | idle                | Client          | ClientRead | {}               | DROP TABLE old_invoices;
+ profile   | 45248 | idle in transaction | Client          | ClientRead | {}               | UPDATE customers SET email = 'new@example.com' WHERE id = 3;
+(3 rows)
+
+
+[  5.03s] profile> COMMIT
+          profile: Time: 0.862 ms

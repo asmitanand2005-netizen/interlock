@@ -1,0 +1,27 @@
+version: 1
+name: b16
+setup: |
+  CREATE TABLE metrics (id bigint NOT NULL, at date NOT NULL, v int NOT NULL) PARTITION BY RANGE (at);
+  CREATE TABLE metrics_2025 PARTITION OF metrics FOR VALUES FROM ('2025-01-01') TO ('2026-01-01');
+  CREATE TABLE metrics_2026 PARTITION OF metrics FOR VALUES FROM ('2026-01-01') TO ('2027-01-01');
+  INSERT INTO metrics SELECT g, date '2025-01-01' + g % 700, g FROM generate_series(1, 3000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE metrics DETACH PARTITION metrics_2025 CONCURRENTLY
+sessions:
+  report:
+    statements:
+      - BEGIN
+      - SELECT count(*) FROM metrics
+      - SELECT max(v) FROM metrics
+      - COMMIT
+  ingest:
+    statements:
+      - INSERT INTO metrics VALUES (9001, '2026-06-01', 1)
+  chart:
+    statements:
+      - SELECT sum(v) FROM metrics
+assert:
+  - SELECT count(*) = 1 FROM pg_inherits WHERE inhparent = 'metrics'::regclass
+check: {k: 2, budget: 6000}
+expect: safe

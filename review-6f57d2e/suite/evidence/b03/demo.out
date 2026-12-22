@@ -1,0 +1,54 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b03, database demo_b03
+# Enlarged table; the statement runs as deployed (autocommit), nothing holds it open.
+[  0.05s] (preparation) INSERT INTO items SELECT g, 'sku-' || g, g % 500 FROM generate_series(5001, 4000000) g
+[  0.15s] migration> REINDEX INDEX items_price
+[  0.56s] detail> SELECT sku FROM items WHERE id = 42
+[  0.96s] listing> SELECT count(*) FROM items
+[  1.21s] ---- locks ----
+  session  | locktype |   object    |        mode         | granted 
+-----------+----------+-------------+---------------------+---------
+ detail    | relation | items       | AccessShareLock     | t
+ detail    | relation | items_pkey  | AccessShareLock     | t
+ listing   | relation | items       | AccessShareLock     | t
+ listing   | relation | items_pkey  | AccessShareLock     | t
+ migration | relation | items       | ShareLock           | t
+ migration | relation | items       | ShareLock           | t
+ migration | relation | items_price | AccessExclusiveLock | t
+ migration | relation | items_price | AccessExclusiveLock | t
+ detail    | relation | items_price | AccessShareLock     | f
+ listing   | relation | items_price | AccessShareLock     | f
+(10 rows)
+
+  session  |  pid  | state  | wait_event_type | wait_event |   pg_blocking_pids    |                query                 
+-----------+-------+--------+-----------------+------------+-----------------------+--------------------------------------
+ detail    | 47367 | active | Lock            | relation   | {migration,migration} | SELECT sku FROM items WHERE id = 42;
+ listing   | 47377 | active | Lock            | relation   | {migration,migration} | SELECT count(*) FROM items;
+ migration | 47356 | active |                 |            | {}                    | REINDEX INDEX items_price;
+(3 rows)
+
+
+          migration: Time: 2393.746 ms (00:02.394)
+          detail:   sku   
+          detail: --------
+          detail:  sku-42
+          detail: (1 row)
+          detail: Time: 1968.123 ms (00:01.968)
+          listing:   count  
+          listing: ---------
+          listing:  4000000
+          listing: (1 row)
+          listing: Time: 1769.196 ms (00:01.769)
+[  9.28s] ---- locks ----
+ session | locktype | object | mode | granted 
+---------+----------+--------+------+---------
+(0 rows)
+
+  session  |  pid  | state | wait_event_type | wait_event | pg_blocking_pids |                query                 
+-----------+-------+-------+-----------------+------------+------------------+--------------------------------------
+ detail    | 47367 | idle  | Client          | ClientRead | {}               | SELECT sku FROM items WHERE id = 42;
+ listing   | 47377 | idle  | Client          | ClientRead | {}               | SELECT count(*) FROM items;
+ migration | 47356 | idle  | Client          | ClientRead | {}               | REINDEX INDEX items_price;
+(3 rows)
+
+

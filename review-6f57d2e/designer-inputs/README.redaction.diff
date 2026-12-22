@@ -1,0 +1,13 @@
+168,171c168,169
+< a session that could have gone on. The default, 2, covers every stall in the
+< corpus, all of which need one switch. The number of schedules grows quickly
+< with sessions and statements: a complete search at k = 2 of the corpus's safe
+< controls ran from 4 to 286 schedules. Run `explore -all` once to see how
+---
+> a session that could have gone on. The default is 2. The number of schedules grows quickly
+> with sessions and statements. Run `explore -all` once to see how
+223,224c221
+< for another reason, or it is done. (The blind tests were run before this rule;
+< their scores counted refuted findings as false alarms and stay as they were.)
+---
+> for another reason, or it is done.

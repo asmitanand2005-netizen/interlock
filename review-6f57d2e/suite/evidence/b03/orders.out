@@ -1,0 +1,10 @@
+case b03: 12 schedules, all orders, COMPLETE; by preemptions {0: 6, 1: 6}; 2s; template database 8.3 MB
+ends: {'migration completed': 12}
+app statements waiting for the migration (finding, mechanism, detail) x schedules, first order seen:
+  held-lock / held-lock | detail wants AccessShareLock on items_price; migration holds AccessExclusiveLock  x4
+      e.g. migration listing detail
+  held-lock / held-lock | listing wants AccessShareLock on items_price; migration holds AccessExclusiveLock  x4
+      e.g. detail migration listing
+other waits and events:
+statement errors:
+  none

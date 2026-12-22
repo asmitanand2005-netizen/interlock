@@ -1,0 +1,10 @@
+case b13: 20 schedules, all orders, COMPLETE; by preemptions {0: 6, 1: 12, 2: 2}; 4s; template database 8.2 MB
+ends: {'migration completed': 20}
+app statements waiting for the migration (finding, mechanism, detail) x schedules, first order seen:
+  held-lock / held-across-group | checkout wants RowExclusiveLock on orders; migration holds AccessExclusiveLock  x10
+      e.g. migration migration lookup checkout
+  held-lock / held-across-group | lookup wants AccessShareLock on orders; migration holds AccessExclusiveLock  x10
+      e.g. checkout migration migration lookup
+other waits and events:
+statement errors:
+  none

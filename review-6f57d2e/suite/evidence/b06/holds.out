@@ -1,0 +1,4 @@
+b06 statement 1: ALTER TABLE coupons ADD COLUMN note text
+  declared hold: brief
+  measured: brief (rows read by scans: 0; new files: none)
+  locks at end of statement: coupons AccessExclusiveLock

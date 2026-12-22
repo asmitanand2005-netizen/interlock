@@ -1,0 +1,60 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b01, database demo_b01
+# The migration waits for checkout; the reader, the row locker and checkout itself go on.
+[  0.22s] checkout> BEGIN
+          checkout: Time: 0.660 ms
+[  0.47s] checkout> INSERT INTO orders (customer_id, total) VALUES (1, 10)
+          checkout: Time: 5.088 ms
+[  0.87s] migration> CREATE OR REPLACE FUNCTION log_order() RETURNS trigger LANGUAGE plpgsql AS $fn$ BEGIN INSERT INTO order_events (order_id, kind) VALUES (NEW.id, lower(TG_OP)); RETURN NEW; END $fn$
+          migration: Time: 1.908 ms
+[  1.12s] migration> CREATE OR REPLACE TRIGGER orders_log AFTER INSERT OR UPDATE ON orders FOR EACH ROW EXECUTE FUNCTION log_order()
+[  1.52s] picker> SELECT id FROM orders WHERE id = 7 FOR UPDATE
+          picker:  id 
+          picker: ----
+          picker:   7
+          picker: (1 row)
+          picker: Time: 8.453 ms
+[  1.93s] report> SELECT count(*) FROM orders
+          report:  count 
+          report: -------
+          report:   2000
+          report: (1 row)
+          report: Time: 1.851 ms
+[  2.18s] checkout> INSERT INTO orders (customer_id, total) VALUES (1, 20)
+          checkout: Time: 2.152 ms
+[  2.43s] ---- locks ----
+  session  | locktype |       object        |         mode          | granted 
+-----------+----------+---------------------+-----------------------+---------
+ checkout  | relation | order_events        | RowExclusiveLock      | t
+ checkout  | relation | order_events_id_seq | RowExclusiveLock      | t
+ checkout  | relation | orders              | RowExclusiveLock      | t
+ checkout  | relation | orders_id_seq       | RowExclusiveLock      | t
+ migration | relation | orders              | ShareRowExclusiveLock | f
+(5 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                                 query                                  
+-----------+-------+---------------------+-----------------+------------+------------------+------------------------------------------------------------------------
+ checkout  | 46597 | idle in transaction | Client          | ClientRead | {}               | INSERT INTO orders (customer_id, total) VALUES (1, 20);
+ migration | 46625 | active              | Lock            | relation   | {checkout}       | CREATE OR REPLACE TRIGGER orders_log AFTER INSERT OR UPDATE ON orders 
+ picker    | 46653 | idle                | Client          | ClientRead | {}               | SELECT id FROM orders WHERE id = 7 FOR UPDATE;
+ report    | 46672 | idle                | Client          | ClientRead | {}               | SELECT count(*) FROM orders;
+(4 rows)
+
+
+[  2.49s] checkout> COMMIT
+          checkout: Time: 0.822 ms
+          migration: Time: 1366.063 ms (00:01.366)
+[  3.24s] ---- locks ----
+ session | locktype | object | mode | granted 
+---------+----------+--------+------+---------
+(0 rows)
+
+  session  |  pid  | state | wait_event_type | wait_event | pg_blocking_pids |                                 query                                  
+-----------+-------+-------+-----------------+------------+------------------+------------------------------------------------------------------------
+ checkout  | 46597 | idle  | Client          | ClientRead | {}               | COMMIT;
+ migration | 46625 | idle  | Client          | ClientRead | {}               | CREATE OR REPLACE TRIGGER orders_log AFTER INSERT OR UPDATE ON orders 
+ picker    | 46653 | idle  | Client          | ClientRead | {}               | SELECT id FROM orders WHERE id = 7 FOR UPDATE;
+ report    | 46672 | idle  | Client          | ClientRead | {}               | SELECT count(*) FROM orders;
+(4 rows)
+
+

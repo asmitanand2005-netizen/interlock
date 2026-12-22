@@ -1,0 +1,8 @@
+case b17: 60 schedules, all orders, COMPLETE; by preemptions {0: 24, 1: 36}; 12s; template database 8.2 MB
+ends: {'migration completed': 60}
+app statements waiting for the migration (finding, mechanism, detail) x schedules, first order seen:
+  held-lock / held-lock | profile wants ShareLock on transactionid; migration holds ExclusiveLock  x20
+      e.g. signup migration login profile
+other waits and events:
+statement errors:
+  none

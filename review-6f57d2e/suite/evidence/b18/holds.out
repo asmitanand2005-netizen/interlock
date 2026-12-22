@@ -1,0 +1,4 @@
+b18 statement 1: CREATE INDEX countries_name ON countries (name)
+  declared hold: long
+  measured: long (rows read by scans: 5000; new files: ['countries_name'])
+  locks at end of statement: countries ShareLock; countries_name AccessExclusiveLock

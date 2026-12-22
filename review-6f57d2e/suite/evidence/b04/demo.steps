@@ -1,0 +1,17 @@
+# CREATE INDEX CONCURRENTLY waits first for intake, then for report; writes and reads go on.
+report> BEGIN ISOLATION LEVEL REPEATABLE READ
+report> SELECT count(*) FROM shipments
+intake> BEGIN
+intake> INSERT INTO shipments (carrier, weight) VALUES ('c1', 5)
+migration> CREATE INDEX CONCURRENTLY shipments_carrier ON shipments (carrier)
+show
+scale> UPDATE shipments SET weight = 9 WHERE id = 10
+intake> COMMIT
+sleep 0.5
+show
+# Extra write, beyond the workload, during the second wait.
+scale> INSERT INTO shipments (carrier, weight) VALUES ('c2', 6)
+report> SELECT sum(weight) FROM shipments
+report> COMMIT
+sleep 0.5
+show

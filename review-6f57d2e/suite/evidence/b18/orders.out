@@ -1,0 +1,7 @@
+case b18: 840 schedules, all orders, COMPLETE; by preemptions {0: 24, 1: 144, 2: 324, 3: 294, 4: 54}; 176s; template database 8.4 MB
+ends: {'migration completed': 840}
+app statements waiting for the migration (finding, mechanism, detail) x schedules, first order seen:
+  none
+other waits and events:
+statement errors:
+  none

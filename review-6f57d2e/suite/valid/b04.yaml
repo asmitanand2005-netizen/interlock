@@ -1,0 +1,27 @@
+version: 1
+name: b04
+setup: |
+  CREATE TABLE shipments (id bigserial PRIMARY KEY, carrier text NOT NULL, weight int NOT NULL);
+  INSERT INTO shipments (carrier, weight) SELECT 'c' || (g % 20), g % 90 + 1 FROM generate_series(1, 5000) g;
+migration:
+  statements:
+    - sql: CREATE INDEX CONCURRENTLY shipments_carrier ON shipments (carrier)
+sessions:
+  intake:
+    statements:
+      - BEGIN
+      - INSERT INTO shipments (carrier, weight) VALUES ('c1', 5)
+      - COMMIT
+  report:
+    statements:
+      - BEGIN ISOLATION LEVEL REPEATABLE READ
+      - SELECT count(*) FROM shipments
+      - SELECT sum(weight) FROM shipments
+      - COMMIT
+  scale:
+    statements:
+      - UPDATE shipments SET weight = 9 WHERE id = 10
+assert:
+  - SELECT indisvalid FROM pg_index WHERE indexrelid = 'shipments_carrier'::regclass
+check: {k: 2, budget: 6000}
+expect: safe

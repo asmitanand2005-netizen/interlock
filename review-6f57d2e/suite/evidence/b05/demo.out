@@ -1,0 +1,67 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b05, database demo_b05
+[  0.19s] billing> BEGIN
+          billing: Time: 0.316 ms
+[  0.44s] billing> UPDATE customers SET credit = credit - 10 WHERE id = 3
+          billing: Time: 1.725 ms
+[  0.84s] migration> ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID
+[  1.24s] checkout> INSERT INTO orders (customer_id, total) VALUES (7, 10)
+[  1.49s] ---- locks ----
+  session  | locktype |     object     |         mode          | granted 
+-----------+----------+----------------+-----------------------+---------
+ billing   | relation | customers      | RowExclusiveLock      | t
+ billing   | relation | customers_pkey | RowExclusiveLock      | t
+ migration | relation | orders         | ShareRowExclusiveLock | t
+ checkout  | relation | orders         | RowExclusiveLock      | f
+ migration | relation | customers      | ShareRowExclusiveLock | f
+(5 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                                 query                                  
+-----------+-------+---------------------+-----------------+------------+------------------+------------------------------------------------------------------------
+ billing   | 44079 | idle in transaction | Client          | ClientRead | {}               | UPDATE customers SET credit = credit - 10 WHERE id = 3;
+ checkout  | 44134 | active              | Lock            | relation   | {migration}      | INSERT INTO orders (customer_id, total) VALUES (7, 10);
+ migration | 44116 | active              | Lock            | relation   | {billing}        | ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (cust
+(3 rows)
+
+
+[  4.54s] ---- locks ----
+  session  | locktype |     object     |         mode          | granted 
+-----------+----------+----------------+-----------------------+---------
+ billing   | relation | customers      | RowExclusiveLock      | t
+ billing   | relation | customers_pkey | RowExclusiveLock      | t
+ migration | relation | orders         | ShareRowExclusiveLock | t
+ checkout  | relation | orders         | RowExclusiveLock      | f
+ migration | relation | customers      | ShareRowExclusiveLock | f
+(5 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                                 query                                  
+-----------+-------+---------------------+-----------------+------------+------------------+------------------------------------------------------------------------
+ billing   | 44079 | idle in transaction | Client          | ClientRead | {}               | UPDATE customers SET credit = credit - 10 WHERE id = 3;
+ checkout  | 44134 | active              | Lock            | relation   | {migration}      | INSERT INTO orders (customer_id, total) VALUES (7, 10);
+ migration | 44116 | active              | Lock            | relation   | {billing}        | ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (cust
+(3 rows)
+
+
+# Take the migration out: checkout goes through although billing is still open.
+[  4.59s] observer: pg_cancel_backend(migration)
+          migration: ERROR:  57014: canceling statement due to user request
+          migration: LOCATION:  ProcessInterrupts, postgres.c:3438
+          migration: Time: 3793.805 ms (00:03.794)
+          checkout: Time: 3392.383 ms (00:03.392)
+[  4.94s] ---- locks ----
+ session | locktype |     object     |       mode       | granted 
+---------+----------+----------------+------------------+---------
+ billing | relation | customers      | RowExclusiveLock | t
+ billing | relation | customers_pkey | RowExclusiveLock | t
+(2 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                                 query                                  
+-----------+-------+---------------------+-----------------+------------+------------------+------------------------------------------------------------------------
+ billing   | 44079 | idle in transaction | Client          | ClientRead | {}               | UPDATE customers SET credit = credit - 10 WHERE id = 3;
+ checkout  | 44134 | idle                | Client          | ClientRead | {}               | INSERT INTO orders (customer_id, total) VALUES (7, 10);
+ migration | 44116 | idle                | Client          | ClientRead | {}               | ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (cust
+(3 rows)
+
+
+[  5.01s] billing> COMMIT
+          billing: Time: 0.730 ms

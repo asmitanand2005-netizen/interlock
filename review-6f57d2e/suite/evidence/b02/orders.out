@@ -1,0 +1,9 @@
+case b02: 20 schedules, all orders, COMPLETE; by preemptions {0: 6, 1: 12, 2: 2}; 4s; template database 8.4 MB
+ends: {'migration completed': 20}
+app statements waiting for the migration (finding, mechanism, detail) x schedules, first order seen:
+  queue-stall / queue-behind-read | checkout wants RowExclusiveLock on order_audit; migration waits  x1
+      e.g. auditor auditor migration checkout
+other waits and events:
+  migration waits for auditor  x5
+statement errors:
+  none

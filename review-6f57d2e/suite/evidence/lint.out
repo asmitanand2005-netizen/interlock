@@ -1,0 +1,21 @@
+b01.yaml safe 6 app + 2 migration statements OK
+b02.yaml stall 4 app + 1 migration statements OK
+b03.yaml stall 2 app + 1 migration statements OK
+b04.yaml safe 8 app + 1 migration statements OK
+b05.yaml stall 4 app + 1 migration statements OK
+b06.yaml safe 8 app + 1 migration statements OK
+b07.yaml stall 4 app + 1 migration statements OK
+b08.yaml safe 6 app + 2 migration statements OK
+b09.yaml stall 4 app + 1 migration statements OK
+b10.yaml safe 4 app + 2 migration statements OK
+b11.yaml stall 5 app + 1 migration statements OK
+b12.yaml safe 5 app + 3 migration statements OK
+b13.yaml stall 2 app + 2 migration statements OK
+b14.yaml safe 6 app + 1 migration statements OK
+b15.yaml stall 4 app + 1 migration statements OK
+b16.yaml safe 6 app + 1 migration statements OK
+b17.yaml stall 3 app + 1 migration statements OK
+b18.yaml safe 6 app + 1 migration statements OK
+b19.yaml stall 2 app + 1 migration statements OK
+b20.yaml safe 6 app + 1 migration statements OK
+files with problems: 0

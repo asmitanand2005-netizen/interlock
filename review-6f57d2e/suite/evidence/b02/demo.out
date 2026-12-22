@@ -1,0 +1,76 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b02, database demo_b02
+# checkout never names order_audit: its trigger does.
+[  0.21s] auditor> BEGIN
+          auditor: Time: 0.443 ms
+[  0.46s] auditor> SELECT count(*) FROM order_audit
+          auditor:  count 
+          auditor: -------
+          auditor:   2000
+          auditor: (1 row)
+          auditor: Time: 1.689 ms
+[  0.86s] migration> ALTER TABLE order_audit ADD COLUMN source text
+[  1.27s] checkout> INSERT INTO orders (customer_id, total) VALUES (1, 10)
+[  1.52s] ---- locks ----
+  session  | locktype |      object      |        mode         | granted 
+-----------+----------+------------------+---------------------+---------
+ auditor   | relation | order_audit      | AccessShareLock     | t
+ auditor   | relation | order_audit_pkey | AccessShareLock     | t
+ checkout  | relation | orders           | RowExclusiveLock    | t
+ checkout  | relation | orders_id_seq    | RowExclusiveLock    | t
+ checkout  | relation | orders_pkey      | RowExclusiveLock    | t
+ checkout  | relation | order_audit      | RowExclusiveLock    | f
+ migration | relation | order_audit      | AccessExclusiveLock | f
+(7 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                          query                          
+-----------+-------+---------------------+-----------------+------------+------------------+---------------------------------------------------------
+ auditor   | 43753 | idle in transaction | Client          | ClientRead | {}               | SELECT count(*) FROM order_audit;
+ checkout  | 43805 | active              | Lock            | relation   | {migration}      | INSERT INTO orders (customer_id, total) VALUES (1, 10);
+ migration | 43784 | active              | Lock            | relation   | {auditor}        | ALTER TABLE order_audit ADD COLUMN source text;
+(3 rows)
+
+
+[  4.58s] ---- locks ----
+  session  | locktype |      object      |        mode         | granted 
+-----------+----------+------------------+---------------------+---------
+ auditor   | relation | order_audit      | AccessShareLock     | t
+ auditor   | relation | order_audit_pkey | AccessShareLock     | t
+ checkout  | relation | orders           | RowExclusiveLock    | t
+ checkout  | relation | orders_id_seq    | RowExclusiveLock    | t
+ checkout  | relation | orders_pkey      | RowExclusiveLock    | t
+ checkout  | relation | order_audit      | RowExclusiveLock    | f
+ migration | relation | order_audit      | AccessExclusiveLock | f
+(7 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                          query                          
+-----------+-------+---------------------+-----------------+------------+------------------+---------------------------------------------------------
+ auditor   | 43753 | idle in transaction | Client          | ClientRead | {}               | SELECT count(*) FROM order_audit;
+ checkout  | 43805 | active              | Lock            | relation   | {migration}      | INSERT INTO orders (customer_id, total) VALUES (1, 10);
+ migration | 43784 | active              | Lock            | relation   | {auditor}        | ALTER TABLE order_audit ADD COLUMN source text;
+(3 rows)
+
+
+# Take the migration out: checkout goes through although auditor is still open.
+[  4.65s] observer: pg_cancel_backend(migration)
+          migration: ERROR:  57014: canceling statement due to user request
+          migration: LOCATION:  ProcessInterrupts, postgres.c:3438
+          migration: Time: 3835.953 ms (00:03.836)
+          checkout: Time: 3435.611 ms (00:03.436)
+[  5.00s] ---- locks ----
+ session | locktype |      object      |      mode       | granted 
+---------+----------+------------------+-----------------+---------
+ auditor | relation | order_audit      | AccessShareLock | t
+ auditor | relation | order_audit_pkey | AccessShareLock | t
+(2 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                          query                          
+-----------+-------+---------------------+-----------------+------------+------------------+---------------------------------------------------------
+ auditor   | 43753 | idle in transaction | Client          | ClientRead | {}               | SELECT count(*) FROM order_audit;
+ checkout  | 43805 | idle                | Client          | ClientRead | {}               | INSERT INTO orders (customer_id, total) VALUES (1, 10);
+ migration | 43784 | idle                | Client          | ClientRead | {}               | ALTER TABLE order_audit ADD COLUMN source text;
+(3 rows)
+
+
+[  5.08s] auditor> COMMIT
+          auditor: Time: 0.423 ms

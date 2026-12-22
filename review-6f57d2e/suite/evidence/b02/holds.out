@@ -1,0 +1,4 @@
+b02 statement 1: ALTER TABLE order_audit ADD COLUMN source text
+  declared hold: brief
+  measured: brief (rows read by scans: 0; new files: none)
+  locks at end of statement: order_audit AccessExclusiveLock

@@ -1,0 +1,12 @@
+# checkout never names order_audit: its trigger does.
+auditor> BEGIN
+auditor> SELECT count(*) FROM order_audit
+migration> ALTER TABLE order_audit ADD COLUMN source text
+checkout> INSERT INTO orders (customer_id, total) VALUES (1, 10)
+show
+sleep 3
+show
+# Take the migration out: checkout goes through although auditor is still open.
+cancel migration
+show
+auditor> COMMIT

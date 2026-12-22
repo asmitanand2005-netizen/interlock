@@ -1,0 +1,296 @@
+$ interlock --help
+usage: interlock explore [flags] workload.yaml
+       interlock check [flags] workload.yaml|dir
+       interlock replay [flags] reproduction.yaml
+       interlock reduce -o small.yaml reproduction.yaml
+       interlock corpus [flags] dir
+       interlock eval [flags] eval.yaml
+
+explore runs the workload's schedules with bounded depth-first search, with
+preemption bound k = 0, 1, ... up to -k, and applies the pass policy. Each
+finding is then tested: its schedule runs again and the migration is taken
+out, which must release the app. The search stops at the first one this
+confirms, or at a schedule that fails for another reason. One that is not
+confirmed is reported, exits 1 and does not stop it, so such a search can run
+to its budget. With -o one finding is also written to a reproduction file.
+check does the same search with the k and budget written in the workload file
+(check: {k: 2, budget: 200}). It is meant for CI. Given a folder, it checks
+every .yaml file in it and exits with the most serious code (2, then 1,
+then 3).
+replay runs the one schedule in a reproduction file.
+reduce shrinks the workload in a reproduction file to the statements its
+finding needs (delta debugging over statements; a BEGIN goes with its
+COMMIT) and writes the result, with its schedule, to -o.
+corpus does the same for every workload under dir and compares what it
+finds with what each file expects.
+
+Exit codes: 0 pass (search complete), 1 findings, 2 usage, setup or engine
+error, 3 search incomplete. For replay, 0 means the finding showed up again and
+was confirmed, 1 that it was not. For corpus, 0 means every result is the
+expected one, and 1 that a stall was missed, a safe workload failed or a
+finding was not confirmed.
+eval runs the evaluation fixed in eval.yaml (the corpus with measurements
+over every schedule, bounded search against random scheduling, reset timing
+and, with -squawk, the linter on the same migrations) and writes eval.json
+and eval.md to -o. It exits 0 once they are written, whatever they say.
+
+Flags:
+
+$ interlock explore -h
+usage: interlock explore [flags] workload.yaml
+       interlock check [flags] workload.yaml|dir
+       interlock replay [flags] reproduction.yaml
+       interlock reduce -o small.yaml reproduction.yaml
+       interlock corpus [flags] dir
+       interlock eval [flags] eval.yaml
+
+explore runs the workload's schedules with bounded depth-first search, with
+preemption bound k = 0, 1, ... up to -k, and applies the pass policy. Each
+finding is then tested: its schedule runs again and the migration is taken
+out, which must release the app. The search stops at the first one this
+confirms, or at a schedule that fails for another reason. One that is not
+confirmed is reported, exits 1 and does not stop it, so such a search can run
+to its budget. With -o one finding is also written to a reproduction file.
+check does the same search with the k and budget written in the workload file
+(check: {k: 2, budget: 200}). It is meant for CI. Given a folder, it checks
+every .yaml file in it and exits with the most serious code (2, then 1,
+then 3).
+replay runs the one schedule in a reproduction file.
+reduce shrinks the workload in a reproduction file to the statements its
+finding needs (delta debugging over statements; a BEGIN goes with its
+COMMIT) and writes the result, with its schedule, to -o.
+corpus does the same for every workload under dir and compares what it
+finds with what each file expects.
+
+Exit codes: 0 pass (search complete), 1 findings, 2 usage, setup or engine
+error, 3 search incomplete. For replay, 0 means the finding showed up again and
+was confirmed, 1 that it was not. For corpus, 0 means every result is the
+expected one, and 1 that a stall was missed, a safe workload failed or a
+finding was not confirmed.
+eval runs the evaluation fixed in eval.yaml (the corpus with measurements
+over every schedule, bounded search against random scheduling, reset timing
+and, with -squawk, the linter on the same migrations) and writes eval.json
+and eval.md to -o. It exits 0 once they are written, whatever they say.
+
+Flags:
+  -all
+    	run every schedule instead of stopping at the first confirmed finding or other failure
+  -budget int
+    	most schedules to run (for corpus: per workload) (default 1000)
+  -dsn string
+    	PostgreSQL connection string (default from INTERLOCK_DSN) (default "postgres://interlock:interlock@localhost:5432/interlock?sslmode=disable")
+  -k int
+    	largest preemption bound (default 2)
+  -o string
+    	write the first confirmed finding (or the first, if none is confirmed) to this reproduction file
+
+$ interlock check -h
+usage: interlock explore [flags] workload.yaml
+       interlock check [flags] workload.yaml|dir
+       interlock replay [flags] reproduction.yaml
+       interlock reduce -o small.yaml reproduction.yaml
+       interlock corpus [flags] dir
+       interlock eval [flags] eval.yaml
+
+explore runs the workload's schedules with bounded depth-first search, with
+preemption bound k = 0, 1, ... up to -k, and applies the pass policy. Each
+finding is then tested: its schedule runs again and the migration is taken
+out, which must release the app. The search stops at the first one this
+confirms, or at a schedule that fails for another reason. One that is not
+confirmed is reported, exits 1 and does not stop it, so such a search can run
+to its budget. With -o one finding is also written to a reproduction file.
+check does the same search with the k and budget written in the workload file
+(check: {k: 2, budget: 200}). It is meant for CI. Given a folder, it checks
+every .yaml file in it and exits with the most serious code (2, then 1,
+then 3).
+replay runs the one schedule in a reproduction file.
+reduce shrinks the workload in a reproduction file to the statements its
+finding needs (delta debugging over statements; a BEGIN goes with its
+COMMIT) and writes the result, with its schedule, to -o.
+corpus does the same for every workload under dir and compares what it
+finds with what each file expects.
+
+Exit codes: 0 pass (search complete), 1 findings, 2 usage, setup or engine
+error, 3 search incomplete. For replay, 0 means the finding showed up again and
+was confirmed, 1 that it was not. For corpus, 0 means every result is the
+expected one, and 1 that a stall was missed, a safe workload failed or a
+finding was not confirmed.
+eval runs the evaluation fixed in eval.yaml (the corpus with measurements
+over every schedule, bounded search against random scheduling, reset timing
+and, with -squawk, the linter on the same migrations) and writes eval.json
+and eval.md to -o. It exits 0 once they are written, whatever they say.
+
+Flags:
+  -dsn string
+    	PostgreSQL connection string (default from INTERLOCK_DSN) (default "postgres://interlock:interlock@localhost:5432/interlock?sslmode=disable")
+
+$ interlock replay -h
+usage: interlock explore [flags] workload.yaml
+       interlock check [flags] workload.yaml|dir
+       interlock replay [flags] reproduction.yaml
+       interlock reduce -o small.yaml reproduction.yaml
+       interlock corpus [flags] dir
+       interlock eval [flags] eval.yaml
+
+explore runs the workload's schedules with bounded depth-first search, with
+preemption bound k = 0, 1, ... up to -k, and applies the pass policy. Each
+finding is then tested: its schedule runs again and the migration is taken
+out, which must release the app. The search stops at the first one this
+confirms, or at a schedule that fails for another reason. One that is not
+confirmed is reported, exits 1 and does not stop it, so such a search can run
+to its budget. With -o one finding is also written to a reproduction file.
+check does the same search with the k and budget written in the workload file
+(check: {k: 2, budget: 200}). It is meant for CI. Given a folder, it checks
+every .yaml file in it and exits with the most serious code (2, then 1,
+then 3).
+replay runs the one schedule in a reproduction file.
+reduce shrinks the workload in a reproduction file to the statements its
+finding needs (delta debugging over statements; a BEGIN goes with its
+COMMIT) and writes the result, with its schedule, to -o.
+corpus does the same for every workload under dir and compares what it
+finds with what each file expects.
+
+Exit codes: 0 pass (search complete), 1 findings, 2 usage, setup or engine
+error, 3 search incomplete. For replay, 0 means the finding showed up again and
+was confirmed, 1 that it was not. For corpus, 0 means every result is the
+expected one, and 1 that a stall was missed, a safe workload failed or a
+finding was not confirmed.
+eval runs the evaluation fixed in eval.yaml (the corpus with measurements
+over every schedule, bounded search against random scheduling, reset timing
+and, with -squawk, the linter on the same migrations) and writes eval.json
+and eval.md to -o. It exits 0 once they are written, whatever they say.
+
+Flags:
+  -dsn string
+    	PostgreSQL connection string (default from INTERLOCK_DSN) (default "postgres://interlock:interlock@localhost:5432/interlock?sslmode=disable")
+
+$ interlock reduce -h
+usage: interlock explore [flags] workload.yaml
+       interlock check [flags] workload.yaml|dir
+       interlock replay [flags] reproduction.yaml
+       interlock reduce -o small.yaml reproduction.yaml
+       interlock corpus [flags] dir
+       interlock eval [flags] eval.yaml
+
+explore runs the workload's schedules with bounded depth-first search, with
+preemption bound k = 0, 1, ... up to -k, and applies the pass policy. Each
+finding is then tested: its schedule runs again and the migration is taken
+out, which must release the app. The search stops at the first one this
+confirms, or at a schedule that fails for another reason. One that is not
+confirmed is reported, exits 1 and does not stop it, so such a search can run
+to its budget. With -o one finding is also written to a reproduction file.
+check does the same search with the k and budget written in the workload file
+(check: {k: 2, budget: 200}). It is meant for CI. Given a folder, it checks
+every .yaml file in it and exits with the most serious code (2, then 1,
+then 3).
+replay runs the one schedule in a reproduction file.
+reduce shrinks the workload in a reproduction file to the statements its
+finding needs (delta debugging over statements; a BEGIN goes with its
+COMMIT) and writes the result, with its schedule, to -o.
+corpus does the same for every workload under dir and compares what it
+finds with what each file expects.
+
+Exit codes: 0 pass (search complete), 1 findings, 2 usage, setup or engine
+error, 3 search incomplete. For replay, 0 means the finding showed up again and
+was confirmed, 1 that it was not. For corpus, 0 means every result is the
+expected one, and 1 that a stall was missed, a safe workload failed or a
+finding was not confirmed.
+eval runs the evaluation fixed in eval.yaml (the corpus with measurements
+over every schedule, bounded search against random scheduling, reset timing
+and, with -squawk, the linter on the same migrations) and writes eval.json
+and eval.md to -o. It exits 0 once they are written, whatever they say.
+
+Flags:
+  -dsn string
+    	PostgreSQL connection string (default from INTERLOCK_DSN) (default "postgres://interlock:interlock@localhost:5432/interlock?sslmode=disable")
+  -o string
+    	the reproduction file to write the reduced workload to
+
+$ interlock corpus -h
+usage: interlock explore [flags] workload.yaml
+       interlock check [flags] workload.yaml|dir
+       interlock replay [flags] reproduction.yaml
+       interlock reduce -o small.yaml reproduction.yaml
+       interlock corpus [flags] dir
+       interlock eval [flags] eval.yaml
+
+explore runs the workload's schedules with bounded depth-first search, with
+preemption bound k = 0, 1, ... up to -k, and applies the pass policy. Each
+finding is then tested: its schedule runs again and the migration is taken
+out, which must release the app. The search stops at the first one this
+confirms, or at a schedule that fails for another reason. One that is not
+confirmed is reported, exits 1 and does not stop it, so such a search can run
+to its budget. With -o one finding is also written to a reproduction file.
+check does the same search with the k and budget written in the workload file
+(check: {k: 2, budget: 200}). It is meant for CI. Given a folder, it checks
+every .yaml file in it and exits with the most serious code (2, then 1,
+then 3).
+replay runs the one schedule in a reproduction file.
+reduce shrinks the workload in a reproduction file to the statements its
+finding needs (delta debugging over statements; a BEGIN goes with its
+COMMIT) and writes the result, with its schedule, to -o.
+corpus does the same for every workload under dir and compares what it
+finds with what each file expects.
+
+Exit codes: 0 pass (search complete), 1 findings, 2 usage, setup or engine
+error, 3 search incomplete. For replay, 0 means the finding showed up again and
+was confirmed, 1 that it was not. For corpus, 0 means every result is the
+expected one, and 1 that a stall was missed, a safe workload failed or a
+finding was not confirmed.
+eval runs the evaluation fixed in eval.yaml (the corpus with measurements
+over every schedule, bounded search against random scheduling, reset timing
+and, with -squawk, the linter on the same migrations) and writes eval.json
+and eval.md to -o. It exits 0 once they are written, whatever they say.
+
+Flags:
+  -budget int
+    	most schedules to run (for corpus: per workload) (default 1000)
+  -dsn string
+    	PostgreSQL connection string (default from INTERLOCK_DSN) (default "postgres://interlock:interlock@localhost:5432/interlock?sslmode=disable")
+  -k int
+    	largest preemption bound (default 2)
+
+$ interlock eval -h
+usage: interlock explore [flags] workload.yaml
+       interlock check [flags] workload.yaml|dir
+       interlock replay [flags] reproduction.yaml
+       interlock reduce -o small.yaml reproduction.yaml
+       interlock corpus [flags] dir
+       interlock eval [flags] eval.yaml
+
+explore runs the workload's schedules with bounded depth-first search, with
+preemption bound k = 0, 1, ... up to -k, and applies the pass policy. Each
+finding is then tested: its schedule runs again and the migration is taken
+out, which must release the app. The search stops at the first one this
+confirms, or at a schedule that fails for another reason. One that is not
+confirmed is reported, exits 1 and does not stop it, so such a search can run
+to its budget. With -o one finding is also written to a reproduction file.
+check does the same search with the k and budget written in the workload file
+(check: {k: 2, budget: 200}). It is meant for CI. Given a folder, it checks
+every .yaml file in it and exits with the most serious code (2, then 1,
+then 3).
+replay runs the one schedule in a reproduction file.
+reduce shrinks the workload in a reproduction file to the statements its
+finding needs (delta debugging over statements; a BEGIN goes with its
+COMMIT) and writes the result, with its schedule, to -o.
+corpus does the same for every workload under dir and compares what it
+finds with what each file expects.
+
+Exit codes: 0 pass (search complete), 1 findings, 2 usage, setup or engine
+error, 3 search incomplete. For replay, 0 means the finding showed up again and
+was confirmed, 1 that it was not. For corpus, 0 means every result is the
+expected one, and 1 that a stall was missed, a safe workload failed or a
+finding was not confirmed.
+eval runs the evaluation fixed in eval.yaml (the corpus with measurements
+over every schedule, bounded search against random scheduling, reset timing
+and, with -squawk, the linter on the same migrations) and writes eval.json
+and eval.md to -o. It exits 0 once they are written, whatever they say.
+
+Flags:
+  -dsn string
+    	PostgreSQL connection string (default from INTERLOCK_DSN) (default "postgres://interlock:interlock@localhost:5432/interlock?sslmode=disable")
+  -o string
+    	folder to write eval.json and eval.md to (default "results")
+  -squawk string
+    	path of a squawk binary to compare with (skipped when empty)
+

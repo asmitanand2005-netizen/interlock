@@ -1,0 +1,10 @@
+# Enlarged table; as deployed. Table locks do not conflict: the wait is on the row's transaction.
+before> INSERT INTO accounts (id, email) SELECT g, 'User' || g || '@Example.com' FROM generate_series(3001, 800000) g
+migration> UPDATE accounts SET email_lower = lower(email) WHERE email_lower IS NULL
+sleep 1
+profile> UPDATE accounts SET email = 'Changed@Example.com' WHERE id = 77
+signup> INSERT INTO accounts VALUES (900001, 'New@Example.com', 'new@example.com')
+login> SELECT id FROM accounts WHERE id = 77
+show
+sleep 12
+show

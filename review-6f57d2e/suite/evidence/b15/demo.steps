@@ -1,0 +1,12 @@
+# login never touches old_invoices: DROP TABLE also locks the table it references.
+profile> BEGIN
+profile> UPDATE customers SET email = 'new@example.com' WHERE id = 3
+migration> DROP TABLE old_invoices
+login> SELECT email FROM customers WHERE id = 9
+show
+sleep 3
+show
+# Take the migration out: login goes through although profile is still open.
+cancel migration
+show
+profile> COMMIT

@@ -1,0 +1,18 @@
+reconcile> BEGIN ISOLATION LEVEL REPEATABLE READ
+reconcile> SELECT sum(qty) FROM stock
+migration> CREATE INDEX CONCURRENTLY stock_sku ON stock (sku)
+sleep 0.5
+show
+reconcile> LOCK TABLE stock IN SHARE MODE
+show
+sleep 2
+show
+reconcile> ROLLBACK
+# Contrast, not in the workload: the same order at READ COMMITTED does not wait at all.
+migration> DROP INDEX stock_sku
+reconcile> BEGIN
+reconcile> SELECT sum(qty) FROM stock
+migration> CREATE INDEX CONCURRENTLY stock_sku ON stock (sku)
+reconcile> LOCK TABLE stock IN SHARE MODE
+show
+reconcile> COMMIT

@@ -1,0 +1,83 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b04, database demo_b04
+# CREATE INDEX CONCURRENTLY waits first for intake, then for report; writes and reads go on.
+[  0.20s] report> BEGIN ISOLATION LEVEL REPEATABLE READ
+          report: Time: 0.449 ms
+[  0.45s] report> SELECT count(*) FROM shipments
+          report:  count 
+          report: -------
+          report:   5000
+          report: (1 row)
+          report: Time: 1.985 ms
+[  0.86s] intake> BEGIN
+          intake: Time: 0.526 ms
+[  1.11s] intake> INSERT INTO shipments (carrier, weight) VALUES ('c1', 5)
+          intake: Time: 1.288 ms
+[  1.51s] migration> CREATE INDEX CONCURRENTLY shipments_carrier ON shipments (carrier)
+[  1.76s] ---- locks ----
+  session  |  locktype  |      object      |           mode           | granted 
+-----------+------------+------------------+--------------------------+---------
+ intake    | relation   | shipments        | RowExclusiveLock         | t
+ intake    | relation   | shipments_id_seq | RowExclusiveLock         | t
+ migration | relation   | shipments        | ShareUpdateExclusiveLock | t
+ report    | relation   | shipments        | AccessShareLock          | t
+ report    | relation   | shipments_pkey   | AccessShareLock          | t
+ migration | virtualxid | vxid 4/53006     | ShareLock                | f
+(6 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                                query                                
+-----------+-------+---------------------+-----------------+------------+------------------+---------------------------------------------------------------------
+ intake    | 47849 | idle in transaction | Client          | ClientRead | {}               | INSERT INTO shipments (carrier, weight) VALUES ('c1', 5);
+ migration | 47877 | active              | Lock            | virtualxid | {intake}         | CREATE INDEX CONCURRENTLY shipments_carrier ON shipments (carrier);
+ report    | 47817 | idle in transaction | Client          | ClientRead | {}               | SELECT count(*) FROM shipments;
+(3 rows)
+
+
+[  1.97s] scale> UPDATE shipments SET weight = 9 WHERE id = 10
+          scale: Time: 2.253 ms
+[  2.22s] intake> COMMIT
+          intake: Time: 5.621 ms
+[  2.97s] ---- locks ----
+  session  |  locktype  |     object     |           mode           | granted 
+-----------+------------+----------------+--------------------------+---------
+ migration | relation   | shipments      | ShareUpdateExclusiveLock | t
+ report    | relation   | shipments      | AccessShareLock          | t
+ report    | relation   | shipments_pkey | AccessShareLock          | t
+ migration | virtualxid | vxid 10/13232  | ShareLock                | f
+(4 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                                query                                
+-----------+-------+---------------------+-----------------+------------+------------------+---------------------------------------------------------------------
+ intake    | 47849 | idle                | Client          | ClientRead | {}               | COMMIT;
+ migration | 47877 | active              | Lock            | virtualxid | {report}         | CREATE INDEX CONCURRENTLY shipments_carrier ON shipments (carrier);
+ report    | 47817 | idle in transaction | Client          | ClientRead | {}               | SELECT count(*) FROM shipments;
+ scale     | 47897 | idle                | Client          | ClientRead | {}               | UPDATE shipments SET weight = 9 WHERE id = 10;
+(4 rows)
+
+
+# Extra write, beyond the workload, during the second wait.
+[  3.03s] scale> INSERT INTO shipments (carrier, weight) VALUES ('c2', 6)
+          scale: Time: 2.183 ms
+[  3.29s] report> SELECT sum(weight) FROM shipments
+          report:   sum   
+          report: --------
+          report:  226550
+          report: (1 row)
+          report: Time: 2.008 ms
+[  3.54s] report> COMMIT
+          report: Time: 1.396 ms
+          migration: Time: 2029.075 ms (00:02.029)
+[  4.29s] ---- locks ----
+ session | locktype | object | mode | granted 
+---------+----------+--------+------+---------
+(0 rows)
+
+  session  |  pid  | state | wait_event_type | wait_event | pg_blocking_pids |                                query                                
+-----------+-------+-------+-----------------+------------+------------------+---------------------------------------------------------------------
+ intake    | 47849 | idle  | Client          | ClientRead | {}               | COMMIT;
+ migration | 47877 | idle  | Client          | ClientRead | {}               | CREATE INDEX CONCURRENTLY shipments_carrier ON shipments (carrier);
+ report    | 47817 | idle  | Client          | ClientRead | {}               | COMMIT;
+ scale     | 47897 | idle  | Client          | ClientRead | {}               | INSERT INTO shipments (carrier, weight) VALUES ('c2', 6);
+(4 rows)
+
+

@@ -1,0 +1,90 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b10, database demo_b10
+# First statement times out behind report; intake is released. The second scans under a weak lock.
+[  0.21s] migration> SET lock_timeout = '750ms'
+          migration: Time: 0.412 ms
+[  0.61s] report> BEGIN
+          report: Time: 0.686 ms
+[  0.86s] report> SELECT count(*) FROM parcels
+          report:  count 
+          report: -------
+          report:   5000
+          report: (1 row)
+          report: Time: 1.987 ms
+[  1.11s] migration> ALTER TABLE parcels ADD CONSTRAINT parcels_weight_ck CHECK (weight > 0) NOT VALID
+[  1.52s] intake> INSERT INTO parcels (weight) VALUES (12)
+[  1.77s] ---- locks ----
+  session  | locktype |    object    |        mode         | granted 
+-----------+----------+--------------+---------------------+---------
+ report    | relation | parcels      | AccessShareLock     | t
+ report    | relation | parcels_pkey | AccessShareLock     | t
+ intake    | relation | parcels      | RowExclusiveLock    | f
+ migration | relation | parcels      | AccessExclusiveLock | f
+(4 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                                 query                                  
+-----------+-------+---------------------+-----------------+------------+------------------+------------------------------------------------------------------------
+ intake    | 51156 | active              | Lock            | relation   | {migration}      | INSERT INTO parcels (weight) VALUES (12);
+ migration | 51095 | active              | Lock            | relation   | {report}         | ALTER TABLE parcels ADD CONSTRAINT parcels_weight_ck CHECK (weight > 0
+ report    | 51117 | idle in transaction | Client          | ClientRead | {}               | SELECT count(*) FROM parcels;
+(3 rows)
+
+
+          migration: ERROR:  55P03: canceling statement due to lock timeout
+          migration: LOCATION:  ProcessInterrupts, postgres.c:3411
+          migration: Time: 752.528 ms
+          intake: Time: 347.533 ms
+[  2.83s] ---- locks ----
+ session | locktype |    object    |      mode       | granted 
+---------+----------+--------------+-----------------+---------
+ report  | relation | parcels      | AccessShareLock | t
+ report  | relation | parcels_pkey | AccessShareLock | t
+(2 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                                 query                                  
+-----------+-------+---------------------+-----------------+------------+------------------+------------------------------------------------------------------------
+ intake    | 51156 | idle                | Client          | ClientRead | {}               | INSERT INTO parcels (weight) VALUES (12);
+ migration | 51095 | idle                | Client          | ClientRead | {}               | ALTER TABLE parcels ADD CONSTRAINT parcels_weight_ck CHECK (weight > 0
+ report    | 51117 | idle in transaction | Client          | ClientRead | {}               | SELECT count(*) FROM parcels;
+(3 rows)
+
+
+[  2.95s] report> COMMIT
+          report: Time: 0.810 ms
+[  3.20s] migration> ALTER TABLE parcels ADD CONSTRAINT parcels_weight_ck CHECK (weight > 0) NOT VALID
+          migration: Time: 2.141 ms
+[  3.45s] report> BEGIN
+          report: Time: 0.833 ms
+[  3.70s] report> SELECT count(*) FROM parcels
+          report:  count 
+          report: -------
+          report:   5001
+          report: (1 row)
+          report: Time: 1.964 ms
+# BEGIN here only keeps the lock visible after the scan, as a long scan would.
+[  3.95s] migration> BEGIN
+          migration: Time: 3.452 ms
+[  4.20s] migration> ALTER TABLE parcels VALIDATE CONSTRAINT parcels_weight_ck
+          migration: Time: 18.036 ms
+[  4.45s] intake> INSERT INTO parcels (weight) VALUES (12)
+          intake: Time: 3.664 ms
+[  4.70s] ---- locks ----
+  session  | locktype |    object    |           mode           | granted 
+-----------+----------+--------------+--------------------------+---------
+ migration | relation | parcels      | ShareUpdateExclusiveLock | t
+ report    | relation | parcels      | AccessShareLock          | t
+ report    | relation | parcels_pkey | AccessShareLock          | t
+(3 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                           query                            
+-----------+-------+---------------------+-----------------+------------+------------------+------------------------------------------------------------
+ intake    | 51156 | idle                | Client          | ClientRead | {}               | INSERT INTO parcels (weight) VALUES (12);
+ migration | 51095 | idle in transaction | Client          | ClientRead | {}               | ALTER TABLE parcels VALIDATE CONSTRAINT parcels_weight_ck;
+ report    | 51117 | idle in transaction | Client          | ClientRead | {}               | SELECT count(*) FROM parcels;
+(3 rows)
+
+
+[  4.78s] migration> COMMIT
+          migration: Time: 2.121 ms
+[  5.03s] report> COMMIT
+          report: Time: 0.365 ms

@@ -1,0 +1,26 @@
+version: 1
+name: b20
+setup: |
+  CREATE TABLE accounts (id int PRIMARY KEY, balance int NOT NULL, region int NOT NULL);
+  INSERT INTO accounts SELECT g, 100, g % 10 FROM generate_series(1, 3000) g;
+migration:
+  statements:
+    - sql: ALTER TABLE accounts ALTER COLUMN region SET STATISTICS 500
+      hold: brief
+sessions:
+  loader:
+    statements:
+      - BEGIN
+      - UPDATE accounts SET balance = balance + 1 WHERE id = 1
+      - ANALYZE accounts
+      - COMMIT
+  teller:
+    statements:
+      - UPDATE accounts SET balance = balance - 5 WHERE id = 1
+  viewer:
+    statements:
+      - SELECT balance FROM accounts WHERE id = 1
+assert:
+  - SELECT attstattarget = 500 FROM pg_attribute WHERE attrelid = 'accounts'::regclass AND attname = 'region'
+check: {k: 2, budget: 6000}
+expect: safe

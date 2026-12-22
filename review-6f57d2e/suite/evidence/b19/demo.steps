@@ -1,0 +1,8 @@
+# Enlarged default partition; as deployed. The new partition is not scanned (it has a CHECK).
+before> INSERT INTO readings SELECT g, date '2027-01-01' + (g % 365)::int, g FROM generate_series(5001, 12000000) g
+migration> ALTER TABLE readings ATTACH PARTITION readings_2026 FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')
+ingest> INSERT INTO readings VALUES (9001, '2027-06-01', 1)
+history> SELECT sum(v) FROM readings WHERE at >= '2025-01-01' AND at < '2026-01-01'
+show
+sleep 5
+show

@@ -1,0 +1,9 @@
+case b05: 20 schedules, all orders, COMPLETE; by preemptions {0: 6, 1: 12, 2: 2}; 4s; template database 8.2 MB
+ends: {'migration completed': 20}
+app statements waiting for the migration (finding, mechanism, detail) x schedules, first order seen:
+  held-lock / held-while-waiting | checkout wants RowExclusiveLock on orders; migration waits, holds ShareRowExclusiveLock  x1
+      e.g. billing billing migration checkout
+other waits and events:
+  migration waits for billing  x5
+statement errors:
+  none

@@ -1,0 +1,15 @@
+version: 1
+name: r08
+setup: |
+  CREATE TABLE notes (id bigserial PRIMARY KEY, body text NOT NULL);
+  INSERT INTO notes (body) SELECT g::text FROM generate_series(1, 500) g;
+  CREATE INDEX CONCURRENTLY notes_body ON notes (body);
+migration:
+  statements:
+    - sql: ALTER TABLE notes ALTER COLUMN body SET STATISTICS 200
+      hold: brief
+sessions:
+  reader:
+    statements:
+      - SELECT count(*) FROM notes
+check: {k: 2, budget: 1000}

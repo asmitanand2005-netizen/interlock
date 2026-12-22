@@ -1,0 +1,52 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b17, database demo_b17
+# Enlarged table; as deployed. Table locks do not conflict: the wait is on the row's transaction.
+[  0.06s] (preparation) INSERT INTO accounts (id, email) SELECT g, 'User' || g || '@Example.com' FROM generate_series(3001, 800000) g
+[  0.15s] migration> UPDATE accounts SET email_lower = lower(email) WHERE email_lower IS NULL
+[  1.55s] profile> UPDATE accounts SET email = 'Changed@Example.com' WHERE id = 77
+[  1.96s] signup> INSERT INTO accounts VALUES (900001, 'New@Example.com', 'new@example.com')
+          signup: Time: 3.615 ms
+[  2.36s] login> SELECT id FROM accounts WHERE id = 77
+          login:  id 
+          login: ----
+          login:  77
+          login: (1 row)
+          login: Time: 2.088 ms
+[  2.62s] ---- locks ----
+  session  |   locktype    |    object     |       mode       | granted 
+-----------+---------------+---------------+------------------+---------
+ migration | relation      | accounts      | RowExclusiveLock | t
+ migration | relation      | accounts_pkey | RowExclusiveLock | t
+ profile   | tuple         | accounts      | ExclusiveLock    | t
+ profile   | relation      | accounts      | RowExclusiveLock | t
+ profile   | relation      | accounts_pkey | RowExclusiveLock | t
+ profile   | transactionid | xid 57150     | ShareLock        | f
+(6 rows)
+
+  session  |  pid  | state  | wait_event_type |  wait_event   | pg_blocking_pids |                                 query                                  
+-----------+-------+--------+-----------------+---------------+------------------+------------------------------------------------------------------------
+ login     | 45705 | idle   | Client          | ClientRead    | {}               | SELECT id FROM accounts WHERE id = 77;
+ migration | 45615 | active |                 |               | {}               | UPDATE accounts SET email_lower = lower(email) WHERE email_lower IS NU
+ profile   | 45671 | active | Lock            | transactionid | {migration}      | UPDATE accounts SET email = 'Changed@Example.com' WHERE id = 77;
+ signup    | 45690 | idle   | Client          | ClientRead    | {}               | INSERT INTO accounts VALUES (900001, 'New@Example.com', 'new@example.c
+(4 rows)
+
+
+          migration: Time: 4153.830 ms (00:04.154)
+          profile: Time: 2751.595 ms (00:02.752)
+[ 14.68s] ---- locks ----
+ session | locktype |    object     |           mode           | granted 
+---------+----------+---------------+--------------------------+---------
+         | relation | accounts      | ShareUpdateExclusiveLock | t
+         | relation | accounts_pkey | RowExclusiveLock         | t
+(2 rows)
+
+  session  |  pid  | state | wait_event_type | wait_event | pg_blocking_pids |                                 query                                  
+-----------+-------+-------+-----------------+------------+------------------+------------------------------------------------------------------------
+ login     | 45705 | idle  | Client          | ClientRead | {}               | SELECT id FROM accounts WHERE id = 77;
+ migration | 45615 | idle  | Client          | ClientRead | {}               | UPDATE accounts SET email_lower = lower(email) WHERE email_lower IS NU
+ profile   | 45671 | idle  | Client          | ClientRead | {}               | UPDATE accounts SET email = 'Changed@Example.com' WHERE id = 77;
+ signup    | 45690 | idle  | Client          | ClientRead | {}               | INSERT INTO accounts VALUES (900001, 'New@Example.com', 'new@example.c
+(4 rows)
+
+

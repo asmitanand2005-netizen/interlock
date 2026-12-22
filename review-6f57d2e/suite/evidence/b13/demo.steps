@@ -1,0 +1,8 @@
+# Enlarged archive; the group as deployed.
+before> INSERT INTO orders_archive SELECT (g * 7919::bigint) % 5000011, g FROM generate_series(5001, 5000000) g
+migration> BEGIN; ALTER TABLE orders ADD COLUMN archived boolean; CREATE INDEX orders_archive_id ON orders_archive (id); COMMIT
+checkout> INSERT INTO orders (total) VALUES (10)
+lookup> SELECT total FROM orders WHERE id = 5
+show
+sleep 8
+show

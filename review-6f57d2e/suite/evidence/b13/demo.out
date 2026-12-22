@@ -1,0 +1,48 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b13, database demo_b13
+# Enlarged archive; the group as deployed.
+[  0.07s] (preparation) INSERT INTO orders_archive SELECT (g * 7919::bigint) % 5000011, g FROM generate_series(5001, 5000000) g
+[  0.16s] migration> BEGIN; ALTER TABLE orders ADD COLUMN archived boolean; CREATE INDEX orders_archive_id ON orders_archive (id); COMMIT
+          migration: Time: 0.284 ms
+          migration: Time: 1.065 ms
+[  0.56s] checkout> INSERT INTO orders (total) VALUES (10)
+[  0.97s] lookup> SELECT total FROM orders WHERE id = 5
+[  1.22s] ---- locks ----
+  session  | locktype |     object     |        mode         | granted 
+-----------+----------+----------------+---------------------+---------
+ migration | relation | orders         | AccessExclusiveLock | t
+ migration | relation | orders_archive | ShareLock           | t
+ migration | relation | orders_archive | ShareLock           | t
+ checkout  | relation | orders         | RowExclusiveLock    | f
+ lookup    | relation | orders         | AccessShareLock     | f
+(5 rows)
+
+  session  |  pid  | state  | wait_event_type | wait_event | pg_blocking_pids |                         query                          
+-----------+-------+--------+-----------------+------------+------------------+--------------------------------------------------------
+ checkout  | 52390 | active | Lock            | relation   | {migration}      | INSERT INTO orders (total) VALUES (10);
+ lookup    | 52404 | active | Lock            | relation   | {migration}      | SELECT total FROM orders WHERE id = 5;
+ migration | 52378 | active |                 |            | {}               | CREATE INDEX orders_archive_id ON orders_archive (id);
+(3 rows)
+
+
+          migration: Time: 2610.937 ms (00:02.611)
+          migration: Time: 1.556 ms
+          checkout: Time: 2209.528 ms (00:02.210)
+          lookup:  total 
+          lookup: -------
+          lookup:      5
+          lookup: (1 row)
+          lookup: Time: 1805.259 ms (00:01.805)
+[  9.29s] ---- locks ----
+ session | locktype | object | mode | granted 
+---------+----------+--------+------+---------
+(0 rows)
+
+  session  |  pid  | state | wait_event_type | wait_event | pg_blocking_pids |                  query                  
+-----------+-------+-------+-----------------+------------+------------------+-----------------------------------------
+ checkout  | 52390 | idle  | Client          | ClientRead | {}               | INSERT INTO orders (total) VALUES (10);
+ lookup    | 52404 | idle  | Client          | ClientRead | {}               | SELECT total FROM orders WHERE id = 5;
+ migration | 52378 | idle  | Client          | ClientRead | {}               | COMMIT;
+(3 rows)
+
+

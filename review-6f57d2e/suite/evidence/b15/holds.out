@@ -1,0 +1,4 @@
+b15 statement 1: DROP TABLE old_invoices
+  declared hold: brief
+  measured: brief (rows read by scans: 0; new files: none)
+  locks at end of statement: customers AccessExclusiveLock

@@ -1,0 +1,8 @@
+b08 statement 1: ALTER TABLE orders VALIDATE CONSTRAINT orders_customer_fk
+  declared hold: long
+  measured: long (rows read by scans: 5500; new files: none)
+  locks at end of statement: customers AccessShareLock; customers RowShareLock; customers_pkey AccessShareLock; orders AccessShareLock; orders ShareUpdateExclusiveLock; orders_customer AccessShareLock; orders_pkey AccessShareLock
+b08 statement 2: ALTER TABLE payments VALIDATE CONSTRAINT payments_amount_ck
+  declared hold: long
+  measured: long (rows read by scans: 5000; new files: none)
+  locks at end of statement: payments ShareUpdateExclusiveLock

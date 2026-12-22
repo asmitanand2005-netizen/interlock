@@ -1,0 +1,13 @@
+# The migration queues; transfer keeps upgrading its own lock past it.
+transfer> BEGIN
+transfer> SELECT balance FROM wallets WHERE id = 1
+migration> ALTER TABLE wallets ADD COLUMN currency text
+show
+transfer> SELECT balance FROM wallets WHERE id = 1 FOR UPDATE
+transfer> UPDATE wallets SET balance = balance - 5 WHERE id = 1
+logger> INSERT INTO wallet_log (wallet_id, delta) VALUES (1, -5)
+sleep 1.5
+show
+transfer> COMMIT
+sleep 0.3
+show

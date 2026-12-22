@@ -1,0 +1,3 @@
+b16 statement 1: ALTER TABLE metrics DETACH PARTITION metrics_2025 CONCURRENTLY
+  declared hold: None
+  runs outside a transaction block only; not measurable here (see demo.out)

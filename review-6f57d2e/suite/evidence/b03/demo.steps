@@ -1,0 +1,8 @@
+# Enlarged table; the statement runs as deployed (autocommit), nothing holds it open.
+before> INSERT INTO items SELECT g, 'sku-' || g, g % 500 FROM generate_series(5001, 4000000) g
+migration> REINDEX INDEX items_price
+detail> SELECT sku FROM items WHERE id = 42
+listing> SELECT count(*) FROM items
+show
+sleep 8
+show

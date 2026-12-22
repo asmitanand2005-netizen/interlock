@@ -1,0 +1,11 @@
+case b10: 176 schedules, all orders, COMPLETE; by preemptions {0: 6, 1: 45, 2: 64, 3: 43, 4: 18}; 27s; template database 8.3 MB
+ends: {'migration completed': 166, 'gave up safely': 10}
+app statements waiting for the migration (finding, mechanism, detail) x schedules, first order seen:
+  bounded queue (lock_timeout) / queue-behind-read | intake wants RowExclusiveLock on parcels; migration waits  x12
+      e.g. report report migration timeout migration timeout migration intake
+other waits and events:
+  gave up  x10
+  lock_timeout fired  x50
+  migration waits for report  x57
+statement errors:
+  none

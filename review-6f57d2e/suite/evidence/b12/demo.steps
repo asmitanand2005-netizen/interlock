@@ -1,0 +1,18 @@
+# Enlarged table; the migration reads orders for a long time and writes only its own tables.
+before> INSERT INTO orders (customer_id, total) SELECT g % 200 + 1, g % 1000 FROM generate_series(1, 12000000) g
+checkout> BEGIN
+checkout> INSERT INTO orders (customer_id, total) VALUES (3, 10)
+migration> CREATE TEMPORARY TABLE staged_totals AS SELECT customer_id, sum(total) AS total FROM orders GROUP BY customer_id
+checkout> UPDATE orders SET total = 11 WHERE id = 5
+show
+dashboard> SELECT count(*) FROM customer_totals
+sleep 4
+# BEGIN only keeps the locks of the last statement visible.
+migration> CREATE UNIQUE INDEX staged_totals_key ON staged_totals (customer_id)
+migration> BEGIN
+migration> INSERT INTO customer_totals (customer_id, total) SELECT customer_id, total FROM staged_totals
+dashboard> SELECT count(*) FROM customer_totals
+checkout> INSERT INTO orders (customer_id, total) VALUES (3, 10)
+show
+migration> COMMIT
+checkout> COMMIT

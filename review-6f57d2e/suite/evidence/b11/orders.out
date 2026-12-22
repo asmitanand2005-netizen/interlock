@@ -1,0 +1,9 @@
+case b11: 6 schedules, all orders, COMPLETE; by preemptions {0: 2, 1: 4}; 1s; template database 8.3 MB
+ends: {'migration completed': 5, 'deadlock': 1}
+app statements waiting for the migration (finding, mechanism, detail) x schedules, first order seen:
+  deadlock / deadlock | reconcile wants ShareLock on stock; migration waits, holds ShareUpdateExclusiveLock  x1
+      e.g. reconcile reconcile migration reconcile
+other waits and events:
+  migration waits for reconcile  x3
+statement errors:
+  none

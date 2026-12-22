@@ -1,0 +1,7 @@
+SET lock_timeout = '2s';
+BEGIN;
+ALTER TABLE notes ADD COLUMN author text;
+SAVEPOINT s1;
+ALTER TABLE notes ADD COLUMN tag text;
+RELEASE SAVEPOINT s1;
+COMMIT;

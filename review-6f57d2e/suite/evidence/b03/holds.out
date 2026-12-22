@@ -1,0 +1,4 @@
+b03 statement 1: REINDEX INDEX items_price
+  declared hold: long
+  measured: long (rows read by scans: 5000; new files: ['items_price'])
+  locks at end of statement: items ShareLock; items_price AccessExclusiveLock

@@ -1,0 +1,8 @@
+rollup> BEGIN
+rollup> SELECT count(*) FROM events_2026_01
+migration> ALTER TABLE events ADD COLUMN actor text
+show
+rollup> SELECT count(*) FROM events
+show
+sleep 2
+show

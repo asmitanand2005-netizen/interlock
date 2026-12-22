@@ -1,0 +1,4 @@
+b19 statement 1: ALTER TABLE readings ATTACH PARTITION readings_2026 FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')
+  declared hold: long
+  measured: long (rows read by scans: 5000; new files: none)
+  locks at end of statement: readings ShareUpdateExclusiveLock; readings_2026 AccessExclusiveLock; readings_rest AccessExclusiveLock

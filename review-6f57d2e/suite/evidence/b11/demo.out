@@ -1,0 +1,99 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b11, database demo_b11
+[  0.21s] reconcile> BEGIN ISOLATION LEVEL REPEATABLE READ
+          reconcile: Time: 0.470 ms
+[  0.46s] reconcile> SELECT sum(qty) FROM stock
+          reconcile:   sum  
+          reconcile: -------
+          reconcile:  97500
+          reconcile: (1 row)
+          reconcile: Time: 2.402 ms
+[  0.86s] migration> CREATE INDEX CONCURRENTLY stock_sku ON stock (sku)
+[  1.61s] ---- locks ----
+  session  |  locktype  |    object    |           mode           | granted 
+-----------+------------+--------------+--------------------------+---------
+ migration | relation   | stock        | ShareUpdateExclusiveLock | t
+ reconcile | relation   | stock        | AccessShareLock          | t
+ reconcile | relation   | stock_pkey   | AccessShareLock          | t
+ migration | virtualxid | vxid 9/22024 | ShareLock                | f
+(4 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                        query                        
+-----------+-------+---------------------+-----------------+------------+------------------+-----------------------------------------------------
+ migration | 44679 | active              | Lock            | virtualxid | {reconcile}      | CREATE INDEX CONCURRENTLY stock_sku ON stock (sku);
+ reconcile | 44642 | idle in transaction | Client          | ClientRead | {}               | SELECT sum(qty) FROM stock;
+(2 rows)
+
+
+[  1.67s] reconcile> LOCK TABLE stock IN SHARE MODE
+          reconcile: Time: 202.420 ms
+          migration: ERROR:  40P01: deadlock detected
+          migration: DETAIL:  Process 44679 waits for ShareLock on virtual transaction 9/22024; blocked by process 44642.
+          migration: Process 44642 waits for ShareLock on relation 30954 of database 30953; blocked by process 44679.
+          migration: HINT:  See server log for query details.
+          migration: LOCATION:  DeadLockReport, deadlock.c:1130
+          migration: Time: 1010.073 ms (00:01.010)
+[  1.92s] ---- locks ----
+  session  | locktype |   object   |      mode       | granted 
+-----------+----------+------------+-----------------+---------
+ reconcile | relation | stock      | AccessShareLock | t
+ reconcile | relation | stock      | ShareLock       | t
+ reconcile | relation | stock_pkey | AccessShareLock | t
+(3 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                        query                        
+-----------+-------+---------------------+-----------------+------------+------------------+-----------------------------------------------------
+ migration | 44679 | idle                | Client          | ClientRead | {}               | CREATE INDEX CONCURRENTLY stock_sku ON stock (sku);
+ reconcile | 44642 | idle in transaction | Client          | ClientRead | {}               | LOCK TABLE stock IN SHARE MODE;
+(2 rows)
+
+
+[  3.96s] ---- locks ----
+  session  | locktype |   object   |      mode       | granted 
+-----------+----------+------------+-----------------+---------
+ reconcile | relation | stock      | AccessShareLock | t
+ reconcile | relation | stock      | ShareLock       | t
+ reconcile | relation | stock_pkey | AccessShareLock | t
+(3 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                        query                        
+-----------+-------+---------------------+-----------------+------------+------------------+-----------------------------------------------------
+ migration | 44679 | idle                | Client          | ClientRead | {}               | CREATE INDEX CONCURRENTLY stock_sku ON stock (sku);
+ reconcile | 44642 | idle in transaction | Client          | ClientRead | {}               | LOCK TABLE stock IN SHARE MODE;
+(2 rows)
+
+
+[  4.03s] reconcile> ROLLBACK
+          reconcile: Time: 0.639 ms
+# Contrast, not in the workload: the same order at READ COMMITTED does not wait at all.
+[  4.28s] migration> DROP INDEX stock_sku
+          migration: Time: 2.305 ms
+[  4.53s] reconcile> BEGIN
+          reconcile: Time: 0.208 ms
+[  4.78s] reconcile> SELECT sum(qty) FROM stock
+          reconcile:   sum  
+          reconcile: -------
+          reconcile:  97500
+          reconcile: (1 row)
+          reconcile: Time: 0.897 ms
+[  5.03s] migration> CREATE INDEX CONCURRENTLY stock_sku ON stock (sku)
+          migration: Time: 10.038 ms
+[  5.28s] reconcile> LOCK TABLE stock IN SHARE MODE
+          reconcile: Time: 0.511 ms
+[  5.53s] ---- locks ----
+  session  | locktype |   object   |      mode       | granted 
+-----------+----------+------------+-----------------+---------
+ reconcile | relation | stock      | AccessShareLock | t
+ reconcile | relation | stock      | ShareLock       | t
+ reconcile | relation | stock_pkey | AccessShareLock | t
+(3 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                        query                        
+-----------+-------+---------------------+-----------------+------------+------------------+-----------------------------------------------------
+ migration | 44679 | idle                | Client          | ClientRead | {}               | CREATE INDEX CONCURRENTLY stock_sku ON stock (sku);
+ reconcile | 44642 | idle in transaction | Client          | ClientRead | {}               | LOCK TABLE stock IN SHARE MODE;
+(2 rows)
+
+
+[  5.59s] reconcile> COMMIT
+          reconcile: Time: 0.253 ms

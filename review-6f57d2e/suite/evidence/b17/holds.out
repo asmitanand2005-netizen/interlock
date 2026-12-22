@@ -1,0 +1,4 @@
+b17 statement 1: UPDATE accounts SET email_lower = lower(email) WHERE email_lower IS NULL
+  declared hold: long
+  measured: long (rows read by scans: 3000; new files: none)
+  locks at end of statement: accounts RowExclusiveLock; accounts_pkey RowExclusiveLock

@@ -1,0 +1,8 @@
+case b19: 12 schedules, all orders, COMPLETE; by preemptions {0: 6, 1: 6}; 2s; template database 8.3 MB
+ends: {'migration completed': 12}
+app statements waiting for the migration (finding, mechanism, detail) x schedules, first order seen:
+  held-lock / held-lock | ingest wants RowExclusiveLock on readings_rest; migration holds AccessExclusiveLock  x4
+      e.g. migration history ingest
+other waits and events:
+statement errors:
+  none

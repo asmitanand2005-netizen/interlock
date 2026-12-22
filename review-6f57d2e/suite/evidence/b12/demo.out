@@ -1,0 +1,75 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b12, database demo_b12
+# Enlarged table; the migration reads orders for a long time and writes only its own tables.
+[  0.05s] (preparation) INSERT INTO orders (customer_id, total) SELECT g % 200 + 1, g % 1000 FROM generate_series(1, 12000000) g
+[  0.15s] checkout> BEGIN
+          checkout: Time: 3.917 ms
+[  0.40s] checkout> INSERT INTO orders (customer_id, total) VALUES (3, 10)
+          checkout: Time: 2.151 ms
+[  0.81s] migration> CREATE TEMPORARY TABLE staged_totals AS SELECT customer_id, sum(total) AS total FROM orders GROUP BY customer_id
+[  1.06s] checkout> UPDATE orders SET total = 11 WHERE id = 5
+          checkout: Time: 1.414 ms
+[  1.31s] ---- locks ----
+  session  | locktype |    object     |       mode       | granted 
+-----------+----------+---------------+------------------+---------
+ checkout  | relation | orders        | RowExclusiveLock | t
+ checkout  | relation | orders_id_seq | RowExclusiveLock | t
+ checkout  | relation | orders_pkey   | RowExclusiveLock | t
+ migration | relation | orders        | AccessShareLock  | t
+ migration | relation | orders        | AccessShareLock  | t
+ migration | relation | orders        | AccessShareLock  | t
+ migration | relation | orders_pkey   | AccessShareLock  | t
+(7 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                                 query                                  
+-----------+-------+---------------------+-----------------+------------+------------------+------------------------------------------------------------------------
+ checkout  | 60050 | idle in transaction | Client          | ClientRead | {}               | UPDATE orders SET total = 11 WHERE id = 5;
+ migration | 60078 | active              |                 |            | {}               | CREATE TEMPORARY TABLE staged_totals AS SELECT customer_id, sum(total)
+(2 rows)
+
+
+[  1.55s] dashboard> SELECT count(*) FROM customer_totals
+          dashboard:  count 
+          dashboard: -------
+          dashboard:      0
+          dashboard: (1 row)
+          dashboard: Time: 1.337 ms
+          migration: Time: 1544.549 ms (00:01.545)
+# BEGIN only keeps the locks of the last statement visible.
+[  5.80s] migration> CREATE UNIQUE INDEX staged_totals_key ON staged_totals (customer_id)
+          migration: Time: 2.233 ms
+[  6.05s] migration> BEGIN
+          migration: Time: 0.506 ms
+[  6.30s] migration> INSERT INTO customer_totals (customer_id, total) SELECT customer_id, total FROM staged_totals
+          migration: Time: 1.773 ms
+[  6.55s] dashboard> SELECT count(*) FROM customer_totals
+          dashboard:  count 
+          dashboard: -------
+          dashboard:      0
+          dashboard: (1 row)
+          dashboard: Time: 0.821 ms
+[  6.80s] checkout> INSERT INTO orders (customer_id, total) VALUES (3, 10)
+          checkout: Time: 0.872 ms
+[  7.05s] ---- locks ----
+  session  | locktype |           object            |       mode       | granted 
+-----------+----------+-----------------------------+------------------+---------
+ checkout  | relation | orders                      | RowExclusiveLock | t
+ checkout  | relation | orders_id_seq               | RowExclusiveLock | t
+ checkout  | relation | orders_pkey                 | RowExclusiveLock | t
+ migration | relation | customer_totals             | RowExclusiveLock | t
+ migration | relation | pg_temp_6.staged_totals     | AccessShareLock  | t
+ migration | relation | pg_temp_6.staged_totals_key | AccessShareLock  | t
+(6 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                                 query                                  
+-----------+-------+---------------------+-----------------+------------+------------------+------------------------------------------------------------------------
+ checkout  | 60050 | idle in transaction | Client          | ClientRead | {}               | INSERT INTO orders (customer_id, total) VALUES (3, 10);
+ dashboard | 60105 | idle                | Client          | ClientRead | {}               | SELECT count(*) FROM customer_totals;
+ migration | 60078 | idle in transaction | Client          | ClientRead | {}               | INSERT INTO customer_totals (customer_id, total) SELECT customer_id, t
+(3 rows)
+
+
+[  7.11s] migration> COMMIT
+          migration: Time: 0.764 ms
+[  7.36s] checkout> COMMIT
+          checkout: Time: 1.278 ms

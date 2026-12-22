@@ -1,0 +1,37 @@
+version: 1
+name: b06
+setup: |
+  CREATE TABLE coupons (code text PRIMARY KEY, discount int NOT NULL);
+  CREATE TABLE settings (name text PRIMARY KEY, value text NOT NULL);
+  INSERT INTO coupons SELECT 'code-' || g, g % 50 FROM generate_series(1, 1000) g;
+  INSERT INTO settings VALUES ('currency', 'INR');
+migration:
+  statements:
+    - sql: ALTER TABLE coupons ADD COLUMN note text
+      hold: brief
+sessions:
+  importer:
+    statements:
+      - BEGIN
+      - INSERT INTO coupons (code, discount) VALUES ('code-1', 5)
+      - ROLLBACK
+  sync:
+    statements:
+      - BEGIN
+      - |
+        DO $do$
+        BEGIN
+          INSERT INTO coupons (code, discount) VALUES ('code-2', 5);
+        EXCEPTION WHEN unique_violation THEN
+          NULL;
+        END
+        $do$
+      - SELECT value FROM settings WHERE name = 'currency'
+      - COMMIT
+  shop:
+    statements:
+      - SELECT discount FROM coupons WHERE code = 'code-9'
+assert:
+  - SELECT count(*) = 1 FROM information_schema.columns WHERE table_name = 'coupons' AND column_name = 'note'
+check: {k: 2, budget: 6000}
+expect: safe

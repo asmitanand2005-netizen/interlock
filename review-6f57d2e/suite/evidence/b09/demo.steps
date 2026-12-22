@@ -1,0 +1,9 @@
+# Enlarged table; as deployed, with lock_timeout set. No wait ever reaches it.
+before> INSERT INTO ledger SELECT g, g FROM generate_series(5001, 4000000) g
+migration> SET lock_timeout = '1500ms'
+migration> ALTER TABLE ledger ALTER COLUMN amount TYPE bigint
+report> SELECT sum(amount) FROM ledger
+poster> UPDATE ledger SET amount = 5 WHERE id = 1
+show
+sleep 12
+show

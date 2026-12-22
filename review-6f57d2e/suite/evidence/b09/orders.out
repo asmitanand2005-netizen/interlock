@@ -1,0 +1,15 @@
+case b09: 88 schedules, all orders, COMPLETE; by preemptions {0: 6, 1: 40, 2: 36, 3: 6}; 16s; template database 8.2 MB
+ends: {'migration completed': 78, 'gave up safely': 10}
+app statements waiting for the migration (finding, mechanism, detail) x schedules, first order seen:
+  bounded queue (lock_timeout) / queue-behind-read | poster wants RowExclusiveLock on ledger; migration waits  x12
+      e.g. report report migration timeout migration timeout migration poster
+  held-lock / held-lock | poster wants RowExclusiveLock on ledger; migration holds ShareLock  x18
+      e.g. report report report migration poster
+  held-lock / held-lock | report wants AccessShareLock on ledger; migration holds AccessExclusiveLock  x12
+      e.g. report migration poster report
+other waits and events:
+  gave up  x10
+  lock_timeout fired  x46
+  migration waits for report  x52
+statement errors:
+  none

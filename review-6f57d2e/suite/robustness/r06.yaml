@@ -1,0 +1,13 @@
+version: 1
+name: r06
+setup: |
+  CREATE TABLE notes (id bigserial PRIMARY KEY, body text NOT NULL);
+  INSERT INTO notes (body) SELECT g::text FROM generate_series(1, 500) g;
+migration:
+  file: r06.sql
+  retry: 1
+sessions:
+  reader:
+    statements:
+      - SELECT count(*) FROM notes
+check: {k: 2, budget: 1000}

@@ -1,0 +1,69 @@
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+case b07, database demo_b07
+[  0.21s] rollup> BEGIN
+          rollup: Time: 0.208 ms
+[  0.46s] rollup> SELECT count(*) FROM events_2026_01
+          rollup:  count 
+          rollup: -------
+          rollup:   1053
+          rollup: (1 row)
+          rollup: Time: 0.869 ms
+[  0.86s] migration> ALTER TABLE events ADD COLUMN actor text
+[  1.11s] ---- locks ----
+  session  | locktype |     object     |        mode         | granted 
+-----------+----------+----------------+---------------------+---------
+ migration | relation | events         | AccessExclusiveLock | t
+ rollup    | relation | events_2026_01 | AccessShareLock     | t
+ migration | relation | events_2026_01 | AccessExclusiveLock | f
+(3 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                   query                   
+-----------+-------+---------------------+-----------------+------------+------------------+-------------------------------------------
+ migration | 44423 | active              | Lock            | relation   | {rollup}         | ALTER TABLE events ADD COLUMN actor text;
+ rollup    | 44391 | idle in transaction | Client          | ClientRead | {}               | SELECT count(*) FROM events_2026_01;
+(2 rows)
+
+
+[  1.16s] rollup> SELECT count(*) FROM events
+[  1.41s] ---- locks ----
+  session  | locktype |     object     |        mode         | granted 
+-----------+----------+----------------+---------------------+---------
+ migration | relation | events         | AccessExclusiveLock | t
+ rollup    | relation | events_2026_01 | AccessShareLock     | t
+ migration | relation | events_2026_01 | AccessExclusiveLock | f
+ rollup    | relation | events         | AccessShareLock     | f
+(4 rows)
+
+  session  |  pid  | state  | wait_event_type | wait_event | pg_blocking_pids |                   query                   
+-----------+-------+--------+-----------------+------------+------------------+-------------------------------------------
+ migration | 44423 | active | Lock            | relation   | {rollup}         | ALTER TABLE events ADD COLUMN actor text;
+ rollup    | 44391 | active | Lock            | relation   | {migration}      | SELECT count(*) FROM events;
+(2 rows)
+
+
+          rollup:  count 
+          rollup: -------
+          rollup:   2000
+          rollup: (1 row)
+          rollup: Time: 699.984 ms
+          migration: ERROR:  40P01: deadlock detected
+          migration: DETAIL:  Process 44423 waits for AccessExclusiveLock on relation 30835 of database 30830; blocked by process 44391.
+          migration: Process 44391 waits for AccessShareLock on relation 30832 of database 30830; blocked by process 44423.
+          migration: HINT:  See server log for query details.
+          migration: LOCATION:  DeadLockReport, deadlock.c:1130
+          migration: Time: 1001.494 ms (00:01.001)
+[  3.46s] ---- locks ----
+ session | locktype |     object     |      mode       | granted 
+---------+----------+----------------+-----------------+---------
+ rollup  | relation | events         | AccessShareLock | t
+ rollup  | relation | events_2026_01 | AccessShareLock | t
+ rollup  | relation | events_2026_02 | AccessShareLock | t
+(3 rows)
+
+  session  |  pid  |        state        | wait_event_type | wait_event | pg_blocking_pids |                   query                   
+-----------+-------+---------------------+-----------------+------------+------------------+-------------------------------------------
+ migration | 44423 | idle                | Client          | ClientRead | {}               | ALTER TABLE events ADD COLUMN actor text;
+ rollup    | 44391 | idle in transaction | Client          | ClientRead | {}               | SELECT count(*) FROM events;
+(2 rows)
+
+
