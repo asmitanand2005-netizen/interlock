@@ -49,8 +49,8 @@ confirmed is reported, exits 1 and does not stop it, so such a search can run
 to its budget. With -o one finding is also written to a reproduction file.
 check does the same search with the k and budget written in the workload file
 (check: {k: 2, budget: 200}). It is meant for CI. Given a folder, it checks
-every .yaml file in it and exits with the most serious code (2, then 1,
-then 3).
+every .yaml file in it and its subfolders, and exits with the most serious
+code (2, then 1, then 3).
 replay runs the one schedule in a reproduction file.
 reduce shrinks the workload in a reproduction file to the statements its
 finding needs (delta debugging over statements; a BEGIN goes with its
@@ -155,8 +155,8 @@ func explorePath(ctx context.Context, path, dsn string, maxK int, opts explore.O
 	return search(ctx, w, dsn, maxK, opts, reproPath, out)
 }
 
-// checkAll checks one workload file, or every .yaml file in a folder, in
-// name order. For a folder the exit code is the most serious one: a broken
+// checkAll checks one workload file, or every .yaml file under a folder, in
+// path order. For a folder the exit code is the most serious one: a broken
 // run (2), then a finding (1), then an incomplete search (3). A broken file
 // does not stop the others, and a .yml file counts as broken, so a check
 // cannot be skipped by its file name.
@@ -204,26 +204,32 @@ func checkAll(ctx context.Context, path, dsn string, out io.Writer) (int, error)
 	return worst, nil
 }
 
-// workloadFiles lists a folder's .yaml files and, apart, its .yml ones, in
-// name order. The extension is matched in any case, so FOO.YAML is not
-// skipped on a file system that tells cases apart.
+// workloadFiles lists the .yaml files under a folder and, apart, the .yml
+// ones, in path order, subfolders included, as corpus does: a check must not
+// be skipped because of the folder it is in. The extension is matched in any
+// case, so FOO.YAML is not skipped on a file system that tells cases apart.
+// A link to a folder is refused, since the walk does not follow it.
 func workloadFiles(dir string) (yaml, yml []string, err error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, nil, err
-	}
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
+	// The trailing separator makes a dir that is itself a link be followed.
+	err = filepath.WalkDir(dir+string(filepath.Separator), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
 		}
-		switch strings.ToLower(filepath.Ext(e.Name())) {
+		if d.Type()&fs.ModeSymlink != 0 {
+			// A link to nothing is left to the loader, if it is a workload.
+			if info, err := os.Stat(p); err == nil && info.IsDir() {
+				return fmt.Errorf("%s is a link to a folder, which a check does not follow; check that folder on its own", p)
+			}
+		}
+		switch strings.ToLower(filepath.Ext(p)) {
 		case ".yaml":
-			yaml = append(yaml, filepath.Join(dir, e.Name()))
+			yaml = append(yaml, filepath.Clean(p))
 		case ".yml":
-			yml = append(yml, filepath.Join(dir, e.Name()))
+			yml = append(yml, filepath.Clean(p))
 		}
-	}
-	return yaml, yml, nil
+		return nil
+	})
+	return yaml, yml, err
 }
 
 // checkOne checks one file of a folder; tests replace it.

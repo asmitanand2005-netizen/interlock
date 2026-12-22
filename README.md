@@ -95,7 +95,7 @@ check: {k: 2, budget: 200}
 
 ```
 go run ./cmd/interlock check regressions/01_add_column.yaml
-go run ./cmd/interlock check regressions     # every .yaml file in the folder
+go run ./cmd/interlock check regressions     # every .yaml file in the folder and its subfolders
 ```
 
 The file is read as a deploy runs it: `SET lock_timeout` before the first
@@ -206,6 +206,8 @@ bound.
 rewrite holds it for as long as the table is big. Interlock finds out which
 one a statement is by running it alone on a copy and checking whether
 PostgreSQL scanned a table or wrote a new file. Small test tables are enough.
+A statement that cannot be measured needs its `hold` stated in the workload;
+without it the run stops with an error rather than guess.
 
 **Confirmed by experiment.** For each finding, Interlock replays the same steps
 up to the stall on a fresh database and takes the migration out: it cancels the
@@ -228,7 +230,7 @@ their scores counted refuted findings as false alarms and stay as they were.)
 | Result | Meaning |
 | --- | --- |
 | queue stall | the app queues behind a migration that waits with no `lock_timeout` |
-| held lock | the migration keeps a lock the app needs during a scan, a rewrite, the rest of its transaction or another wait |
+| held lock | the migration keeps a lock the app needs during a scan, a rewrite, later statements of its transaction or another wait |
 | deadlock | the migration is part of one |
 | failed run | a session never finishes, the migration does not complete, or an `assert` is not true |
 

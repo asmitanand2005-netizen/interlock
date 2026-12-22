@@ -579,3 +579,29 @@ func TestQuotedConcurrentlyOff(t *testing.T) {
 		t.Error("REINDEX TABLE with CONCURRENTLY 'false' read as outside a transaction")
 	}
 }
+
+func TestInstantLast(t *testing.T) {
+	const alter, create = "ALTER TABLE t ADD COLUMN b int", "/* new */ create table n (id int)"
+	for _, c := range []struct {
+		name  string
+		group []int
+		stmts []MigrationStmt
+		want  string
+	}{
+		{"no group", nil, []MigrationStmt{{SQL: alter, Hold: HoldBrief}}, ""},
+		{"one brief statement", []int{2}, []MigrationStmt{{SQL: alter, Hold: HoldLong}, {SQL: alter, Hold: HoldBrief}}, "migration.2"},
+		{"one long statement", []int{1}, []MigrationStmt{{SQL: alter, Hold: HoldLong}}, ""},
+		{"a hold nobody knows", []int{1}, []MigrationStmt{{SQL: alter}}, ""},
+		{"plain DDL before it, whatever its hold", []int{1, 2}, []MigrationStmt{{SQL: create, Hold: HoldLong}, {SQL: alter, Hold: HoldBrief}}, "migration.2"},
+		{"rows written before it", []int{1, 2}, []MigrationStmt{{SQL: "UPDATE t SET a = 1", Hold: HoldBrief}, {SQL: alter, Hold: HoldBrief}}, ""},
+		{"a function called before it", []int{1, 2, 3}, []MigrationStmt{{SQL: "SELECT f()", Hold: HoldBrief}, {SQL: create, Hold: HoldBrief}, {SQL: alter, Hold: HoldBrief}}, ""},
+	} {
+		p := &Plan{Workload: &Workload{Migration: Migration{Group: c.group, Statements: c.stmts}}}
+		if got := p.InstantLast(); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	if got := (&Plan{}).InstantLast(); got != "" {
+		t.Errorf("a plan with no workload: %q", got)
+	}
+}

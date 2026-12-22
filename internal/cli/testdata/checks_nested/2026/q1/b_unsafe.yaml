@@ -1,0 +1,13 @@
+# Two folders down. A check of the top folder must run it.
+version: 1
+name: nested-unsafe
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, total numeric);
+migration:
+  statements:
+    - sql: CREATE INDEX orders_total ON orders (total)
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (total) VALUES (1)
+check: {k: 1, budget: 50}

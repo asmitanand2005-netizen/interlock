@@ -3,13 +3,14 @@ version: 1
 finding:
   kind: held-lock
   mechanism: held-across-group
-  signature: held-lock victim=report/report.2/customers/AccessShareLock/false blocker=migration/migration.2/customers/AccessExclusiveLock/true hold=group
+  signature: held-lock victim=writer/writer.1/orders/RowExclusiveLock/false blocker=migration/migration.1/orders/AccessExclusiveLock/true hold=group
 schedule:
   - migration.group.begin
   - migration.1
   - migration.2
   - report.1
   - report.2
+  - writer.1
 workload:
   version: 1
   name: hold-one-wait-on-another-unsafe

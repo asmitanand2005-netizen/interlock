@@ -240,7 +240,10 @@ func holdNote(h probe.Hold) string {
 	case h.Disagrees():
 		return fmt.Sprintf("migration.%d states hold: %s, measured %s (%s)", h.Statement, h.Stated, h.Measured, h.Why)
 	case h.Measured == "":
-		return fmt.Sprintf("migration.%d runs as hold: %s, %s", h.Statement, h.Used(), h.Why)
+		if h.Stated == "" {
+			return fmt.Sprintf("migration.%d has no hold, %s", h.Statement, h.Why)
+		}
+		return fmt.Sprintf("migration.%d runs as hold: %s, as stated; %s", h.Statement, h.Stated, h.Why)
 	}
 	return ""
 }
@@ -257,6 +260,9 @@ func probed(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workload.W
 		} else {
 			sayf(out, "hold: migration.%d %s (%s)\n", h.Statement, h.Measured, h.Why)
 		}
+	}
+	if err := probe.Unknown(w, holds); err != nil {
+		return nil, err
 	}
 	return workload.Compile(probe.Apply(w, holds))
 }

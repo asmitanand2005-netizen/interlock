@@ -1,0 +1,26 @@
+# Statement 2 needs the temporary table of statement 1, which is gone once
+# statement 1 commits: the two can only run together. Statement 3 must be
+# measured all the same.
+version: 1
+name: hold-after-temp-table-group
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, total numeric, note text);
+  INSERT INTO orders (total) SELECT g FROM generate_series(1, 100) g;
+  CREATE TABLE refs (id bigint);
+  CREATE FUNCTION new_ref() RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN random()::text; END $$;
+  CREATE PROCEDURE backfill() LANGUAGE plpgsql AS $$
+  BEGIN
+    UPDATE orders SET note = 'x' WHERE id < 50;
+    COMMIT;
+    UPDATE orders SET note = 'x' WHERE id >= 50;
+  END $$;
+migration:
+  group: [1, 2]
+  statements:
+    - sql: CREATE TEMP TABLE staging ON COMMIT DROP AS SELECT id FROM refs
+    - sql: INSERT INTO refs SELECT id FROM staging
+    - sql: ALTER TABLE orders ADD COLUMN ref text DEFAULT new_ref()
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (total) VALUES (1)

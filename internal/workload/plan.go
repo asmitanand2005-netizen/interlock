@@ -61,7 +61,7 @@ type Plan struct {
 //   - hold long: "migration.N.begin", "migration.N", "migration.N.commit"
 //   - group [a..b]: "migration.group.begin", "migration.a" ... "migration.b",
 //     "migration.group.commit" (hold is ignored inside a group: the group's
-//     own transaction is what holds the locks)
+//     own transaction is what holds the locks; but see InstantLast)
 //
 // App step IDs are "session.N", with N the 1-based statement number.
 func Compile(w *Workload) (*Plan, error) {
@@ -138,6 +138,35 @@ func holdOf(s MigrationStmt) string {
 		return s.Hold
 	}
 	return GuessHold(s.SQL)
+}
+
+// InstantLast returns the step ID of the group's last statement when a lock
+// that statement takes is held only for an instant: the statement is brief,
+// and nothing but COMMIT follows it. Its own locks then last no longer than
+// if it ran outside the group, while the locks of the statements before it
+// are still held across it. "" when there is no such statement.
+//
+// COMMIT must have no work of its own to do, or the last statement's lock is
+// held while it does it: a deferred constraint is checked there, for every
+// row an earlier statement wrote. So every statement before the last must be
+// plain DDL, which writes no rows of a table that has one.
+func (p *Plan) InstantLast() string {
+	if p.Workload == nil || len(p.Workload.Migration.Group) == 0 {
+		return ""
+	}
+	m := p.Workload.Migration
+	last := m.Group[len(m.Group)-1]
+	if m.Statements[last-1].Hold != HoldBrief {
+		return "" // long, or never measured nor stated
+	}
+	for _, n := range m.Group[:len(m.Group)-1] {
+		switch keyword(m.Statements[n-1].SQL) {
+		case "ALTER", "CREATE", "DROP", "COMMENT", "GRANT", "REVOKE":
+		default:
+			return ""
+		}
+	}
+	return fmt.Sprintf("%s.%d", MigrationSession, last)
 }
 
 // StepsByID indexes every step of the plan by its ID.

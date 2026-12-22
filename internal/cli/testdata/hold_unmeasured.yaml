@@ -1,0 +1,23 @@
+# The CALL commits inside itself, so it cannot run in the transaction the
+# probe measures in, and the file does not state its hold.
+version: 1
+name: hold-unmeasured
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, total numeric, note text);
+  INSERT INTO orders (total) SELECT g FROM generate_series(1, 100) g;
+  CREATE TABLE refs (id bigint);
+  CREATE FUNCTION new_ref() RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN random()::text; END $$;
+  CREATE PROCEDURE backfill() LANGUAGE plpgsql AS $$
+  BEGIN
+    UPDATE orders SET note = 'x' WHERE id < 50;
+    COMMIT;
+    UPDATE orders SET note = 'x' WHERE id >= 50;
+  END $$;
+migration:
+  statements:
+    - sql: CALL backfill()
+    - sql: ALTER TABLE orders ADD COLUMN ref text DEFAULT new_ref()
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (total) VALUES (1)

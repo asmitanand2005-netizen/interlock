@@ -153,6 +153,9 @@ func (r *Result) run(ctx context.Context, srv *pg.Server, o Options) (err error)
 	if r.Holds, err = probe.Measure(ctx, srv, tpl, w); err != nil {
 		return err
 	}
+	if err := probe.Unknown(w, r.Holds); err != nil {
+		return err
+	}
 	plan, err := workload.Compile(probe.Apply(w, r.Holds))
 	if err != nil {
 		return err
