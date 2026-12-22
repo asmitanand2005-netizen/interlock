@@ -1,0 +1,80 @@
+// observe: INSTRUMENTATION, not part of the reviewed commit. Runs every schedule
+// of a workload through the unchanged engine and counts what the oracle recorded.
+// -stated compiles the file's own holds instead of the probe's.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/asmitanand2005-netizen/interlock/internal/exec"
+	"github.com/asmitanand2005-netizen/interlock/internal/explain"
+	"github.com/asmitanand2005-netizen/interlock/internal/explore"
+	"github.com/asmitanand2005-netizen/interlock/internal/oracle"
+	"github.com/asmitanand2005-netizen/interlock/internal/pg"
+	"github.com/asmitanand2005-netizen/interlock/internal/probe"
+	"github.com/asmitanand2005-netizen/interlock/internal/workload"
+)
+
+func must(err error) {
+	if err != nil {
+		fmt.Println("error:", err)
+		os.Exit(2)
+	}
+}
+
+func main() {
+	k := flag.Int("k", 2, "")
+	stated := flag.Bool("stated", false, "")
+	flag.Parse()
+	ctx := context.Background()
+	w, err := workload.Load(flag.Arg(0))
+	must(err)
+	srv, err := pg.Open(ctx, pg.DSN())
+	must(err)
+	defer srv.Close(ctx)
+	tpl, err := srv.NewTemplate(ctx, w.Setup)
+	must(err)
+	defer tpl.Drop(ctx)
+	if !*stated {
+		holds, err := probe.Measure(ctx, srv, tpl, w)
+		must(err)
+		w = probe.Apply(w, holds)
+	}
+	plan, err := workload.Compile(w)
+	must(err)
+	events, scheds := map[string]int{}, map[string]int{}
+	migWaits, blocked, shown := 0, map[string]int{}, map[string]bool{}
+	opts := explore.Options{Budget: 6000, All: true, OnRun: func(tr *exec.Trace, rep oracle.Report, o explore.Outcome) {
+		scheds[string(o)]++
+		waited, victims := false, []string{}
+		for _, s := range tr.Steps {
+			waited = waited || s.Snapshot.Session("migration").Pending != ""
+			for _, x := range s.Snapshot.Sessions {
+				if x.Name != "migration" && slices.Contains(x.BlockedBy, "migration") && !slices.Contains(victims, x.Pending) {
+					victims = append(victims, x.Pending)
+				}
+			}
+		}
+		if waited {
+			migWaits++
+		}
+		for _, v := range victims {
+			blocked[v]++
+		}
+		for _, e := range rep.Events {
+			events[string(e.Kind)]++
+			if !shown[string(e.Kind)] {
+				shown[string(e.Kind)] = true
+				fmt.Printf("first %s, outcome %s, schedule: %s\n%s\n", e.Kind, o, strings.Join(tr.Schedule, " "), explain.Event(plan, e))
+			}
+		}
+	}}
+	res, err := explore.Explore(ctx, srv, tpl, plan, explore.NewDFS(*k), opts)
+	must(err)
+	fmt.Printf("SUMMARY %s k<=%d stated=%v: schedules %d complete %v outcomes %v | schedules where the migration waited: %d | schedules where an app statement was blocked by the migration: %v | events %v\n", w.Name, *k, *stated, res.Runs, res.Complete, scheds, migWaits, blocked, events)
+}
