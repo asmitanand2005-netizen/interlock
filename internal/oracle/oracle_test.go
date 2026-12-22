@@ -2,6 +2,7 @@ package oracle
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -352,5 +353,60 @@ func TestBlockerIsStrongestMode(t *testing.T) {
 	got := Edges(snap, false, nil)
 	if len(got) != 1 || got[0].Blocker.Mode != ShareRowExclusive {
 		t.Fatalf("got %+v, want SHARE ROW EXCLUSIVE as the blocker", got)
+	}
+}
+
+// Between a group's instant last statement and COMMIT the engine can pause
+// and a deploy does not. A lock only that statement took is therefore brief;
+// one an earlier statement took is held across the group as before.
+func TestGroupsInstantLastStatement(t *testing.T) {
+	brief := func(sql string) workload.MigrationStmt {
+		return workload.MigrationStmt{SQL: sql, Hold: workload.HoldBrief}
+	}
+	plan := &workload.Plan{Workload: &workload.Workload{Migration: workload.Migration{Group: []int{1, 2},
+		Statements: []workload.MigrationStmt{brief("CREATE TABLE n (id int REFERENCES orders)"), brief("ALTER TABLE orders ADD COLUMN x int")}}}}
+	bounded := *plan
+	bounded.LockTimeout = "2s"
+	first := lock("migration", "orders", ShareRowExclusive, true) // taken by migration.1
+	last := lock("migration", "orders", AccessExclusive, true)    // taken by migration.2
+	other := lock("migration", "customers", AccessExclusive, false)
+	for _, c := range []struct {
+		name       string
+		plan       *workload.Plan
+		early      []exec.Lock // held after migration.1
+		waiting    bool        // migration.2 still waits, for customers
+		victim     string
+		kind       Kind
+		hold, step string
+	}{
+		{"only the last statement's lock is in the way", plan, nil, false, RowExclusive, BriefHeldLock, workload.HoldBrief, "migration.2"},
+		{"an earlier lock is in the way too", plan, []exec.Lock{first}, false, RowExclusive, HeldLock, workload.HoldGroup, "migration.1"},
+		{"the earlier lock lets the app through", plan, []exec.Lock{first}, false, AccessShare, BriefHeldLock, workload.HoldBrief, "migration.2"},
+		{"the last statement waits, with no lock_timeout", plan, nil, true, RowExclusive, HeldLock, workload.HoldGroup, "migration.2"},
+		{"the last statement waits, with lock_timeout", &bounded, nil, true, RowExclusive, BriefHeldLock, workload.HoldBrief, "migration.2"},
+		{"an earlier lock, with lock_timeout", &bounded, []exec.Lock{first}, true, RowExclusive, HeldLock, workload.HoldGroup, "migration.1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			mig := exec.SessionState{Name: "migration", Tx: "in-transaction", Last: "migration.1", Hold: workload.HoldGroup}
+			one := exec.Snapshot{Sessions: []exec.SessionState{mig}, Locks: c.early}
+			mig.Last = "migration.2"
+			locks := append(slices.Clone(c.early), last)
+			if c.waiting {
+				mig = exec.SessionState{Name: "migration", Pending: "migration.2", Last: "migration.1", Hold: workload.HoldGroup, BlockedBy: []string{"app"}}
+				locks = append(locks, other)
+			}
+			two := exec.Snapshot{Sessions: []exec.SessionState{mig}, Locks: locks}
+			three := exec.Snapshot{
+				Sessions: []exec.SessionState{mig, {Name: "writer", Pending: "writer.1", BlockedBy: []string{"migration"}}},
+				Locks:    append(slices.Clone(locks), lock("writer", "orders", c.victim, false)),
+			}
+			rep := Analyze(c.plan, &exec.Trace{Steps: []exec.StepResult{step("migration.1", one), step("migration.2", two), step("writer.1", three)}})
+			if len(rep.Events) != 1 {
+				t.Fatalf("events = %+v, want one", rep.Events)
+			}
+			if e := rep.Events[0]; e.Kind != c.kind || e.Hold != c.hold || e.Blocker.Step != c.step {
+				t.Errorf("%s, hold %s, lock of %s; want %s, %s, %s", e.Kind, e.Hold, e.Blocker.Step, c.kind, c.hold, c.step)
+			}
+		})
 	}
 }

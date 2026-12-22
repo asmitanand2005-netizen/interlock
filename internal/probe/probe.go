@@ -36,6 +36,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/asmitanand2005-netizen/interlock/internal/pg"
 	"github.com/asmitanand2005-netizen/interlock/internal/workload"
@@ -53,15 +54,27 @@ type Hold struct {
 }
 
 // Used is the hold the engine runs with: the measured one, or, for a
-// statement that could not be probed, the stated one, then the guess.
+// statement that could not be probed, the stated one. "" when there is
+// neither: the guess is only ever shown, never run with.
 func (h Hold) Used() string {
-	switch {
-	case h.Measured != "":
+	if h.Measured != "" {
 		return h.Measured
-	case h.Stated != "":
-		return h.Stated
 	}
-	return h.Guess
+	return h.Stated
+}
+
+// Unknown returns an error for the first statement whose hold the engine
+// would need and has not got: it could not be measured, and the workload
+// does not state it. Running such a statement on a guess could pass a
+// migration that stalls the app. A statement in the group needs none, since
+// the group's transaction is what holds its locks.
+func Unknown(w *workload.Workload, holds []Hold) error {
+	for _, h := range holds {
+		if h.Used() == "" && !slices.Contains(w.Migration.Group, h.Statement) {
+			return fmt.Errorf("migration statement %d (%s): how long it holds its lock could not be measured, and a guess could pass a migration that stalls the app: %s. State hold: brief or hold: long for it (a migration.file has no place for that, so list its statements in the workload instead)", h.Statement, h.SQL, strings.TrimPrefix(h.Why, "not probed: "))
+		}
+	}
+	return nil
 }
 
 // Disagrees reports whether the workload states a hold that the measurement
@@ -83,7 +96,10 @@ type relation struct {
 // the earlier ones already applied and committed. (A safe SET NOT NULL is
 // brief only because an earlier statement validated a CHECK.) A statement
 // that fails is reported as not probed, and so is every later one, since
-// the database no longer is what the migration would see.
+// the database no longer is what the migration would see. Two that fail only
+// because of how they are probed do not stop the later ones: a CALL that
+// commits inside itself, and a statement that needs the rest of its group
+// (see measurePass).
 func Measure(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workload.Workload) (holds []Hold, err error) {
 	if len(w.Migration.Statements) == 0 {
 		return nil, nil
@@ -158,28 +174,98 @@ func fresh(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workload.Wo
 			return nil, nil, err
 		}
 	}
-	for _, s := range w.Migration.Statements[:upto] {
-		if _, err := apply(ctx, conn, s.SQL); err != nil {
-			done()
-			return nil, nil, err
-		}
+	if err := applyFirst(ctx, conn, w.Migration, upto); err != nil {
+		done()
+		return nil, nil, err
 	}
 	return conn, done, nil
 }
 
+// applyFirst applies the migration's first upto statements, each in its own
+// transaction, but a group that is wholly among them in one, as it will
+// run. (A group cut short by upto has its statements measured one by one,
+// so there they are applied one by one as well.)
+func applyFirst(ctx context.Context, conn *pgx.Conn, m workload.Migration, upto int) error {
+	for i := 0; i < upto; i++ {
+		if n := len(m.Group); n > 0 && i+1 == m.Group[0] && m.Group[n-1] <= upto {
+			if err := applyGroup(ctx, conn, m); err != nil {
+				return err
+			}
+			i = m.Group[n-1] - 1
+			continue
+		}
+		_, err := apply(ctx, conn, m.Statements[i].SQL)
+		if commitsInside(err) {
+			err = applyAlone(ctx, conn, m.Statements[i].SQL)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// applyGroup runs the migration's group in one transaction and commits it.
+func applyGroup(ctx context.Context, conn *pgx.Conn, m workload.Migration) error {
+	ctx, cancel := context.WithTimeout(ctx, pg.SetupTimeout)
+	defer cancel()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }() // after Commit it does nothing
+	for _, n := range m.Group {
+		if _, err := tx.Exec(ctx, m.Statements[n-1].SQL); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// applyAlone runs one statement outside a transaction block.
+func applyAlone(ctx context.Context, conn *pgx.Conn, sql string) error {
+	ctx, cancel := context.WithTimeout(ctx, pg.SetupTimeout)
+	defer cancel()
+	_, err := conn.Exec(ctx, sql)
+	return err
+}
+
+// commitsInside reports whether a statement failed because it commits or
+// rolls back inside itself (a CALL or a DO block), which PostgreSQL allows
+// only outside a transaction block.
+func commitsInside(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "2D000" // invalid_transaction_termination
+}
+
 // measurePass probes every migration statement on a fresh copy with pre
 // applied first.
+//
+// Each statement is measured in a transaction of its own. Two kinds of
+// statement cannot run that way although the migration is sound. One that
+// commits inside itself runs outside a transaction instead, and is left
+// unmeasured. One that needs what an earlier statement of its group left
+// only until COMMIT (an ON COMMIT DROP table, say) leaves its whole group
+// unmeasured; the later statements are measured on a copy where the group
+// ran as one transaction.
 func measurePass(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workload.Workload, pre []string) (holds []Hold, err error) {
 	conn, done, err := fresh(ctx, srv, tpl, w, pre, 0)
 	if err != nil {
 		return nil, fmt.Errorf("probe: %w", err)
 	}
-	defer done()
+	defer func() { done() }() // done changes when a group is run again as one
 	failed := 0
+	skip := 0      // statements up to this one ran with their group
+	var why string // why they were not measured
 	for i, s := range w.Migration.Statements {
 		h := Hold{Statement: i + 1, SQL: strings.TrimSpace(s.SQL), Stated: s.Hold, Guess: workload.GuessHold(s.SQL)}
 		if failed > 0 {
 			h.Why = fmt.Sprintf("not probed: statement %d failed", failed)
+			holds = append(holds, h)
+			continue
+		}
+		if i < skip {
+			h.Why = why
 			holds = append(holds, h)
 			continue
 		}
@@ -192,8 +278,27 @@ func measurePass(ctx context.Context, srv *pg.Server, tpl *pg.Template, w *workl
 			if ctx.Err() != nil || conn.IsClosed() {
 				return nil, fmt.Errorf("probe statement %d: %w", i+1, err)
 			}
-			failed = i + 1
 			h.Why = "not probed: " + err.Error()
+			switch g := w.Migration.Group; {
+			case slices.Contains(g, i+1):
+				// Does the group run as one, though this does not run alone?
+				last := g[len(g)-1]
+				next, nextDone, gerr := fresh(ctx, srv, tpl, w, pre, last)
+				if gerr == nil {
+					done()
+					conn, done = next, nextDone
+					skip, why = last, fmt.Sprintf("not probed: statement %d runs only together with its group", i+1)
+					break
+				}
+				if ctx.Err() != nil {
+					return nil, fmt.Errorf("probe statement %d: %w", i+1, gerr)
+				}
+				failed = i + 1
+			case commitsInside(err) && applyAlone(ctx, conn, h.SQL) == nil:
+				// It has run; only its own hold stays unknown.
+			default:
+				failed = i + 1
+			}
 			holds = append(holds, h)
 			continue
 		}

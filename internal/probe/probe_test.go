@@ -2,6 +2,7 @@ package probe
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +24,8 @@ ANALYZE;
 `
 )
 
-func measure(t *testing.T, setup string, settings map[string]string, stmts ...workload.MigrationStmt) []Hold {
+// template builds a template database from setup, dropped after the test.
+func template(t *testing.T, setup string) (context.Context, *pg.Server, *pg.Template) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	t.Cleanup(cancel)
@@ -41,6 +43,12 @@ func measure(t *testing.T, setup string, settings map[string]string, stmts ...wo
 			t.Error(err)
 		}
 	})
+	return ctx, srv, tpl
+}
+
+func measure(t *testing.T, setup string, settings map[string]string, stmts ...workload.MigrationStmt) []Hold {
+	t.Helper()
+	ctx, srv, tpl := template(t, setup)
 	holds, err := Measure(ctx, srv, tpl, &workload.Workload{Migration: workload.Migration{Settings: settings, Statements: stmts}})
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +157,8 @@ func TestForeignKeyCheckedThroughIndexes(t *testing.T) {
 }
 
 // A statement that fails cannot be probed, and neither can those after it.
-// They fall back to the stated hold, then to the guess.
+// They run with the stated hold; with none stated the workload is refused,
+// never run on the guess, whichever way the guess goes.
 func TestNotProbed(t *testing.T) {
 	stmts := []workload.MigrationStmt{
 		{SQL: "ALTER TABLE orders ADD COLUMN x int"},
@@ -160,10 +169,88 @@ func TestNotProbed(t *testing.T) {
 	if holds[0].Measured != workload.HoldBrief {
 		t.Errorf("statement 1: %+v", holds[0])
 	}
-	for _, h := range holds[1:] {
-		if h.Measured != "" || h.Used() != workload.HoldLong || !strings.HasPrefix(h.Why, "not probed: ") || h.Disagrees() {
-			t.Errorf("statement %d: %+v, want unprobed and long", h.Statement, h)
+	for i, want := range []string{workload.HoldLong, ""} {
+		h := holds[i+1]
+		if h.Measured != "" || h.Used() != want || !strings.HasPrefix(h.Why, "not probed: ") || h.Disagrees() {
+			t.Errorf("statement %d: %+v, want unprobed and used %q", h.Statement, h, want)
 		}
+	}
+	w := &workload.Workload{Migration: workload.Migration{Statements: stmts}}
+	if err := Unknown(w, holds); err == nil || !strings.Contains(err.Error(), "migration statement 3 ") {
+		t.Errorf("Unknown = %v, want statement 3 named", err)
+	}
+	w.Migration.Group = []int{2, 3}
+	if err := Unknown(w, holds); err != nil {
+		t.Errorf("Unknown = %v; a statement in the group needs no hold", err)
+	}
+	if err := Unknown(w, holds[:2]); err != nil {
+		t.Errorf("Unknown = %v with every hold known", err)
+	}
+}
+
+// Two statements fail only because of how they are probed: a CALL that
+// commits inside itself, and one that needs an ON COMMIT DROP table of its
+// group. The statements after them are measured all the same, on what the
+// earlier ones left.
+func TestUnprobedStatementsDoNotStopTheRest(t *testing.T) {
+	const setup = tables + rows + `
+CREATE TABLE refs (id bigint);
+CREATE FUNCTION new_ref() RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN random()::text; END $$;
+CREATE PROCEDURE fill() LANGUAGE plpgsql AS $$
+BEGIN
+  ALTER TABLE orders ADD COLUMN filled int;
+  COMMIT;
+  UPDATE orders SET filled = 1;
+END $$;`
+	const rewrite = "ALTER TABLE orders ADD COLUMN ref text DEFAULT new_ref()"
+	// Reads customers, then alters a column only the statements before it
+	// add: the paused read must replay those too.
+	const pausedAfter = "DO $$ BEGIN PERFORM count(*) FROM customers; ALTER TABLE orders ALTER COLUMN %s SET DEFAULT 1; END $$"
+	for _, c := range []struct {
+		name  string
+		group []int
+		stmts []string
+		want  []string // measured
+	}{
+		{"a CALL that commits inside itself", nil,
+			[]string{"CALL fill()", strings.Replace(pausedAfter, "%s", "filled", 1), rewrite},
+			[]string{"", workload.HoldBrief, workload.HoldLong}},
+		{"a group that only runs as one", []int{2, 3},
+			[]string{"ALTER TABLE orders ADD COLUMN a int", "CREATE TEMP TABLE s ON COMMIT DROP AS SELECT id FROM refs", "INSERT INTO refs SELECT id FROM s",
+				strings.Replace(pausedAfter, "%s", "a", 1), rewrite},
+			[]string{workload.HoldBrief, "", "", workload.HoldBrief, workload.HoldLong}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx, srv, tpl := template(t, setup)
+			w := &workload.Workload{Migration: workload.Migration{Statements: sql(c.stmts...), Group: c.group}}
+			holds, err := Measure(ctx, srv, tpl, w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, h := range holds {
+				if c.want[i] == "" && slices.Contains(c.group, h.Statement) && h.Measured != "" {
+					continue // measured before the group turned out to need running as one
+				}
+				if h.Measured != c.want[i] {
+					t.Errorf("statement %d: %q (%s), want %q", h.Statement, h.Measured, h.Why, c.want[i])
+				}
+			}
+		})
+	}
+}
+
+// A group that fails as one as well is a broken migration: nothing after it
+// is measured.
+func TestBrokenGroupStopsTheMeasuring(t *testing.T) {
+	ctx, srv, tpl := template(t, tables)
+	w := &workload.Workload{Migration: workload.Migration{Group: []int{1, 2},
+		Statements: sql("ALTER TABLE orders ADD COLUMN x int", "ALTER TABLE missing ADD COLUMN x int", "CREATE INDEX i ON orders (x)")}}
+	holds, err := Measure(ctx, srv, tpl, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if holds[2].Measured != "" || Unknown(w, holds) == nil {
+		t.Errorf("statement 3: %+v, want it unmeasured and refused", holds[2])
 	}
 }
 

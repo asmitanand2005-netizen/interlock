@@ -52,6 +52,11 @@ scanned it (`seq_scan` went up). A stated hold in the file is only an
 expectation, and every disagreement is reported. This is why a held-lock
 finding is discovered, not written into the test.
 
+A statement that cannot be measured must have its hold stated, or the run
+stops. The text alone is not enough to go on: a default from the project's own
+function rewrites the table, and nothing in the statement says so. A wrong
+guess would be a pass.
+
 ## Bounded search for a guarantee, not for speed
 
 Schedules are explored depth first, with an iterative bound on preemptions
@@ -73,6 +78,13 @@ the migration's fault and is recorded, not counted. A wait that
 `lock_timeout` ends is bounded and recorded. Matching on the victim's
 relation keeps a migration that holds one table while waiting on another
 from being read as a queue stall on the first.
+
+A group's `COMMIT` is a step of its own, so the engine can pause between the
+last statement and `COMMIT`, which a deploy does not. A lock that only an
+instant last statement took is therefore judged as if the statement ran
+alone. The locks of earlier statements are not: the statements after them
+take time. Nor is it done when an earlier statement may have written rows,
+since `COMMIT` then runs their deferred checks with every lock held.
 
 ## Confirmed by taking the migration out
 

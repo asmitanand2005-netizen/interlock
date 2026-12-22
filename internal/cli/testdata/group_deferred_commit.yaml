@@ -1,0 +1,19 @@
+# The last statement is instant, but COMMIT then runs a deferred foreign key
+# check for every row the first one wrote, with the last one's lock held.
+version: 1
+name: group-deferred-commit
+setup: |
+  CREATE TABLE customers (id int PRIMARY KEY);
+  CREATE TABLE notes (id int PRIMARY KEY, customer_id int REFERENCES customers (id) DEFERRABLE INITIALLY DEFERRED);
+  CREATE TABLE orders (id bigserial PRIMARY KEY, total numeric);
+  INSERT INTO customers SELECT g FROM generate_series(1, 50) g;
+  INSERT INTO notes SELECT g, 1 FROM generate_series(1, 100) g;
+migration:
+  group: [1, 2]
+  statements:
+    - sql: UPDATE notes SET customer_id = 2
+    - sql: ALTER TABLE orders ADD COLUMN status text
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (total) VALUES (1)

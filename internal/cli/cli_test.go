@@ -73,6 +73,18 @@ func TestExitCodes(t *testing.T) {
 		{"corpus budget too small", []string{"corpus", "-budget", "1", "testdata/corpus_ok"}, ExitIncomplete, []string{"NOT complete"}},
 		{"corpus broken case", []string{"corpus", "testdata/corpus_broken"}, ExitError, nil},
 		{"corpus of nothing", []string{"corpus", "testdata/none"}, ExitError, []string{"none"}},
+		{"check of a folder runs its subfolders", []string{"check", "testdata/checks_nested"}, ExitFindings, []string{
+			"2 checks:", "exit 1  testdata/checks_nested/2026/q1/b_unsafe.yaml", "exit 0  testdata/checks_nested/a_safe.yaml"}},
+		{"a hold that cannot be measured is not guessed", []string{"explore", "testdata/hold_unmeasured.yaml"}, ExitError, []string{
+			"migration statement 1", "could not be measured", "invalid transaction termination", "hold: brief or hold: long"}},
+		{"corpus does not guess a hold either", []string{"corpus", "testdata/corpus_unmeasured"}, ExitError, nil},
+		{"a stated hold is enough, and later ones are measured", []string{"explore", "testdata/hold_unmeasured_stated.yaml"}, ExitFindings, []string{
+			"migration.2 long (rewrote orders", "held-lock: CONFIRMED"}},
+		{"a group that only runs as one does not stop the measuring", []string{"explore", "testdata/hold_after_temp_table_group.yaml"}, ExitFindings, []string{
+			"migration.3 long (rewrote orders", "held-lock: CONFIRMED"}},
+		{"a group of one instant statement passes", []string{"explore", "testdata/group_of_one.yaml"}, ExitPass, []string{"PASS"}},
+		{"a group's instant last statement passes", []string{"explore", "testdata/group_instant_last.yaml"}, ExitPass, []string{"PASS"}},
+		{"a group whose COMMIT may work is still a finding", []string{"explore", "testdata/group_deferred_commit.yaml"}, ExitFindings, []string{"held-lock: CONFIRMED"}},
 		{"no command", nil, ExitError, []string{"usage"}},
 		{"unknown command", []string{"reduce"}, ExitError, []string{"usage"}},
 		{"unknown flag", []string{"explore", "-x", "testdata/safe.yaml"}, ExitError, []string{"-x"}},
@@ -481,8 +493,14 @@ func TestWorkloadFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Mkdir(filepath.Join(dir, "e.yaml"), 0o755); err != nil {
+	// A folder is walked, whatever its name.
+	if err := os.MkdirAll(filepath.Join(dir, "e.yaml", "deep"), 0o755); err != nil {
 		t.Fatal(err)
+	}
+	for _, name := range []string{"e.yaml/f.yaml", "e.yaml/deep/g.yaml", "e.yaml/deep/h.yml"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	yaml, yml, err := workloadFiles(dir)
 	if err != nil {
@@ -495,11 +513,23 @@ func TestWorkloadFiles(t *testing.T) {
 		}
 		return out
 	}
-	if got := base(yaml); strings.Join(got, " ") != "a.yaml b.YAML" {
+	if got := base(yaml); strings.Join(got, " ") != "a.yaml b.YAML g.yaml f.yaml" {
 		t.Errorf(".yaml files %v", got)
 	}
-	if got := base(yml); strings.Join(got, " ") != "c.Yml" {
+	if got := base(yml); strings.Join(got, " ") != "c.Yml h.yml" {
 		t.Errorf(".yml files %v", got)
+	}
+}
+
+// A link to a folder is not followed by the walk, so it is refused rather
+// than skipped without a word.
+func TestWorkloadFilesRefusesALinkedFolder(t *testing.T) {
+	dir, other := t.TempDir(), t.TempDir()
+	if err := os.Symlink(other, filepath.Join(dir, "linked")); err != nil {
+		t.Skip(err) // Windows may not allow it
+	}
+	if _, _, err := workloadFiles(dir); err == nil || !strings.Contains(err.Error(), "linked") {
+		t.Fatalf("err = %v, want one that names the link", err)
 	}
 }
 

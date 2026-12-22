@@ -3,7 +3,7 @@
 # its budget.
 #
 # To use it in your own repository, copy this file and set CHECKS to the
-# folder of your workload files. Each one needs a check: {k: ..., budget: ...}
+# folder of your workload files, subfolders included. Each one needs a check: {k: ..., budget: ...}
 # section, and should read its migration from the file you deploy
 # (migration: {file: ../migrations/0042.sql}). See docs/WORKLOAD.md for the format.
 name: interlock-check

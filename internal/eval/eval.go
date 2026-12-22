@@ -554,6 +554,9 @@ func withPlan(ctx context.Context, srv *pg.Server, w *workload.Workload, f func(
 	if err != nil {
 		return err
 	}
+	if err := probe.Unknown(w, holds); err != nil {
+		return err
+	}
 	plan, err := workload.Compile(probe.Apply(w, holds))
 	if err != nil {
 		return err

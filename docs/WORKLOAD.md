@@ -71,7 +71,11 @@ migration:
 - `hold` is what you expect: `brief` if the statement holds its lock only for
   an instant, `long` if it scans, rewrites or builds while holding it.
   Interlock measures the hold itself, runs with the measured value and reports
-  any disagreement.
+  any disagreement. When a statement outside the group cannot be measured (it
+  fails when run alone, or is a `CALL` that commits inside itself), `hold` is
+  required: without it the run stops with an error, since a guess could pass a
+  migration that stalls the app. A migration read with `file` has no place for
+  it, so list its statements here instead.
 - `settings` are applied to the migration's session. `lock_timeout` is a
   duration such as `500ms`, `2s` or `1min`, read as PostgreSQL 16 reads it:
   a fraction is rounded to the next smaller unit, then to whole
@@ -152,9 +156,17 @@ saw:
 | `queue-stall` | `queue-behind-write` | The migration waits behind a session holding a write lock (`ROW EXCLUSIVE` or stronger) on the table, and an app statement waits behind the migration. |
 | `queue-stall` | `queue-behind-read` | The same, behind read locks only (`ACCESS SHARE`, `ROW SHARE`, so `SELECT ... FOR UPDATE` too). |
 | `held-lock` | `held-while-waiting` | The migration holds a lock an app statement waits for while it waits for a lock on another table. |
-| `held-lock` | `held-across-group` | The lock is held by the rest of the migration's group. |
+| `held-lock` | `held-across-group` | The lock is held by the rest of the migration's group: by a later statement of it, or by a `COMMIT` that may have work left to do. |
 | `held-lock` | `held-lock` | The lock is held by a long statement. |
 | `deadlock` | `deadlock` | The migration is in a cycle of waits that PostgreSQL breaks. |
 
 A queue wait that `lock_timeout` ends is safe; a lock held during a long
 statement or across a group is a finding with or without it.
+
+A lock that only the group's last statement takes is not held across the
+group when that statement is brief: nothing but `COMMIT` follows, as if it ran
+outside the group. So one instant statement between `BEGIN` and `COMMIT` is
+safe, and two that lock the same table are a finding. This holds only when
+every earlier statement of the group starts with `ALTER`, `CREATE`, `DROP`,
+`COMMENT`, `GRANT` or `REVOKE`; any other may leave checks for `COMMIT` to run
+with the lock held.

@@ -1,0 +1,25 @@
+# The only lock on orders is taken by the last statement, and nothing but
+# COMMIT follows it.
+version: 1
+name: group-instant-last
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, total numeric, note text);
+  INSERT INTO orders (total) SELECT g FROM generate_series(1, 100) g;
+  CREATE TABLE refs (id bigint);
+  CREATE FUNCTION new_ref() RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN random()::text; END $$;
+  CREATE PROCEDURE backfill() LANGUAGE plpgsql AS $$
+  BEGIN
+    UPDATE orders SET note = 'x' WHERE id < 50;
+    COMMIT;
+    UPDATE orders SET note = 'x' WHERE id >= 50;
+  END $$;
+migration:
+  settings: {lock_timeout: 2s}
+  group: [1, 2]
+  statements:
+    - sql: CREATE TABLE order_tags (id int PRIMARY KEY, body text)
+    - sql: ALTER TABLE orders ADD COLUMN status text
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (total) VALUES (1)

@@ -24,9 +24,11 @@ const (
 	// HeldLock: the migration holds a conflicting lock on the app's relation
 	// for longer than one statement: a hold: long or group transaction, or a
 	// brief statement stuck waiting for another lock with no lock_timeout.
-	// A finding.
+	// (A lock taken by a group's instant last statement is not held across
+	// the group: see BriefHeldLock.) A finding.
 	HeldLock Kind = "held-lock"
-	// BriefHeldLock: a hold: brief statement's own lock blocks the app, and
+	// BriefHeldLock: a hold: brief statement's own lock blocks the app (alone
+	// in its transaction, or last in its group with only COMMIT to come), and
 	// the statement either waits for nothing or waits under lock_timeout, so
 	// the lock cannot last. Counted and reported, not a finding.
 	BriefHeldLock Kind = "brief-held-lock"
@@ -172,6 +174,14 @@ type AcquiredBy func(session, relation, mode string) string
 // migration that holds a lock on one table while it waits on another is a
 // held lock on the first, never a queue stall on it.
 func Edges(snap exec.Snapshot, bounded bool, acquired AcquiredBy) []Event {
+	return edges(snap, bounded, acquired, "")
+}
+
+// edges is Edges told which step, if any, is a group's instant last
+// statement (workload.Plan.InstantLast). Between that statement and COMMIT
+// the engine can pause, which a deploy does not, so a lock only that
+// statement took is judged as a brief statement's own.
+func edges(snap exec.Snapshot, bounded bool, acquired AcquiredBy, instantLast string) []Event {
 	states := map[string]exec.SessionState{}
 	for _, s := range snap.Sessions {
 		states[s.Name] = s
@@ -237,8 +247,9 @@ func Edges(snap exec.Snapshot, bounded bool, acquired AcquiredBy) []Event {
 		e.Victim.Relation, e.Victim.Mode = wait.Relation, wait.Mode
 
 		// The migration's strongest conflicting lock on the relation, queued
-		// and granted.
-		var queued, held *exec.Lock
+		// and granted. One taken by the group's instant last statement counts
+		// only when no earlier statement holds one that conflicts too.
+		var queued, held, instant *exec.Lock
 		for _, l := range locksOf(workload.MigrationSession) {
 			if l.LockType != "relation" || l.Relation != wait.Relation || !Conflicts(l.Mode, wait.Mode) {
 				continue
@@ -246,10 +257,21 @@ func Edges(snap exec.Snapshot, bounded bool, acquired AcquiredBy) []Event {
 			if !l.Granted && (queued == nil || strength(l.Mode) > strength(queued.Mode)) {
 				queued = &l
 			}
+			if l.Granted && instantLast != "" && stepOf(mig.Name, l.Relation, l.Mode, true) == instantLast {
+				if instant == nil || strength(l.Mode) > strength(instant.Mode) {
+					instant = &l
+				}
+				continue
+			}
 			if l.Granted && (held == nil || strength(l.Mode) > strength(held.Mode)) {
 				held = &l
 			}
 		}
+		own := held == nil && instant != nil
+		if own {
+			held = instant
+		}
+		hold := mig.Hold
 		// A granted lock blocks the victim whatever else is queued, so a
 		// held lock is checked first: a group that holds SHARE from its
 		// CREATE INDEX while its next statement queues for ACCESS EXCLUSIVE
@@ -260,6 +282,9 @@ func Edges(snap exec.Snapshot, bounded bool, acquired AcquiredBy) []Event {
 				Step: stepOf(mig.Name, held.Relation, held.Mode, true)}
 			e.MigrationWaiting = mig.Pending != ""
 			switch {
+			case own && (mig.Pending == "" || mig.Pending == instantLast && bounded):
+				e.Kind = BriefHeldLock
+				hold = workload.HoldBrief
 			case mig.Hold == workload.HoldLong || mig.Hold == workload.HoldGroup:
 				e.Kind = HeldLock
 			case mig.Pending != "" && !bounded:
@@ -289,7 +314,7 @@ func Edges(snap exec.Snapshot, bounded bool, acquired AcquiredBy) []Event {
 			out = append(out, e)
 			continue
 		}
-		e.Hold = mig.Hold
+		e.Hold = hold
 		e.Holders = migrationHolders(snap, mig, locksOf, stepOf)
 		out = append(out, e)
 	}
@@ -451,7 +476,7 @@ func Analyze(plan *workload.Plan, tr *exec.Trace) Report {
 		for _, e := range deadlocks(r, prev) {
 			add(e, i, r.Step)
 		}
-		for _, e := range Edges(r.Snapshot, bounded, acquired) {
+		for _, e := range edges(r.Snapshot, bounded, acquired, plan.InstantLast()) {
 			add(e, i, r.Step)
 		}
 		prev = r.Snapshot

@@ -1,0 +1,13 @@
+version: 1
+name: nested-safe
+setup: |
+  CREATE TABLE orders (id bigserial PRIMARY KEY, total numeric);
+migration:
+  settings: {lock_timeout: 2s}
+  statements:
+    - sql: ALTER TABLE orders ADD COLUMN status text
+sessions:
+  writer:
+    statements:
+      - INSERT INTO orders (total) VALUES (1)
+check: {k: 1, budget: 50}
