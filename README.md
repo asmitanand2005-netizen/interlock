@@ -397,6 +397,27 @@ that is the false alarm the blind tests found, fixed since. It covers the
 lock queue, row locks and deadlocks, not long holds, which need big tables
 before timing can see them.
 
+**Real-time judge.** `scripts/realtime` covers what the differential test
+cannot: it grows a workload's tables to 5 million rows, starts the sessions
+at chosen moments and lets them run at full speed. The migration never
+pauses; an app session pauses only inside a transaction. It measures how long
+each app statement waited for a lock, takes off what the same timing shows
+without the migration, and calls it a stall when that comes back in 2 of 3
+runs. It never reads `pg_locks` and shares neither the holds nor the
+classifier with Interlock.
+
+- It shows a stall Interlock passes: a slow `SELECT` with no `BEGIN` holds up
+  the `ALTER TABLE`, and an insert waits behind it.
+- On the 72 workloads of the corpus (without the noisy copies) and the blind
+  sets it agrees with Interlock on 67. It sees no stall in 2 that Interlock
+  reports, both two instant statements in one transaction, and 3 could not be
+  compared.
+- A "safe" from it means only that no timing it played showed a stall.
+
+It takes about a minute for each workload, on a machine doing nothing else.
+`-copies 2` runs each app session twice at once, and `-deploy string` sends
+the migration as one query, as some tools do.
+
 **Migrations from a real project.** Seven workloads modelled on migrations
 Mattermost ships as SQL files, with modelled traffic (`realworld/`): the
 three schema changes on `channels` and `channelmembers` stall behind an open
@@ -476,6 +497,7 @@ make noise      # write the noisy workloads again from their seeds
 make regress    # every check in regressions/, 2 to 3 minutes
 make eval SQUAWK=path/to/squawk   # the whole evaluation, about 50 minutes
 go run ./scripts/difftest -n 60 -seed 1 -interlock bin/interlock   # random workloads, a second judge
+go run ./scripts/realtime -interlock bin/interlock corpus/stall/catalog   # at full speed on big tables, about a minute each
 ```
 
 The evaluation's squawk comparison used squawk 2.75.0, the release binary
@@ -508,6 +530,7 @@ to the explanation text, update the expected output with
 | `blind/`, `blind2/`, `blind3/` | the three blind test sets, their answers and results |
 | `scripts/plantbugs` | the deliberate bugs |
 | `scripts/difftest` | random workloads judged a second way, by timing |
+| `scripts/realtime` | workloads judged at full speed on big tables |
 | `realworld/` | workloads modelled on a real project's migrations |
 | `docs/DESIGN.md` | why it is built this way |
 
